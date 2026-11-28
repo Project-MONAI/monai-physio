@@ -128,7 +128,11 @@ Adding a Workflow
 1. Inherit from :class:`monai_physio.MONAIPhysioBase`.
 2. Keep the constructor explicit and typed.
 3. Use ``self.log_info()`` and ``self.log_debug()`` for runtime status.
-4. Keep file I/O behavior predictable and documented.
+4. Keep file I/O behavior predictable and documented. A workflow that
+   returns its result, such as the aorta flow workflows, does no file I/O
+   itself; a ``visualize_*`` class, such as
+   :class:`monai_physio.aorta.AortaVisualizeFlow`, writes the result's files
+   and plots.
 5. Add a CLI wrapper only when the workflow is useful from the command line.
 6. Add focused tests using synthetic data where possible.
 7. Run ``graphify update .`` after public API changes - methods added,

@@ -1,0 +1,11 @@
+{
+  "surface_points": 3382,
+  "surface_triangles": 6760,
+  "wall_triangles": 6243,
+  "surface_area_mm2": 2571.6237903951064,
+  "lumen_volume_mm3": 5839.724028616657,
+  "centerline_length_mm": 80.24355349894273,
+  "root_area_mm2": 70.21051718399795,
+  "distal_area_mm2": 70.21046175045268,
+  "top_area_mm2": 59.86153985288331
+}

@@ -6,9 +6,9 @@ blood pressure pushes an elastic wall outward, and the moving wall changes the
 blood flow. It reuses the flow model of ``../BloodFlow-3D-Rigid-Warp``
 (experiment 2) on the Simpleware candidate-20 blood and wall meshes. It is a
 demonstration, not validated physiology. The solvers are library code:
-``WarpNavierStokes``, ``Windkessel`` and ``inlet_flow`` (flow),
-``WarpHyperelasticWall`` and ``WarpFluidStructure`` (wall and coupling) and
-``VisualizeFlowFields`` (viewer) in ``src/monai_physio``.
+``WarpFlowNS``, ``Windkessel`` and ``ProcessFlowBoundaries.inlet_flow``
+(flow), ``WarpHyperelasticWall`` and ``WarpFluidStructureNS`` (wall and
+coupling) and ``VisualizeFlowFieldsNS`` (viewer) in ``src/monai_physio``.
 
 What it models
 --------------
@@ -144,7 +144,7 @@ saves one frame, and this records beat 2 off screen (MP4 output needs
 Tests of all three blood-flow experiments, then the wall and coupling checks::
 
   python -m pytest experiments/BloodFlow-1D-Rigid-Warp experiments/BloodFlow-3D-Rigid-Warp experiments/BloodFlow-3D-FSI-Simpleware-Warp --run-gpu
-  python -m pytest tests/test_warp_fluid_structure.py --run-gpu
+  python -m pytest tests/test_warp_hyperelastic_wall.py tests/test_warp_fluid_structure_ns.py --run-gpu
 
 The second command checks the wall and the coupling on a straight tube: the
 inner-radius change under 100 Pa against the Lame thick-wall solution, zero
@@ -231,7 +231,8 @@ coupling. The non-circular, curved lumen is a plausible but unverified
 cause. The resulting distensibility, 2.06e-3 per mmHg, and Bramwell-Hill
 wave speed, 7.8 m/s, are plausible for an older, stiffer adult aorta.
 
-On the straight-tube checks (``tests/test_warp_fluid_structure.py``) the
+On the straight-tube checks (``tests/test_warp_hyperelastic_wall.py`` and
+``tests/test_warp_fluid_structure_ns.py``) the
 inner-radius change is within 0.5% of the Lame solution, and the
 pulse-wave speed is 2.82 m/s (2.818-2.819, as the test prints it, in
 repeated float32 runs), 0.8% below the expected 2.841 m/s:

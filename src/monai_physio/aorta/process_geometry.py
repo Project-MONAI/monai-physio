@@ -58,7 +58,7 @@ class AortaProcessGeometry(MONAIPhysioBase):
 
     Ports are named ``"root"`` (the inlet), ``"distal"`` and the lowercased
     keys of ``branch_label_ids``, so they match the keys of
-    :attr:`AortaFlowPhysiology.flow_fractions`.  Every port's region id is
+    :attr:`AortaFlowParameters.flow_fractions`.  Every port's region id is
     its plug label in the flow labelmap, and region 0 is the wall, in the
     surface and in both meshes.
     """
@@ -178,14 +178,29 @@ class AortaProcessGeometry(MONAIPhysioBase):
             the wall shell that :meth:`fsi_mesh` meshes.
 
         Raises:
-            ValueError: If the labelmap holds none of *aorta_label_ids*, if
-                the centerline is too short for the two end margins, or if
-                the root or distal port receives no surface triangle.
+            ValueError: If two branch names are equal, or one is ``root`` or
+                ``distal``, once lowercased, if *wall_thickness_mm* is below
+                *spacing_mm*, if the labelmap holds none of
+                *aorta_label_ids*, if the root and distal ends select the
+                same lumen voxel, if the centerline is too short for the two
+                end margins, or if the root or distal port receives no
+                surface triangle.
         """
         started = time.perf_counter()
         branches = {
             name.lower(): int(label) for name, label in (branch_label_ids or {}).items()
         }
+        reserved = sorted({"root", "distal"} & branches.keys())
+        if reserved or len(branches) != len(branch_label_ids or {}):
+            raise ValueError(
+                f"Branch names {sorted(branch_label_ids or {})} must differ from "
+                "each other and from 'root' and 'distal' once lowercased"
+            )
+        if wall_thickness_mm < spacing_mm:
+            raise ValueError(
+                f"wall_thickness_mm {wall_thickness_mm} is below the "
+                f"{spacing_mm} mm spacing_mm; the wall needs at least one voxel"
+            )
         aorta_ids = [int(label) for label in aorta_label_ids]
 
         grid, labels = self._isotropic_labels(
@@ -231,8 +246,7 @@ class AortaProcessGeometry(MONAIPhysioBase):
             end_margin_mm,
             branch_gap_mm,
         )
-        flow_image = itk.GetImageFromArray(flow)
-        flow_image.CopyInformation(grid)
+        flow_image = self._image_from_array(flow, grid)
 
         surfaces = self._surface_tools.extract_label_surfaces(
             flow_image,
@@ -299,12 +313,28 @@ class AortaProcessGeometry(MONAIPhysioBase):
         """Crop to the aorta and branch labels, pad and vote-resample."""
         values = itk.GetArrayViewFromImage(labelmap_image)
         kept = np.where(np.isin(values, aorta_ids + branch_ids), values, 0)
-        selected = itk.GetImageFromArray(kept.astype(np.uint16))
-        selected.CopyInformation(labelmap_image)
+        selected = self._image_from_array(kept.astype(np.uint16), labelmap_image)
         pad = int(np.ceil(margin_mm / min(labelmap_image.GetSpacing()))) + 2
         cropped = self._image_tools.crop_to_nonzero(selected, pad)
         grid = self._kernels.vote_resample_labelmap(cropped, spacing_mm)
         return grid, np.asarray(itk.GetArrayFromImage(grid))
+
+    @staticmethod
+    def _image_from_array(array: np.ndarray, reference: itk.Image) -> itk.Image:
+        """Return *array* as an image on *reference*'s buffered grid.
+
+        The new image starts at index 0, so its origin is the position of
+        *reference*'s first buffered voxel, which differs from
+        *reference*'s origin when its buffered region does not start at 0.
+        """
+        image = itk.GetImageFromArray(array)
+        image.CopyInformation(reference)
+        if any(reference.GetBufferedRegion().GetIndex()):
+            image.SetLargestPossibleRegion(image.GetBufferedRegion())
+            image.SetOrigin(
+                ProcessImages.index_to_world(reference, np.zeros(3)).tolist()
+            )
+        return image
 
     @staticmethod
     def _distance_mm(mask: np.ndarray, spacing_mm: float) -> np.ndarray:
@@ -358,6 +388,11 @@ class AortaProcessGeometry(MONAIPhysioBase):
         else:
             root = lumen_kji[tree.query(np.asarray(root_point_mm))[1]]
             root_seed = tuple(int(v) for v in root)
+        if root_seed == distal_seed:
+            raise ValueError(
+                f"The root and distal ends select the same lumen voxel {root_seed}; "
+                "give root_point_mm and distal_point_mm at distinct lumen voxels"
+            )
 
         # A cost of 1 / r^2 keeps the path near the middle of the lumen.
         cost = np.where(
@@ -467,6 +502,8 @@ class AortaProcessGeometry(MONAIPhysioBase):
         vessel_mm = self._image_tools.index_to_world(grid, vessel_kji)
         vessel_arc = arc[cKDTree(curve).query(vessel_mm)[1]]
         length = float(arc[-1])
+        # Voxels an earlier cut plugged or removed are not cut again.
+        cut = np.zeros(len(vessel_kji), dtype=bool)
         for name, cut_arc, sign in (
             ("root", end_margin_mm, -1.0),
             ("distal", length - end_margin_mm, 1.0),
@@ -484,6 +521,8 @@ class AortaProcessGeometry(MONAIPhysioBase):
             # sign * offset > 0 is beyond the cut, away from the domain.
             beyond = sign * ((vessel_mm - center) @ normal)
             candidates = (sign * (vessel_arc - cut_arc) >= -reach) & (beyond > 0)
+            candidates &= ~cut
+            cut |= candidates
             plug = candidates & (beyond <= self.END_PLUG_THICKNESS_MM)
             removed = candidates & (beyond > self.END_PLUG_THICKNESS_MM)
             flow[tuple(vessel_kji[plug].T)] = port_labels[name]
@@ -534,9 +573,10 @@ class AortaProcessGeometry(MONAIPhysioBase):
         """
         points, _ = self._resample(curve, step_mm)
         points, arc, tangent = self._arc_and_tangent(points)
+        lumen_uint8 = lumen.astype(np.uint8)
         areas = np.array(
             [
-                self._section_area(grid, lumen, c, t, half_width_mm)
+                self._section_area(grid, lumen_uint8, c, t, half_width_mm)
                 for c, t in zip(points, tangent)
             ]
         )
@@ -560,7 +600,7 @@ class AortaProcessGeometry(MONAIPhysioBase):
     def _section_area(
         self,
         grid: itk.Image,
-        lumen: np.ndarray,
+        lumen_uint8: np.ndarray,
         center: np.ndarray,
         normal: np.ndarray,
         half_width_mm: float,
@@ -569,8 +609,8 @@ class AortaProcessGeometry(MONAIPhysioBase):
 
         The plane is sampled every quarter voxel over a square of
         *half_width_mm* and the connected part holding *center* is counted.
-        The lumen given is the uncut one, so sections next to the end cuts
-        are whole.
+        *lumen_uint8* is the uncut lumen mask as uint8, so sections next to
+        the end cuts are whole.
         """
         u = np.cross(normal, [1.0, 0, 0] if abs(normal[0]) < 0.9 else [0, 1.0, 0])
         u /= np.linalg.norm(u)
@@ -581,7 +621,7 @@ class AortaProcessGeometry(MONAIPhysioBase):
             center + offsets[:, None, None] * u + offsets[None, :, None] * v
         ).reshape(-1, 3)
         inside = ndimage.map_coordinates(
-            lumen.astype(np.uint8),
+            lumen_uint8,
             self._image_tools.world_to_index(grid, plane).T,
             order=0,
         ).reshape(len(offsets), len(offsets))
@@ -818,10 +858,18 @@ class AortaProcessGeometry(MONAIPhysioBase):
             region = zone_labels[tuple(slice(a, b) for a, b in zip(low, high))]
             region[distance2 * spacing_mm**2 <= zone_radius**2] = label
             sizes[label] = size
-        zone_image = itk.GetImageFromArray(zone_labels)
-        zone_image.CopyInformation(flow)
+        # A zone outside the grid, or covered by finer ones, refines nothing.
+        present = set(np.unique(zone_labels).tolist())
+        port_sizes = {
+            name: zone[2]
+            for label, (name, zone) in enumerate(ordered, 1)
+            if label in present
+        }
+        if not port_sizes:
+            return None, {}
+        sizes = {label: size for label, size in sizes.items() if label in present}
+        zone_image = self._image_from_array(zone_labels, flow)
         size_image = ProcessVolumetricMesh.create_element_size_image(zone_image, sizes)
-        port_sizes = {name: zone[2] for name, zone in zones.items()}
         self.log_info("Refining narrow ports to %s mm", port_sizes)
         return size_image, port_sizes
 
@@ -840,7 +888,7 @@ class AortaProcessGeometry(MONAIPhysioBase):
         triangle is wall only when it is exactly a wall triangle; the rest
         are port triangles.  Every wall triangle of the lumen, and so every
         P2 edge node on it, is then a wall node, as
-        :class:`WarpFluidStructure` requires.  The wall is clamped within
+        :class:`WarpFluidStructureNS` requires.  The wall is clamped within
         *collar_mm* of every plug and every non-conforming triangle, all of
         which lie at the ports, and its outer surface carries the tether.
 
@@ -910,8 +958,9 @@ class AortaProcessGeometry(MONAIPhysioBase):
         ]
         anchors = [lumen_points[faces[~conforming]].reshape(-1, 3)]
         anchors += [points for points, _ in plugs.values()]
+        # cKDTree's bound is exclusive; the collar includes collar_mm itself.
         distance, _ = cKDTree(np.concatenate(anchors)).query(
-            wall_points, distance_upper_bound=collar_mm
+            wall_points, distance_upper_bound=float(np.nextafter(collar_mm, np.inf))
         )
         clamped = np.asarray(distance) <= collar_mm
         nonconforming = int((~conforming).sum())

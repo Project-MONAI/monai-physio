@@ -3,7 +3,8 @@
 Output checks use ``output/prepared`` and ``output/fsi`` (or the folders in
 AORTA_FSI_PREPARED and AORTA_FSI_RESULTS) and skip when they are missing. The
 wall and the coupling are tested on analytic tubes in
-tests/test_warp_fluid_structure.py.
+tests/test_warp_hyperelastic_wall.py and
+tests/test_warp_fluid_structure_ns.py.
 """
 
 from __future__ import annotations
@@ -16,8 +17,8 @@ import numpy as np
 import pytest
 from scipy.spatial import cKDTree
 
-from monai_physio.visualize_flow_fields import VisualizeFlowFields
-from monai_physio.warp_navier_stokes import Windkessel
+from monai_physio.process_flow_boundaries import Windkessel
+from monai_physio.visualize_flow_fields_ns import VisualizeFlowFieldsNS
 
 ROOT = Path(__file__).resolve().parent
 PREPARED = Path(os.environ.get("AORTA_FSI_PREPARED", ROOT / "output" / "prepared"))
@@ -122,7 +123,7 @@ def test_saved_fsi() -> None:
 def test_viewer_shows_wall_displacement(tmp_path: Path) -> None:
     """The viewer moves the lumen and colors it by the wall displacement from 0."""
     require(RESULTS / "displacement_m.npy")
-    viewer = VisualizeFlowFields(RESULTS)
+    viewer = VisualizeFlowFieldsNS(RESULTS)
     try:
         index = len(viewer.times) - 1
         viewer.set_time(index)

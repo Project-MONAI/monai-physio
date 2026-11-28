@@ -149,6 +149,7 @@ from typing import Any, Literal, cast
 import itk
 import numpy as np
 import pyvista as pv
+from parameters_chest_3d_ct import CHEST_3D_CT
 from parameters_duke_heart_4d_labelmaps import DUKE_HEART_4D_LABELMAPS
 from parameters_tcia_lung_4d_ct import TCIA_LUNG_4D_CT
 
@@ -160,7 +161,6 @@ from monai_physio import (
     ProcessTests,
     ProcessTransforms,
     ProcessUSDAnatomy,
-    SegmentNVSegmentCTMRI,
     WorkflowConvertVTKToUSD,
     WorkflowFitStatisticalModelToPatient,
     WorkflowInferMovement,
@@ -356,8 +356,9 @@ if __name__ == "__main__":
     # the lung shape model was built with. Its heart is replaced below, but its
     # taxonomy still names the lung labels the slip mask selects, the id the
     # replaced heart is demoted to, and every id the animated surface carries
-    # when Stage 3 splits it into USD prims.
-    segmenter = SegmentNVSegmentCTMRI(log_level=log_level)
+    # when Stage 3 splits it into USD prims. CHEST_3D_CT names it, so that
+    # Tutorials 19-21 read this labelmap's ids from the same segmenter.
+    segmenter = CHEST_3D_CT.segmenter(log_level)
     chest_labelmap_file = output_dir / "chest_ct_labelmap.mha"
     if not chest_labelmap_file.exists():
         itk.imwrite(
@@ -372,10 +373,8 @@ if __name__ == "__main__":
     # model's fit target, the cardiac slip mask, and the heart of the thorax
     # labelmap above.
     heart_labelmap_file = output_dir / "chest_ct_heart_labelmap.mha"
+    heart_segmenter = DUKE_HEART_4D_LABELMAPS.segmenter(test_mode, log_level=log_level)
     if not heart_labelmap_file.exists():
-        heart_segmenter = DUKE_HEART_4D_LABELMAPS.segmenter(
-            test_mode, log_level=log_level
-        )
         itk.imwrite(
             heart_segmenter.segment(patient_image)["labelmap"],
             str(heart_labelmap_file),
@@ -396,15 +395,13 @@ if __name__ == "__main__":
     # Reusing NV-Segment's ids keeps one taxonomy naming every prim, at the
     # cost of two stretched names: "ventricle_myocardium_left" then holds the
     # whole Simpleware myocardium and "heart" its whole-heart envelope.
-    mediastinal_tissue_id = 159
-    heart_label_remap = {
-        1: 151,  # left_ventricle  -> ventricle_left
-        2: 152,  # right_ventricle -> ventricle_right
-        3: 149,  # left_atrium     -> atrium_left
-        4: 153,  # right_atrium    -> atrium_right
-        5: 154,  # myocardium      -> ventricle_myocardium_left
-        6: 115,  # heart           -> heart
-    }
+    # CHEST_3D_CT pairs the organs by name; both taxonomies give the ids.
+    mediastinal_tissue_id = segmenter.taxonomy.label_id(
+        CHEST_3D_CT.mediastinal_tissue_name
+    )
+    heart_label_remap = CHEST_3D_CT.heart_label_remap(
+        heart_segmenter.taxonomy, segmenter.taxonomy
+    )
     # Both segmenters ran on patient_image and SegmentAnatomyBase.segment copies
     # its geometry onto the result, so the two label arrays are voxelwise
     # aligned. Simpleware labels do not overlap, so the write order is free.

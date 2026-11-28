@@ -10,6 +10,7 @@ Requires the ``[aorta]`` extra (``monai-physio[aorta]``).
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,7 @@ pytest.importorskip("skimage")
 
 from monai_physio.aorta import AortaProcessGeometry
 from monai_physio.process_images import ProcessImages
+from monai_physio.process_tests import ProcessTests
 from monai_physio.process_volumetric_mesh import ProcessVolumetricMesh
 
 AORTA, BRANCH = 6, 9
@@ -99,7 +101,18 @@ def arch_geometry() -> dict[str, Any]:
 def closed_and_outward(
     points: np.ndarray, tetrahedra: np.ndarray, faces: np.ndarray
 ) -> float:
-    """Return the WarpNavierStokes closure ratio, 1 for a closed outward skin."""
+    """Return the WarpFlowNS closure ratio, 1 for a closed outward skin.
+
+    Also checks that the skin is closed edge by edge: every edge of a
+    boundary face is an edge of exactly two boundary faces, once in each
+    direction, so the faces are consistently oriented.
+    """
+    directed = faces[:, [[0, 1], [1, 2], [2, 0]]].reshape(-1, 2)
+    _, counts = np.unique(np.sort(directed, axis=1), axis=0, return_counts=True)
+    assert np.all(counts == 2), "a boundary edge is not shared by two faces"
+    assert len(np.unique(directed, axis=0)) == len(directed), (
+        "two boundary faces traverse an edge in the same direction"
+    )
     cells = points[tetrahedra]
     volume = np.einsum(
         "ij,ij->",
@@ -163,6 +176,93 @@ def test_prepare_flow_labelmap(arch_geometry: dict[str, Any]) -> None:
     surface = arch_geometry["surface"]
     assert surface.n_open_edges == 0
     assert set(np.unique(surface.cell_data["Region"]).tolist()) == {0, 10, 11, 12}
+
+
+@pytest.mark.requires_gpu
+def test_prepare_matches_the_arch_baselines(
+    arch_geometry: dict[str, Any], tmp_path: Path
+) -> None:
+    """The arch's flow labelmap, surface and ports match their baselines.
+
+    The labelmap must match voxel for voxel; the surface and port sizes
+    within 1e-4.
+    """
+    checks = ProcessTests(class_name="aorta_process_geometry", results_dir=tmp_path)
+    checks.write_result_image(arch_geometry["labelmap"], "arch_flow_labelmap.mha")
+    assert checks.compare_result_to_baseline_image("arch_flow_labelmap.mha")
+    surface = arch_geometry["surface"]
+    regions = np.asarray(surface.cell_data["Region"])
+    metrics = {
+        "surface_points": int(surface.n_points),
+        "surface_triangles": int(surface.n_cells),
+        "wall_triangles": int(np.sum(regions == 0)),
+        "surface_area_mm2": float(surface.area),
+        "lumen_volume_mm3": float(surface.volume),
+        "centerline_length_mm": float(
+            arch_geometry["centerline"].point_data["arc_length_mm"][-1]
+        ),
+        **{
+            f"{name}_area_mm2": float(port["area_mm2"])
+            for name, port in arch_geometry["ports"].items()
+        },
+    }
+    with open(tmp_path / "arch_geometry.json", "w", encoding="utf-8") as file:
+        json.dump(metrics, file, indent=2)
+    assert checks.compare_result_to_baseline_metrics(
+        "arch_geometry.json", relative_tol=1e-4
+    )
+
+
+def test_prepare_rejects_reserved_or_duplicate_branch_names() -> None:
+    """Branch names are port names, so they may not clash once lowercased."""
+    tools = AortaProcessGeometry()
+    for names in ({"Root": BRANCH}, {"DISTAL": BRANCH}, {"BCT": 9, "bct": 10}):
+        with pytest.raises(ValueError, match="must differ"):
+            tools.prepare(arch_labelmap(), (AORTA,), names, spacing_mm=1.0)
+
+
+def test_prepare_rejects_a_wall_thinner_than_a_voxel() -> None:
+    """The wall shell needs at least one grid spacing."""
+    with pytest.raises(ValueError, match="wall_thickness_mm"):
+        AortaProcessGeometry().prepare(
+            arch_labelmap(), (AORTA,), spacing_mm=1.0, wall_thickness_mm=0.5
+        )
+
+
+@pytest.mark.requires_gpu
+def test_prepare_rejects_identical_end_points() -> None:
+    """Both ends at one lumen voxel give no centerline."""
+    with pytest.raises(ValueError, match="same lumen voxel"):
+        AortaProcessGeometry().prepare(
+            arch_labelmap(with_branch=False),
+            (AORTA,),
+            root_point_mm=DISTAL_END_MM.tolist(),
+            distal_point_mm=DISTAL_END_MM.tolist(),
+            spacing_mm=1.0,
+        )
+
+
+def test_image_from_array_keeps_the_buffered_grid() -> None:
+    """An array rebuilt on an extracted region keeps its voxels in place.
+
+    A 6 x 5 x 4 synthetic image is extracted at index (1, 2, 1).
+    """
+    image = itk.GetImageFromArray(np.arange(120, dtype=np.uint16).reshape(4, 5, 6))
+    image.SetSpacing([0.5, 0.7, 1.3])
+    image.SetOrigin([10.0, -20.0, 30.0])
+    region = itk.ImageRegion[3]()
+    region.SetIndex([1, 2, 1])
+    region.SetSize([3, 2, 2])
+    extracted = itk.extract_image_filter(image, extraction_region=region)
+    array = itk.GetArrayFromImage(extracted)
+    rebuilt = AortaProcessGeometry._image_from_array(array, extracted)
+    kji = np.argwhere(np.ones(array.shape, dtype=bool))
+    np.testing.assert_allclose(
+        ProcessImages.index_to_world(rebuilt, kji),
+        ProcessImages.index_to_world(extracted, kji),
+        atol=1e-9,
+    )
+    np.testing.assert_array_equal(itk.GetArrayViewFromImage(rebuilt), array)
 
 
 @pytest.mark.requires_gpu

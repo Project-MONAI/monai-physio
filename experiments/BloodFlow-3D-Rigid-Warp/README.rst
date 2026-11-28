@@ -8,8 +8,8 @@ waveform and outlet totals with the 1D experiment in
 Tutorial 13 lumen for both and whose ``prepare.py`` writes the LV inflow
 ``waveform.npz`` (named by ``waveform`` in ``config.json``). The solver, the
 outlet model, the inlet waveform smoothing and the viewer are reusable library
-code: ``WarpNavierStokes``, ``Windkessel``, ``inlet_flow`` and
-``VisualizeFlowFields`` in ``src/monai_physio``.
+code: ``WarpFlowNS``, ``Windkessel``, ``ProcessFlowBoundaries.inlet_flow``
+and ``VisualizeFlowFieldsNS`` in ``src/monai_physio``.
 
 What it computes
 ----------------

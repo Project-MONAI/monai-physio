@@ -1853,5 +1853,46 @@ def test_shared_faces_match_coordinates_not_indices() -> None:
     np.testing.assert_array_equal(shared, [True, True, False, False])
 
 
+def test_face_keys_do_not_overflow_int32_ids() -> None:
+    """32-bit ids give the same keys as 64-bit ones, above 2**31."""
+    faces = np.array([[0, 1, 2]])
+    ids = np.array([2**21 - 1, 2**21 - 2, 2**21 - 3])
+    # The ids are sorted before packing, smallest in the high bits.
+    expected = ((2**21 - 3) << 42) | ((2**21 - 2) << 21) | (2**21 - 1)
+    keys32 = ProcessVolumetricMesh.face_keys(ids.astype(np.int32), faces)
+    np.testing.assert_array_equal(keys32, [expected])
+    with pytest.raises(ValueError, match=r"2\*\*21"):
+        ProcessVolumetricMesh.face_keys(np.array([0, 1, 2**21]), faces)
+
+
+def test_shared_faces_with_no_other_mesh_is_all_false() -> None:
+    """No other mesh holds any triangle."""
+    points = np.array([[0.0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]])
+    faces = ProcessVolumetricMesh.boundary_faces(np.array([[0, 1, 2, 3]]))
+    shared = ProcessVolumetricMesh.shared_faces(points, faces, [])
+    np.testing.assert_array_equal(shared, [False] * 4)
+
+
+def test_tetrahedra_arrays_rejects_flat_tetrahedra() -> None:
+    """A tetrahedron with four coplanar corners has no orientation."""
+    points = np.array([[0.0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]])
+    grid = pv.UnstructuredGrid({pv.CellType.TETRA: np.array([[0, 1, 2, 3]])}, points)
+    with pytest.raises(ValueError, match="zero volume"):
+        ProcessVolumetricMesh.tetrahedra_arrays(grid)
+
+
+def test_tetrahedron_edges_and_triangle_nodes() -> None:
+    """Two tetrahedra sharing a face have nine sorted edges; P2 face nodes."""
+    tetrahedra = np.array([[0, 1, 2, 3], [1, 2, 3, 4]])
+    edges = ProcessVolumetricMesh.tetrahedron_edges(tetrahedra)
+    np.testing.assert_array_equal(
+        edges,
+        [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [1, 4], [2, 3], [2, 4], [3, 4]],
+    )
+    nodes = ProcessVolumetricMesh.triangle_nodes(np.array([[3, 2, 4]]), edges, 5)
+    # Vertices, then the edge nodes of 3-2, 2-4 and 4-3, numbered 5 + edge.
+    np.testing.assert_array_equal(nodes, [[3, 2, 4, 5 + 6, 5 + 7, 5 + 8]])
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v", "-s"])

@@ -117,17 +117,18 @@ organ mask and compose them, as tutorial 13 does for heart and lung motion.
 
 **Automated conversion:** None needed; no replacement is one-to-one.
 
-## `monai_physio.visualize_flow_fields.MMHG` - replaced by `VisualizeFlowFields.MMHG_PA`
+## `monai_physio.visualize_flow_fields.MMHG` - replaced by `ProcessFlowBoundaries.MMHG_PA`
 
 **Change:** the module-level constant `MMHG` (133.322) is removed. The
-conversion is now the class constant `VisualizeFlowFields.MMHG_PA`
-(133.322387415, Pa per mmHg), which `monai_physio.aorta.AortaFlowPhysiology`
-shares as `AortaFlowPhysiology.MMHG_PA`.
+conversion is now the class constant `ProcessFlowBoundaries.MMHG_PA`
+(133.322387415, Pa per mmHg) of the new `monai_physio.process_flow_boundaries`
+module, which the viewers, the flow models and the `monai_physio.aorta`
+subpackage share.
 
 **Why:** MONAI Physio keeps constants on the classes that use them, and the
-new `monai_physio.aorta` subpackage needed the same conversion without core
-importing the optional subpackage. One exact value now serves both, instead of
-a rounded module constant beside a class constant.
+mmHg unit belongs with the other solver-independent flow boundary
+conditions, not with one viewer. One exact value now serves every flow
+model, instead of a rounded module constant.
 
 **Before**
 
@@ -140,9 +141,130 @@ pressure_mmhg = pressure_pa / MMHG
 **After**
 
 ```python
-from monai_physio.visualize_flow_fields import VisualizeFlowFields
+from monai_physio import ProcessFlowBoundaries
 
-pressure_mmhg = pressure_pa / VisualizeFlowFields.MMHG_PA
+pressure_mmhg = pressure_pa / ProcessFlowBoundaries.MMHG_PA
 ```
 
-**Automated conversion:** None needed; replace the import and the name.
+The exact value differs from 133.322 in the sixth significant digit.
+
+**Automated conversion:** `python utils/migrate_flow_ns.py PATH --apply`.
+
+## Blood-flow modules - split into general and Navier-Stokes (NS) parts
+
+**Change:** the Warp blood-flow modules of 2026.11.2 are split into
+solver-independent parts and Navier-Stokes (NS) parts. NS classes and
+modules carry an `NS` / `_ns` suffix and the parts solvers share a `Base` /
+`_base` one:
+
+| 2026.11.2 | Now |
+|---|---|
+| `warp_navier_stokes.WarpNavierStokes` | `warp_flow_ns.WarpFlowNS`, deriving from the new `warp_flow_base.WarpFlowBase` |
+| `warp_navier_stokes.Windkessel` | `process_flow_boundaries.Windkessel` (still `monai_physio.Windkessel`) |
+| `warp_navier_stokes.inlet_flow(times, interval_flux, interval_s, sigma_s)` | `ProcessFlowBoundaries.inlet_flow(times_s, interval_fluxes_m3_s, interval_s, smoothing_s)` |
+| `warp_navier_stokes.CuDssFactor` | `warp_cudss_factor.WarpCuDssFactor` |
+| `warp_navier_stokes.find_cudss_library()` | `WarpCuDssFactor.find_library()` |
+| `warp_navier_stokes.tetrahedron_edges`, `triangle_nodes` | `ProcessVolumetricMesh.tetrahedron_edges`, `ProcessVolumetricMesh.triangle_nodes` |
+| `warp_navier_stokes.LENGTH`, `SPEED`, `PRECISIONS`, `CELL_CHUNK` | `WarpFlowNS.LENGTH`, `.SPEED`, `.PRECISIONS`, `.CELL_CHUNK` |
+| `warp_navier_stokes` integrands and kernels (`velocity_form`, ...) | the same names in `warp_flow_ns` |
+| `warp_fluid_structure.WarpHyperelasticWall` | `warp_hyperelastic_wall.WarpHyperelasticWall` (still `monai_physio.WarpHyperelasticWall`) |
+| `warp_fluid_structure.wall_stress`, `wall_tangent`, `linear_stress` | the same names in `warp_hyperelastic_wall` |
+| `warp_fluid_structure.TRIANGLE_MASS`, `to_scipy` | `WarpHyperelasticWall.TRIANGLE_MASS`, `WarpHyperelasticWall.to_scipy` |
+| `warp_fluid_structure.WarpFluidStructure` | `warp_fluid_structure_ns.WarpFluidStructureNS` |
+| `warp_fluid_structure.laplacian`, `quasi_newton_update` | `WarpFluidStructureNS.laplacian`, `WarpFluidStructureNS.quasi_newton_update` |
+| `visualize_flow_fields.VisualizeFlowFields` | `visualize_flow_fields_ns.VisualizeFlowFieldsNS`, deriving from `visualize_flow_fields_base.VisualizeFlowFieldsBase` |
+| `visualize_flow_fields.create_app(viewer, title, notes)` | `viewer.create_app(title, notes)` |
+| `visualize_flow_fields.VTK_TET_EDGES` | `VisualizeFlowFieldsNS.VTK_TET_EDGES` |
+
+`monai_physio.__all__` drops `WarpNavierStokes`, `WarpFluidStructure` and
+`VisualizeFlowFields` and adds `ProcessFlowBoundaries`, `WarpFlowBase`,
+`WarpFlowNS`, `WarpCuDssFactor`, `WarpFluidStructureNS`,
+`VisualizeFlowFieldsBase` and `VisualizeFlowFieldsNS`. The solvers'
+numerics are unchanged.
+
+**Why:** lattice-Boltzmann (LB) flow solvers are planned beside the
+Navier-Stokes one. The boundary conditions, the cuDSS factorization, the
+mesh helpers, the wall and most of the viewer do not depend on the
+Navier-Stokes discretization, so they now live where an LB solver can reuse
+them, and the solver-specific classes carry the NS tag that an LB class
+would mirror.
+
+**Before**
+
+```python
+from monai_physio import VisualizeFlowFields, WarpFluidStructure, WarpNavierStokes
+from monai_physio.visualize_flow_fields import create_app
+from monai_physio.warp_navier_stokes import Windkessel, find_cudss_library, inlet_flow
+
+find_cudss_library()
+flow, derivative = inlet_flow(times, fluxes, 0.03, 0.03)
+solver = WarpNavierStokes(
+    points,
+    tetrahedra,
+    faces,
+    regions,
+    inlet_region=1,
+    outlets={2: Windkessel(1e7, 9e7, 1e-8, 0.0)},
+    dt=0.005,
+)
+coupled = WarpFluidStructure(solver, wall, regions, reference_pressure=1e4)
+viewer = VisualizeFlowFields(results)
+create_app(viewer, "Flow", []).start(port=8702)
+```
+
+**After**
+
+```python
+from monai_physio import (
+    ProcessFlowBoundaries,
+    VisualizeFlowFieldsNS,
+    WarpCuDssFactor,
+    WarpFlowNS,
+    WarpFluidStructureNS,
+    Windkessel,
+)
+
+WarpCuDssFactor.find_library()
+flow, derivative = ProcessFlowBoundaries.inlet_flow(times, fluxes, 0.03, 0.03)
+solver = WarpFlowNS(
+    points,
+    tetrahedra,
+    faces,
+    regions,
+    inlet_region=1,
+    outlets={2: Windkessel(1e7, 9e7, 1e-8, 0.0)},
+    dt=0.005,
+)
+coupled = WarpFluidStructureNS(solver, wall, regions, reference_pressure=1e4)
+viewer = VisualizeFlowFieldsNS(results)
+viewer.create_app("Flow", []).start(port=8702)
+```
+
+Calls of `inlet_flow` that pass `times=`, `interval_flux=` or `sigma_s=` by
+keyword use `times_s=`, `interval_fluxes_m3_s=` and `smoothing_s=`.
+
+**Automated conversion:** `python utils/migrate_flow_ns.py PATH` previews
+the changes to every `.py`, `.rst` and `.md` file under PATH, and
+`--apply` writes them. In Python files it follows the syntax tree: imports
+from the old modules (with or without `as`), the names they bound where
+those names are read, attributes read through an imported old module or
+its dotted path, the renamed classes, and `create_app(viewer, ...)` calls
+of the imported `create_app`. In all files it then rewrites dotted paths
+and class names left in strings, comments and documentation. It leaves for
+review, printing a warning for the first three:
+
+- a moved name that is also assigned in the same file (its reads are
+  rewritten, its assignments are not);
+- moved names read inside f-strings;
+- an import statement that mixes an old module with other names;
+- keyword arguments of `inlet_flow` (`times=`, `interval_flux=`,
+  `sigma_s=`);
+- star imports from the old modules, names reached through `getattr` or
+  `importlib`, and code that does not parse (which gets only the text
+  pass);
+- attributes of the old classes that moved elsewhere, such as
+  `VisualizeFlowFields.MMHG_PA` of the development branch, which becomes
+  `VisualizeFlowFieldsNS.MMHG_PA`; write `ProcessFlowBoundaries.MMHG_PA`.
+
+The converted imports may repeat a name or be unsorted; run `ruff check
+--fix` and `ruff format` afterwards.

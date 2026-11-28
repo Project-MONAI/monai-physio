@@ -107,6 +107,21 @@ def test_fill_other_group_idempotent_for_already_claimed_other() -> None:
     assert tax.labels_in_group("other") == snapshot
 
 
+def test_label_id_finds_one_organ_and_rejects_absent_or_ambiguous() -> None:
+    """A unique name gives its id; an absent or repeated name raises."""
+    tax = AnatomyTaxonomy()
+    tax.add_organ("heart", 51, "heart")
+    tax.add_organ("lung", 10, "lung_upper_lobe_left")
+    tax.add_organ("other", 20, "duplicate")
+    tax.add_organ("lung", 21, "duplicate")
+    assert tax.label_id("lung_upper_lobe_left") == 10
+    assert tax.label_id("heart") == 51
+    with pytest.raises(ValueError, match="no label"):
+        tax.label_id("aorta")
+    with pytest.raises(ValueError, match=r"labels \[20, 21\]"):
+        tax.label_id("duplicate")
+
+
 def test_anatomy_group_dataclass_default_organs() -> None:
     group = AnatomyGroup(name="heart")
     assert group.name == "heart"

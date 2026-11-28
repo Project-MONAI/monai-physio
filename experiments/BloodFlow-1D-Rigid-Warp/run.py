@@ -22,7 +22,7 @@ from typing import Any
 import numpy as np
 import warp as wp
 
-from monai_physio.warp_navier_stokes import Windkessel, inlet_flow
+from monai_physio.process_flow_boundaries import ProcessFlowBoundaries, Windkessel
 
 ROOT = Path(__file__).resolve().parent
 MMHG = 133.322
@@ -85,7 +85,7 @@ def run(preparation: Path, output: Path, config: dict[str, Any]) -> dict[str, An
     interval_flux = np.load(preparation / "waveform.npz")["inlet_interval_flux_m3_s"]
     dt = config["dt_s"]
     times = (np.arange(round(config["duration_s"] / dt)) + 0.5) * dt
-    flux, derivative = inlet_flow(
+    flux, derivative = ProcessFlowBoundaries.inlet_flow(
         times,
         interval_flux,
         config["waveform_interval_s"],

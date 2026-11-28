@@ -6,7 +6,7 @@ above the CT crop. Nothing here connects missing vessels or infers pressure.
 The prim paths, landmarks and timing are specific to the Tutorial 13 USD, so
 this module lives with the experiments (``prepare.py`` here and in
 ``../BloodFlow-3D-Rigid-Warp``) rather than in the library. The smoothed
-inlet flow is :func:`monai_physio.warp_navier_stokes.inlet_flow`.
+inlet flow is :meth:`monai_physio.ProcessFlowBoundaries.inlet_flow`.
 """
 
 from __future__ import annotations

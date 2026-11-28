@@ -38,6 +38,7 @@ committing them -- ``--create-baselines`` blesses whatever came out::
 from __future__ import annotations
 
 import importlib.util
+import json
 import runpy
 import sys
 from collections.abc import Iterator
@@ -88,6 +89,16 @@ _METRIC_IGNORE_KEYS = [
     "max_coupling_residual_m",
     "max_net_port_flow_relative",
 ]
+# Summary metrics of Tutorials 19-21 far below _METRIC_ABS_TOL, compared
+# relatively (compliances in m^3/Pa, distensibility per mmHg).
+_FLOW_SCALED_KEYS = ("outlet_total_compliance_m3_pa",)
+_FSI_SCALED_KEYS = (
+    *_FLOW_SCALED_KEYS,
+    "total_compliance_m3_pa",
+    "wall_compliance_m3_pa",
+    "lumen_compliance_m3_pa",
+    "distensibility_per_mmhg",
+)
 _REPO_ROOT = Path(__file__).parent.parent
 # Where every tutorial writes under ``MONAI_PHYSIO_RUNNING_AS_TEST``, and where
 # Tutorial 9 trains its networks to.  Kept apart from the ``output`` and
@@ -167,19 +178,43 @@ def _compare_screenshots(
         ), f"Screenshot baseline mismatch: {png_path.name}"
 
 
-def _compare_metrics(tt: ProcessTests, filenames: list[str]) -> None:
+def _compare_metrics(
+    tt: ProcessTests, filenames: list[str], scaled_keys: tuple[str, ...] = ()
+) -> None:
     """Compare each reported metrics file against its baseline.
 
     Screenshots catch what a rendering shows; these catch the accuracy drift
-    that a rendering can hide.
+    that a rendering can hide.  *scaled_keys* are skipped here, for
+    :func:`_compare_scaled_metrics`.
     """
     for filename in filenames:
         assert tt.compare_result_to_baseline_metrics(
             filename,
             relative_tol=_METRIC_REL_TOL,
             absolute_tol=_METRIC_ABS_TOL,
-            ignore_keys=_METRIC_IGNORE_KEYS,
+            ignore_keys=[*_METRIC_IGNORE_KEYS, *scaled_keys],
         ), f"Metrics baseline mismatch: {filename}"
+
+
+def _compare_scaled_metrics(
+    result_file: Path, baseline_file: Path, scaled_keys: tuple[str, ...]
+) -> None:
+    """Compare JSON metrics far below the absolute tolerance relatively.
+
+    Compliances near 1e-9 m^3/Pa would pass the absolute tolerance of
+    :func:`_compare_metrics` whatever their value, so they are compared with
+    the relative tolerance alone.
+    """
+    with open(result_file, encoding="utf-8") as file:
+        result = json.load(file)
+    with open(baseline_file, encoding="utf-8") as file:
+        baseline = json.load(file)
+    for key in scaled_keys:
+        assert key in result, f"{result_file} lacks the metric {key}"
+        assert key in baseline, f"{baseline_file} lacks the metric {key}"
+        assert result[key] == pytest.approx(
+            baseline[key], rel=_METRIC_REL_TOL, abs=0.0
+        ), f"Metrics baseline mismatch: {result_file.name} {key}"
 
 
 def _run_tutorial_script(script_name: str) -> dict[str, Any]:
@@ -1644,13 +1679,13 @@ def _require_netgen() -> None:
 @pytest.mark.requires_gpu
 @pytest.mark.tutorial
 @pytest.mark.slow
-class TestTutorial19SimulateAortaFlow1DChest3DCT:
-    """End-to-end test for tutorial_19_simulate_aorta_flow_1d_chest_3d_ct.py.
+class TestTutorial19SimulateAortaFlow1DNSChest3DCT:
+    """End-to-end test for tutorial_19_simulate_aorta_flow_1d_ns_chest_3d_ct.py.
 
     Requires the ``[aorta]`` extra (``monai-physio[aorta]``).
     """
 
-    _class_name = "tutorial_19_simulate_aorta_flow_1d_chest_3d_ct"
+    _class_name = "tutorial_19_simulate_aorta_flow_1d_ns_chest_3d_ct"
 
     def test_run(self, test_directories: dict[str, Path]) -> None:
         pytest.importorskip("skimage")
@@ -1665,7 +1700,7 @@ class TestTutorial19SimulateAortaFlow1DChest3DCT:
             )
 
         results = _run_tutorial_script(
-            "tutorial_19_simulate_aorta_flow_1d_chest_3d_ct.py"
+            "tutorial_19_simulate_aorta_flow_1d_ns_chest_3d_ct.py"
         )
         for path in results["files"].values():
             assert Path(path).exists(), f"{path} should exist"
@@ -1675,19 +1710,24 @@ class TestTutorial19SimulateAortaFlow1DChest3DCT:
         out_dir = _TUTORIAL_OUTPUT / self._class_name
         tt = _baseline_tools(self._class_name, out_dir, test_directories["baselines"])
         _compare_screenshots(results["screenshots"], tt)
-        _compare_metrics(tt, ["summary.json"])
+        _compare_metrics(tt, ["summary.json"], _FLOW_SCALED_KEYS)
+        _compare_scaled_metrics(
+            out_dir / "summary.json",
+            test_directories["baselines"] / self._class_name / "summary.json",
+            _FLOW_SCALED_KEYS,
+        )
 
 
 @pytest.mark.requires_gpu
 @pytest.mark.tutorial
 @pytest.mark.slow
-class TestTutorial20SimulateAortaFlow3DChest3DCT:
-    """End-to-end test for tutorial_20_simulate_aorta_flow_3d_chest_3d_ct.py.
+class TestTutorial20SimulateAortaFlow3DNSChest3DCT:
+    """End-to-end test for tutorial_20_simulate_aorta_flow_3d_ns_chest_3d_ct.py.
 
     Requires the ``[aorta]`` extra (``monai-physio[aorta]``) for netgen.
     """
 
-    _class_name = "tutorial_20_simulate_aorta_flow_3d_chest_3d_ct"
+    _class_name = "tutorial_20_simulate_aorta_flow_3d_ns_chest_3d_ct"
 
     def test_run(self, test_directories: dict[str, Path]) -> None:
         _require_netgen()
@@ -1702,7 +1742,7 @@ class TestTutorial20SimulateAortaFlow3DChest3DCT:
             )
 
         results = _run_tutorial_script(
-            "tutorial_20_simulate_aorta_flow_3d_chest_3d_ct.py"
+            "tutorial_20_simulate_aorta_flow_3d_ns_chest_3d_ct.py"
         )
         for path in results["files"].values():
             assert Path(path).exists(), f"{path} should exist"
@@ -1713,19 +1753,24 @@ class TestTutorial20SimulateAortaFlow3DChest3DCT:
         out_dir = _TUTORIAL_OUTPUT / self._class_name
         tt = _baseline_tools(self._class_name, out_dir, test_directories["baselines"])
         _compare_screenshots(results["screenshots"], tt)
-        _compare_metrics(tt, ["summary.json"])
+        _compare_metrics(tt, ["summary.json"], _FLOW_SCALED_KEYS)
+        _compare_scaled_metrics(
+            out_dir / "summary.json",
+            test_directories["baselines"] / self._class_name / "summary.json",
+            _FLOW_SCALED_KEYS,
+        )
 
 
 @pytest.mark.requires_gpu
 @pytest.mark.tutorial
 @pytest.mark.slow
-class TestTutorial21SimulateAortaFlowFSIChest3DCT:
-    """End-to-end test for tutorial_21_simulate_aorta_flow_fsi_chest_3d_ct.py.
+class TestTutorial21SimulateAortaFlowFSINSChest3DCT:
+    """End-to-end test for tutorial_21_simulate_aorta_flow_fsi_ns_chest_3d_ct.py.
 
     Requires the ``[aorta]`` extra (``monai-physio[aorta]``) for netgen.
     """
 
-    _class_name = "tutorial_21_simulate_aorta_flow_fsi_chest_3d_ct"
+    _class_name = "tutorial_21_simulate_aorta_flow_fsi_ns_chest_3d_ct"
 
     def test_run(self, test_directories: dict[str, Path]) -> None:
         _require_netgen()
@@ -1740,7 +1785,7 @@ class TestTutorial21SimulateAortaFlowFSIChest3DCT:
             )
 
         results = _run_tutorial_script(
-            "tutorial_21_simulate_aorta_flow_fsi_chest_3d_ct.py"
+            "tutorial_21_simulate_aorta_flow_fsi_ns_chest_3d_ct.py"
         )
         for path in results["files"].values():
             assert Path(path).exists(), f"{path} should exist"
@@ -1752,4 +1797,9 @@ class TestTutorial21SimulateAortaFlowFSIChest3DCT:
         out_dir = _TUTORIAL_OUTPUT / self._class_name
         tt = _baseline_tools(self._class_name, out_dir, test_directories["baselines"])
         _compare_screenshots(results["screenshots"], tt)
-        _compare_metrics(tt, ["summary.json"])
+        _compare_metrics(tt, ["summary.json"], _FSI_SCALED_KEYS)
+        _compare_scaled_metrics(
+            out_dir / "summary.json",
+            test_directories["baselines"] / self._class_name / "summary.json",
+            _FSI_SCALED_KEYS,
+        )

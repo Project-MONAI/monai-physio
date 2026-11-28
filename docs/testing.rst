@@ -34,7 +34,7 @@ Flags compose. A typical local GPU profile is:
 ``--run-all`` is a convenience flag that turns on every ``--run-*`` bucket at
 once and implies ``--require-tutorial-data``, so a missing dataset fails the
 run instead of skipping its tests. The self-hosted CI GPU runner uses it (after installing
-``.[dev,cuda13]``):
+``.[dev_cuda13]``, which includes the ``netgen`` and ``aorta`` extras):
 
 .. code-block:: bash
 

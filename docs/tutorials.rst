@@ -2003,24 +2003,27 @@ Tutorial 19: 1D Rigid-Wall Blood Flow in the Tutorial 13 Aorta
 ===============================================================
 
 Script
-   ``tutorials/tutorial_19_simulate_aorta_flow_1d_chest_3d_ct.py``
+   ``tutorials/tutorial_19_simulate_aorta_flow_1d_ns_chest_3d_ct.py``
 
 Workflow
-   :class:`~monai_physio.aorta.AortaWorkflowSimulateFlow1D`, which prepares
+   :class:`~monai_physio.aorta.AortaWorkflowSimulateFlow1DNS`, which prepares
    the aorta with :class:`~monai_physio.aorta.AortaProcessGeometry`, with
-   parameters from :class:`~monai_physio.aorta.AortaFlowPhysiology`, all
+   parameters from :class:`~monai_physio.aorta.AortaFlowParameters`, all
    imported from ``monai_physio.aorta``.
 
 Dataset
-   Tutorial 13 output: ``chest_ct_merged_labelmap.mha`` (aorta label 6 and the
-   BCT, left common carotid and left subclavian labels 109, 112 and 123) and
-   the hundred ``combined_labelmap_<iii>.mha`` frames, whose left ventricle
-   (label 151) gives the inflow. When run as a test, the heart of the
-   test-mode Tutorial 13 output (a 3 mm copy of the scan and a briefly
-   trained network) barely moves, so the reference curve
-   :meth:`~monai_physio.aorta.AortaFlowPhysiology.reference_lv_volumes_ml`
-   (72 to 40.5 mL, three beats) replaces its LV volume; the aorta is still
-   the test-mode one.
+   Tutorial 13 output: ``chest_ct_merged_labelmap.mha`` (the ``aorta``,
+   ``brachiocephalic_trunk``, ``common_carotid_artery_left`` and
+   ``subclavian_artery_left`` labels of NV-Segment CT/MRI) and the hundred
+   ``combined_labelmap_<iii>.mha`` frames, whose ``ventricle_left`` gives the
+   inflow. ``tutorials/parameters_chest_3d_ct.py`` names these organs, and
+   their ids come from the segmenter's taxonomy; it also holds the example
+   patient inputs and the run settings of Tutorials 19-21. When run as a
+   test, the heart of the test-mode Tutorial 13 output (a 3 mm copy of the
+   scan and a briefly trained network) barely moves, so the reference curve
+   ``CHEST_3D_CT.reference_lv_volumes_ml`` of
+   ``tutorials/parameters_chest_3d_ct.py`` (72 to 40.5 mL, three beats)
+   replaces its LV volume; the aorta is still the test-mode one.
 
 Requirements
    ``monai-physio[aorta]`` and a CUDA GPU. About half a minute, most of it
@@ -2055,25 +2058,25 @@ What it does
 Run
    .. code-block:: bash
 
-      python tutorials/tutorial_19_simulate_aorta_flow_1d_chest_3d_ct.py
+      python tutorials/tutorial_19_simulate_aorta_flow_1d_ns_chest_3d_ct.py
 
 Outputs
-   Under ``tutorials/output/tutorial_19_simulate_aorta_flow_1d_chest_3d_ct/``:
+   Under ``tutorials/output/tutorial_19_simulate_aorta_flow_1d_ns_chest_3d_ct/``:
    ``centerline.vtp`` (last-beat pressure and velocity per section),
    ``lumen_surface.vtp``, ``fields.npz`` (every time x section field),
    ``summary.json``, ``inflow.json`` and ``pressure_flow.png``.
 
 Adapt to your data
    Pass any labelmap with an aorta label to
-   :meth:`~monai_physio.aorta.AortaWorkflowSimulateFlow1D.process`; the
+   :meth:`~monai_physio.aorta.AortaWorkflowSimulateFlow1DNS.process`; the
    branch labels are optional, and names outside ``bct``, ``lcca`` and
    ``lsa`` need their own entry in
-   :attr:`~monai_physio.aorta.AortaFlowPhysiology.flow_fractions`. A
+   :attr:`~monai_physio.aorta.AortaFlowParameters.flow_fractions`. A
    different cardiac series gives its own inflow through
-   :meth:`~monai_physio.aorta.AortaFlowPhysiology.lv_volumes_ml` and
-   :meth:`~monai_physio.aorta.AortaFlowPhysiology.lv_inflow`. Set
+   :meth:`~monai_physio.aorta.AortaProcessFlow.lv_volumes_ml` and
+   :meth:`~monai_physio.aorta.AortaProcessFlow.lv_inflow`. Set
    ``systolic_pressure_mmhg``, ``diastolic_pressure_mmhg`` and
-   ``heart_rate_bpm`` of :class:`~monai_physio.aorta.AortaFlowPhysiology` to
+   ``heart_rate_bpm`` of :class:`~monai_physio.aorta.AortaFlowParameters` to
    your patient's measurements.
 
 
@@ -2081,15 +2084,15 @@ Tutorial 20: 3D Rigid-Wall Blood Flow in the Tutorial 13 Aorta
 ===============================================================
 
 Script
-   ``tutorials/tutorial_20_simulate_aorta_flow_3d_chest_3d_ct.py``
+   ``tutorials/tutorial_20_simulate_aorta_flow_3d_ns_chest_3d_ct.py``
 
 Workflow
-   :class:`~monai_physio.aorta.AortaWorkflowSimulateFlow3D`, which prepares
+   :class:`~monai_physio.aorta.AortaWorkflowSimulateFlow3DNS`, which prepares
    and meshes the aorta with :class:`~monai_physio.aorta.AortaProcessGeometry`
    and
-   solves the flow with :class:`~monai_physio.WarpNavierStokes`, with
-   parameters from :class:`~monai_physio.aorta.AortaFlowPhysiology`;
-   :class:`~monai_physio.VisualizeFlowFields` renders the result.
+   solves the flow with :class:`~monai_physio.WarpFlowNS`, with
+   parameters from :class:`~monai_physio.aorta.AortaFlowParameters`;
+   :class:`~monai_physio.VisualizeFlowFieldsNS` renders the result.
 
 Dataset
    Tutorial 13 output, as Tutorial 19: ``chest_ct_merged_labelmap.mha`` and
@@ -2120,11 +2123,11 @@ What it does
 Run
    .. code-block:: bash
 
-      python tutorials/tutorial_20_simulate_aorta_flow_3d_chest_3d_ct.py
+      python tutorials/tutorial_20_simulate_aorta_flow_3d_ns_chest_3d_ct.py
 
 Outputs
-   Under ``tutorials/output/tutorial_20_simulate_aorta_flow_3d_chest_3d_ct/``:
-   a :class:`~monai_physio.VisualizeFlowFields` results folder (``mesh.npz``,
+   Under ``tutorials/output/tutorial_20_simulate_aorta_flow_3d_ns_chest_3d_ct/``:
+   a :class:`~monai_physio.VisualizeFlowFieldsNS` results folder (``mesh.npz``,
    ``time.npz``, ``velocity_m_s.npy``, ``pressure_pa.npy``), ``steps.npz``,
    ``run.json``, ``summary.json``, ``inflow.json``, ``comparison_1d.json``,
    ``pressure_flow.png``, ``peak_systole_pressure.png``,
@@ -2133,7 +2136,7 @@ Outputs
 Adapt to your data
    As for Tutorial 19: any labelmap with an aorta label, optional branch
    labels, an inflow from
-   :meth:`~monai_physio.aorta.AortaFlowPhysiology.lv_inflow` and your patient's
+   :meth:`~monai_physio.aorta.AortaProcessFlow.lv_inflow` and your patient's
    blood pressure and heart rate. ``element_size_mm``
    and ``dt_s`` set the mesh and time resolution.
 
@@ -2142,17 +2145,17 @@ Tutorial 21: 3D Blood Flow With a Moving Aortic Wall in the Tutorial 13 Aorta
 =============================================================================
 
 Script
-   ``tutorials/tutorial_21_simulate_aorta_flow_fsi_chest_3d_ct.py``
+   ``tutorials/tutorial_21_simulate_aorta_flow_fsi_ns_chest_3d_ct.py``
 
 Workflow
-   :class:`~monai_physio.aorta.AortaWorkflowSimulateFlowFSI`, which prepares
+   :class:`~monai_physio.aorta.AortaWorkflowSimulateFlowFSINS`, which prepares
    and meshes the aorta and its wall with
    :class:`~monai_physio.aorta.AortaProcessGeometry` and couples
-   :class:`~monai_physio.WarpNavierStokes` to a
+   :class:`~monai_physio.WarpFlowNS` to a
    :class:`~monai_physio.WarpHyperelasticWall` with
-   :class:`~monai_physio.WarpFluidStructure`, with parameters from
-   :class:`~monai_physio.aorta.AortaFlowPhysiology`;
-   :class:`~monai_physio.VisualizeFlowFields` renders the result.
+   :class:`~monai_physio.WarpFluidStructureNS`, with parameters from
+   :class:`~monai_physio.aorta.AortaFlowParameters`;
+   :class:`~monai_physio.VisualizeFlowFieldsNS` renders the result.
 
 Dataset
    Tutorial 13 output, as Tutorial 19, with its reference LV volume curve
@@ -2203,7 +2206,7 @@ What it does
 
    Blood and wall are iterated to agreement in every step within the
    coupling tolerances of
-   :attr:`~monai_physio.aorta.AortaWorkflowSimulateFlowFSI.COUPLING`. Its
+   :attr:`~monai_physio.aorta.AortaWorkflowSimulateFlowFSINS.COUPLING`. Its
    absolute tolerance, 10 nm, is looser than the FSI experiment's 1 nm: the
    interface moves only micrometres per step, so the absolute term decides
    convergence in nearly every step, and on a 1 mm netgen mesh of this
@@ -2214,11 +2217,11 @@ What it does
 Run
    .. code-block:: bash
 
-      python tutorials/tutorial_21_simulate_aorta_flow_fsi_chest_3d_ct.py
+      python tutorials/tutorial_21_simulate_aorta_flow_fsi_ns_chest_3d_ct.py
 
 Outputs
-   Under ``tutorials/output/tutorial_21_simulate_aorta_flow_fsi_chest_3d_ct/``:
-   a :class:`~monai_physio.VisualizeFlowFields` results folder (``mesh.npz``,
+   Under ``tutorials/output/tutorial_21_simulate_aorta_flow_fsi_ns_chest_3d_ct/``:
+   a :class:`~monai_physio.VisualizeFlowFieldsNS` results folder (``mesh.npz``,
    ``time.npz``, ``velocity_m_s.npy``, ``pressure_pa.npy``,
    ``displacement_m.npy``), ``steps.npz``, ``run.json``, ``summary.json``,
    ``inflow.json``, ``comparison.json``, ``pressure_flow.png``,
@@ -2227,7 +2230,7 @@ Outputs
 
 Adapt to your data
    As for Tutorial 19, plus the wall fields of
-   :class:`~monai_physio.aorta.AortaFlowPhysiology` (``young_modulus_pa``,
+   :class:`~monai_physio.aorta.AortaFlowParameters` (``young_modulus_pa``,
    ``poisson_ratio``, ``wall_thickness_mm``, ``tether_stiffness_pa_m``).
    ``spacing_mm`` sets the mesh size and so the run time, which grows about
    as its inverse cube.

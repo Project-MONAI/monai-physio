@@ -1,4 +1,4 @@
-"""Tests for AortaWorkflowSimulateFlowFSI on a synthetic aortic arch.
+"""Tests for AortaWorkflowSimulateFlowFSINS on a synthetic aortic arch.
 
 Requires the ``[aorta]`` extra (``monai-physio[aorta]``).
 """
@@ -15,18 +15,21 @@ import pytest
 pytest.importorskip("skimage")
 
 from monai_physio.aorta import (
-    AortaFlowPhysiology,
+    AortaFlowParameters,
+    AortaProcessFlow,
     AortaProcessGeometry,
-    AortaWorkflowSimulateFlow3D,
-    AortaWorkflowSimulateFlowFSI,
+    AortaVisualizeFlowNS,
+    AortaWorkflowSimulateFlow3DNS,
+    AortaWorkflowSimulateFlowFSINS,
 )
+from monai_physio.process_flow_boundaries import ProcessFlowBoundaries
 from monai_physio.process_volumetric_mesh import ProcessVolumetricMesh
-from monai_physio.visualize_flow_fields import VisualizeFlowFields
-from monai_physio.warp_navier_stokes import WarpNavierStokes
+from monai_physio.visualize_flow_fields_ns import VisualizeFlowFieldsNS
+from monai_physio.warp_flow_ns import WarpFlowNS
 
-from .test_aorta_flow_physiology import STROKE_ML, lv_volume_curve
+from .test_aorta_process_flow import STROKE_ML, lv_volume_curve
 from .test_aorta_process_geometry import AORTA, BRANCH, NETGEN, arch_labelmap
-from .test_warp_navier_stokes import require_cudss
+from .test_warp_flow_ns import require_cudss
 
 DT_S = 0.01
 FRAME_INTERVAL_S = 0.05
@@ -35,15 +38,17 @@ SPACING_MM = 1.0
 MESHED_WALL_MM = 3.0
 
 
-def run_fsi(physiology: AortaFlowPhysiology) -> dict[str, Any]:
+def run_fsi(flow_parameters: AortaFlowParameters) -> dict[str, Any]:
     """Two beats through the synthetic arch with one branch.
 
     The arch is the 56 x 24 x 64 labelmap of 1 mm voxels of
     ``test_aorta_process_geometry``; the inflow is the synthetic 36 mL LV
     curve.
     """
-    inflow, interval_s = physiology.lv_inflow(lv_volume_curve())
-    return AortaWorkflowSimulateFlowFSI(physiology).process(
+    inflow, interval_s = AortaProcessFlow.lv_inflow(
+        lv_volume_curve(), flow_parameters.heart_rate_bpm
+    )
+    return AortaWorkflowSimulateFlowFSINS(flow_parameters).process(
         arch_labelmap(),
         aorta_label_ids=(AORTA,),
         branch_label_ids={"BCT": BRANCH},
@@ -60,7 +65,7 @@ def run_fsi(physiology: AortaFlowPhysiology) -> dict[str, Any]:
 def fsi_result() -> dict[str, Any]:
     """The arch with the default wall."""
     require_cudss()
-    return run_fsi(AortaFlowPhysiology())
+    return run_fsi(AortaFlowParameters())
 
 
 @NETGEN
@@ -106,9 +111,11 @@ def test_meshes_conform_and_wall_is_meshed_thick(fsi_result: dict[str, Any]) -> 
     assert mesh["nonconforming_faces"] < 0.05 * len(mesh["boundary_faces"])
     run = fsi_result["run"]
     assert run["meshed_wall_thickness_mm"] == pytest.approx(MESHED_WALL_MM)
-    physiology = AortaFlowPhysiology()
+    flow_parameters = AortaFlowParameters()
     assert run["meshed_young_modulus_pa"] == pytest.approx(
-        physiology.young_modulus_pa * physiology.wall_thickness_mm / MESHED_WALL_MM
+        flow_parameters.young_modulus_pa
+        * flow_parameters.wall_thickness_mm
+        / MESHED_WALL_MM
     )
     # The displacement is the wall's on the interface and zero on the caps.
     caps = np.unique(mesh["boundary_faces"][mesh["boundary_regions"] != 0])
@@ -202,7 +209,7 @@ def test_wall_compliance_is_the_static_volume_change(
         mesh["points_mm"] * 1e-3, mesh["boundary_faces"]
     )
     assert summary["lumen_volume_ml"] == pytest.approx(volume * 1e6, rel=0.05)
-    pulse_pa = summary["root_pulse_pressure_mmhg"] * AortaFlowPhysiology.MMHG_PA
+    pulse_pa = summary["root_pulse_pressure_mmhg"] * ProcessFlowBoundaries.MMHG_PA
     predicted = summary["wall_compliance_m3_pa"] * pulse_pa
     simulated = summary["volume_strain_percent"] / 100 * volume
     assert simulated == pytest.approx(predicted, rel=1 / 3)
@@ -227,17 +234,19 @@ def test_stiff_wall_matches_rigid_flow() -> None:
     loosely.
     """
     require_cudss()
-    physiology = AortaFlowPhysiology(young_modulus_pa=1e12)
-    stiff = run_fsi(physiology)
+    flow_parameters = AortaFlowParameters(young_modulus_pa=1e12)
+    stiff = run_fsi(flow_parameters)
     summary = stiff["summary"]
     assert summary["peak_wall_displacement_mm"] < 1e-6
     assert summary["wall_compliance_m3_pa"] < 1e-6 * summary["total_compliance_m3_pa"]
 
     mesh = stiff["mesh"]
     ports = stiff["geometry"]["ports"]
-    windkessels = stiff["physiology"].windkessels(["distal", "bct"])
+    windkessels = AortaProcessFlow().windkessels(
+        stiff["flow_parameters"], ["distal", "bct"]
+    )
     faces, regions = mesh["boundary_faces"], mesh["boundary_regions"]
-    solver = WarpNavierStokes(
+    solver = WarpFlowNS(
         mesh["points_mm"] * 1e-3,
         mesh["tetrahedra"],
         faces,
@@ -245,10 +254,10 @@ def test_stiff_wall_matches_rigid_flow() -> None:
         inlet_region=ports["root"]["label_id"],
         outlets={ports[n]["label_id"]: w for n, w in windkessels.items()},
         dt=DT_S,
-        density=physiology.density_kg_m3,
-        viscosity=physiology.viscosity_pa_s,
-        backflow=AortaWorkflowSimulateFlowFSI.BACKFLOW_BETA,
-        blunt_fraction=AortaWorkflowSimulateFlowFSI.INLET_BLUNT_FRACTION,
+        density=flow_parameters.density_kg_m3,
+        viscosity=flow_parameters.viscosity_pa_s,
+        backflow=AortaWorkflowSimulateFlowFSINS.BACKFLOW_BETA,
+        blunt_fraction=AortaWorkflowSimulateFlowFSINS.INLET_BLUNT_FRACTION,
     )
     root = regions == ports["root"]["label_id"]
     weights = np.zeros(len(solver.points))
@@ -277,8 +286,10 @@ def test_stiff_wall_matches_rigid_flow() -> None:
         atol=1e-2 * np.mean(rigid_pa),
     )
 
-    inflow, interval_s = physiology.lv_inflow(lv_volume_curve())
-    rigid = AortaWorkflowSimulateFlow3D(physiology).process(
+    inflow, interval_s = AortaProcessFlow.lv_inflow(
+        lv_volume_curve(), flow_parameters.heart_rate_bpm
+    )
+    rigid = AortaWorkflowSimulateFlow3DNS(flow_parameters).process(
         arch_labelmap(),
         aorta_label_ids=(AORTA,),
         branch_label_ids={"BCT": BRANCH},
@@ -303,8 +314,9 @@ def test_stiff_wall_matches_rigid_flow() -> None:
 def test_save_results_open_in_the_viewer(
     fsi_result: dict[str, Any], tmp_path: Path
 ) -> None:
-    """The saved folder opens in VisualizeFlowFields with the displacement."""
-    paths = AortaWorkflowSimulateFlowFSI.save_results(fsi_result, str(tmp_path))
+    """The saved folder opens in VisualizeFlowFieldsNS with the displacement."""
+    visualize = AortaVisualizeFlowNS()
+    paths = visualize.save_results_3d(fsi_result, str(tmp_path))
     assert set(paths) == {
         "mesh",
         "time",
@@ -323,7 +335,7 @@ def test_save_results_open_in_the_viewer(
         )
         # The last blood solve's GMRES iterations, and their sum over the step.
         assert np.all(steps["total_gmres_iterations"] >= steps["gmres_iterations"])
-    viewer = VisualizeFlowFields(tmp_path)
+    viewer = VisualizeFlowFieldsNS(tmp_path)
     try:
         assert "displacement" in viewer.fields
         assert viewer.grid.n_points == fsi_result["frames"]["velocity_m_s"].shape[1]
@@ -334,7 +346,7 @@ def test_save_results_open_in_the_viewer(
         assert pixels.size > 0
     finally:
         viewer.plotter.close()
-    plot = Path(AortaWorkflowSimulateFlowFSI.save_plots(fsi_result, str(tmp_path)))
+    plot = Path(visualize.save_plots(fsi_result, str(tmp_path)))
     assert plot.is_file() and plot.stat().st_size > 0
 
 
@@ -354,10 +366,12 @@ def test_too_compliant_wall_is_an_error() -> None:
         spacing_mm=SPACING_MM,
         wall_thickness_mm=MESHED_WALL_MM,
     )
-    physiology = AortaFlowPhysiology()
-    inflow, interval_s = physiology.lv_inflow(lv_volume_curve())
+    flow_parameters = AortaFlowParameters()
+    inflow, interval_s = AortaProcessFlow.lv_inflow(
+        lv_volume_curve(), flow_parameters.heart_rate_bpm
+    )
     with pytest.raises(ValueError, match="No outlet resistance"):
-        AortaWorkflowSimulateFlowFSI(physiology).process(
+        AortaWorkflowSimulateFlowFSINS(flow_parameters).process(
             geometry=geometry,
             inflow_m3_s=1e-3 * inflow,
             inflow_interval_s=interval_s,
@@ -378,7 +392,7 @@ def test_process_rejects_a_mesh_without_a_wall() -> None:
         "boundary_regions": np.array([0, 10, 11, 0]),
     }
     with pytest.raises(ValueError, match="wall_points_mm"):
-        AortaWorkflowSimulateFlowFSI().process(
+        AortaWorkflowSimulateFlowFSINS().process(
             geometry={"ports": ports, "wall_thickness_mm": 3.0},
             mesh=mesh,
             inflow_m3_s=np.array([0.0, 1e-4, 1e-4, 0.0]),
@@ -388,7 +402,7 @@ def test_process_rejects_a_mesh_without_a_wall() -> None:
 
 def test_process_requires_one_geometry_source() -> None:
     """Both or neither geometry source, one beat or a long frame interval fails."""
-    workflow = AortaWorkflowSimulateFlowFSI()
+    workflow = AortaWorkflowSimulateFlowFSINS()
     inflow = np.ones(4)
     with pytest.raises(ValueError, match="exactly one"):
         workflow.process(inflow_m3_s=inflow, inflow_interval_s=0.1)

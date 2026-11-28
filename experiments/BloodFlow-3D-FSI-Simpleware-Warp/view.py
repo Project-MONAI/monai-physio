@@ -12,7 +12,7 @@ import argparse
 import json
 from pathlib import Path
 
-from monai_physio.visualize_flow_fields import VisualizeFlowFields, create_app
+from monai_physio.visualize_flow_fields_ns import VisualizeFlowFieldsNS
 
 ROOT = Path(__file__).resolve().parent
 TITLE = "Compliant aorta: two-way blood flow and wall motion"
@@ -52,12 +52,12 @@ def main() -> None:
     parser.add_argument("--movie", type=Path)
     parser.add_argument(
         "--field",
-        choices=[*VisualizeFlowFields.FIELDS, "displacement"],
+        choices=[*VisualizeFlowFieldsNS.FIELDS, "displacement"],
         default="pressure",
     )
     parser.add_argument("--index", type=int)
     args = parser.parse_args()
-    viewer = VisualizeFlowFields(args.results, caption=CAPTION)
+    viewer = VisualizeFlowFieldsNS(args.results, caption=CAPTION)
     try:
         viewer.set_field(args.field)
         if args.index is not None:
@@ -78,7 +78,7 @@ def main() -> None:
             viewer.screenshot(args.screenshot)
             print(json.dumps(viewer.snapshot(), indent=2))
         else:
-            create_app(viewer, TITLE, NOTES).start(
+            viewer.create_app(TITLE, NOTES).start(
                 port=args.port, open_browser=not args.no_browser
             )
     finally:

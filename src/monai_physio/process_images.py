@@ -46,12 +46,14 @@ class ProcessImages(MONAIPhysioBase):
 
         *kji* rows are ``(k, j, i)`` indices of ``itk.GetArrayFromImage``,
         reversed relative to the image's ``(i, j, k)`` index; they may be
-        fractional.  The position is ``origin + D @ (ijk * spacing)``.
+        fractional.  The array starts at the buffered region's index
+        ``start``, so the position is ``origin + D @ ((start + ijk) * spacing)``.
         """
         origin = np.asarray(image.GetOrigin(), dtype=np.float64)
         spacing = np.asarray(image.GetSpacing(), dtype=np.float64)
         direction = itk.array_from_matrix(image.GetDirection()).astype(np.float64)
-        ijk = np.asarray(kji, dtype=np.float64)[..., ::-1]
+        start = np.asarray(image.GetBufferedRegion().GetIndex(), dtype=np.float64)
+        ijk = np.asarray(kji, dtype=np.float64)[..., ::-1] + start
         return np.asarray(origin + (ijk * spacing) @ direction.T)
 
     @staticmethod
@@ -63,8 +65,9 @@ class ProcessImages(MONAIPhysioBase):
         origin = np.asarray(image.GetOrigin(), dtype=np.float64)
         spacing = np.asarray(image.GetSpacing(), dtype=np.float64)
         direction = itk.array_from_matrix(image.GetDirection()).astype(np.float64)
+        start = np.asarray(image.GetBufferedRegion().GetIndex(), dtype=np.float64)
         offset = np.asarray(points, dtype=np.float64) - origin
-        ijk = offset @ np.linalg.inv(direction).T / spacing
+        ijk = offset @ np.linalg.inv(direction).T / spacing - start
         return np.asarray(ijk[..., ::-1])
 
     def transform_image(

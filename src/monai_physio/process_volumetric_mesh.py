@@ -1092,11 +1092,22 @@ class ProcessVolumetricMesh(MONAIPhysioBase):
         Returns:
             (n, 3) float64 points and (m, 4) int64 tetrahedra, each reordered
             where needed so that its signed volume is positive.
+
+        Raises:
+            ValueError: If a tetrahedron's determinant is exactly zero, so it
+                has no orientation.  Slivers of tiny but nonzero volume are
+                oriented by their sign and kept.
         """
         points = np.asarray(mesh.points, dtype=np.float64)
         tetrahedra = np.array(mesh.cells.reshape(-1, 5)[:, 1:], dtype=np.int64)
         corners = points[tetrahedra]
-        negative = np.linalg.det(corners[:, 1:] - corners[:, :1]) < 0
+        determinant = np.linalg.det(corners[:, 1:] - corners[:, :1])
+        flat = np.flatnonzero(determinant == 0)
+        if len(flat):
+            raise ValueError(
+                f"{len(flat)} tetrahedra have zero volume, the first {flat[0]}"
+            )
+        negative = determinant < 0
         tetrahedra[negative] = tetrahedra[negative][:, [1, 0, 2, 3]]
         return points, tetrahedra
 
@@ -1113,6 +1124,29 @@ class ProcessVolumetricMesh(MONAIPhysioBase):
             np.sort(faces, axis=1), axis=0, return_inverse=True, return_counts=True
         )
         return np.asarray(faces[counts[inverse.ravel()] == 1])
+
+    @staticmethod
+    def tetrahedron_edges(tetrahedra: np.ndarray) -> np.ndarray:
+        """Return the sorted unique edges of tetrahedra (the P2 edge node order)."""
+        pairs = [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]]
+        return np.unique(np.sort(tetrahedra[:, pairs].reshape(-1, 2), axis=1), axis=0)
+
+    @staticmethod
+    def triangle_nodes(
+        faces: np.ndarray, edges: np.ndarray, vertex_count: int
+    ) -> np.ndarray:
+        """Return the six P2 nodes (v0, v1, v2, e01, e12, e20) of each triangle.
+
+        Args:
+            faces: Triangles as vertex indices.
+            edges: Sorted unique edges, from :meth:`tetrahedron_edges`.
+            vertex_count: Number of vertices; edge node ``k`` is numbered
+                ``vertex_count + k``.
+        """
+        keys = edges[:, 0] * vertex_count + edges[:, 1]
+        pairs = np.sort(faces[:, [[0, 1], [1, 2], [2, 0]]], axis=2)
+        edge_ids = np.searchsorted(keys, pairs[:, :, 0] * vertex_count + pairs[:, :, 1])
+        return np.asarray(np.c_[faces, vertex_count + edge_ids])
 
     @staticmethod
     def common_point_ids(*point_sets: np.ndarray) -> list[np.ndarray]:
@@ -1142,8 +1176,15 @@ class ProcessVolumetricMesh(MONAIPhysioBase):
             point_ids: Id of every point, below 2**21, for example from
                 :meth:`common_point_ids`.
             faces: Triangles as point indices.
+
+        Raises:
+            ValueError: If an id of a triangle is negative or not below
+                2**21, which the 21 bits per vertex of the key cannot hold.
         """
-        ids = np.sort(point_ids[faces], axis=1)
+        # int64 holds the 63-bit key whatever the integer type of point_ids.
+        ids = np.sort(np.asarray(point_ids, dtype=np.int64)[faces], axis=1)
+        if len(ids) and (ids.min() < 0 or ids.max() >= 2**21):
+            raise ValueError("Point ids must lie in [0, 2**21) to key triangles")
         return np.asarray((ids[:, 0] << 42) | (ids[:, 1] << 21) | ids[:, 2])
 
     @staticmethod
@@ -1161,8 +1202,10 @@ class ProcessVolumetricMesh(MONAIPhysioBase):
 
         Returns:
             True for each triangle whose three vertex coordinates are those
-            of a triangle in *others*.
+            of a triangle in *others*; all False when *others* is empty.
         """
+        if not others:
+            return np.zeros(len(faces), dtype=bool)
         ids = ProcessVolumetricMesh.common_point_ids(points, *[p for p, _ in others])
         keys = ProcessVolumetricMesh.face_keys(ids[0], faces)
         other_keys = [

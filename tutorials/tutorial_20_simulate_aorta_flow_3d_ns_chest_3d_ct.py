@@ -1,5 +1,5 @@
 """
-Tutorial 20: 3D Rigid-Wall Blood Flow in the Tutorial 13 Aorta
+Tutorial 20: 3D Rigid-Wall Navier-Stokes Blood Flow in the Tutorial 13 Aorta
 
 Purpose
 -------
@@ -21,13 +21,13 @@ Tutorial 21 lets it move.
    of Tutorial 13's hundred warped labelmaps retimed to the heart rate.  The
    inflow enters through the root with a blunt profile.
 3. **Outlets.** As in Tutorial 19, each outlet ends in a three-element
-   Windkessel from :class:`AortaFlowPhysiology`, whose totals the workflow
+   Windkessel from :class:`AortaProcessFlow`, whose totals the workflow
    calibrates to the input pressures and this inflow
-   (:meth:`AortaFlowPhysiology.calibrated`).  In 3D the flow split is
+   (:meth:`AortaProcessFlow.calibrated`).  In 3D the flow split is
    computed: each outlet takes what its Windkessel and the lumen let
    through.
-4. **Flow.** :class:`monai_physio.aorta.AortaWorkflowSimulateFlow3D` solves the
-   incompressible Navier-Stokes equations with quadratic velocity and linear
+4. **Flow.** :class:`monai_physio.aorta.AortaWorkflowSimulateFlow3DNS` solves
+   the incompressible Navier-Stokes equations with quadratic velocity and linear
    pressure on the GPU (NVIDIA Warp FEM, cuDSS preconditioner), 5 ms steps
    for three beats, and keeps the fields of the last beat.
 
@@ -53,7 +53,8 @@ present the two models are compared.
 
 Data Required
 -------------
-Requires the ``[aorta]`` extra (``monai-physio[aorta]``).
+Requires the ``[aorta]`` extra (``monai-physio[aorta]``).  The label ids,
+patient inputs and run settings come from ``parameters_chest_3d_ct.py``.
 
 Under ``output/tutorial_13_combine_heart_and_lung_motion_chest_3d_ct/``:
 
@@ -62,15 +63,15 @@ Under ``output/tutorial_13_combine_heart_and_lung_motion_chest_3d_ct/``:
     warped labelmaps whose LV volume gives the inflow
 
 When run as a test, the reference LV volume curve
-:meth:`monai_physio.aorta.AortaFlowPhysiology.reference_lv_volumes_ml`
+``CHEST_3D_CT.reference_lv_volumes_ml`` (``parameters_chest_3d_ct.py``)
 replaces theirs: the test-mode Tutorial 13 heart, from a 3 mm copy of the
 scan and a briefly trained network, barely moves.  The aorta is still the
 test-mode Tutorial 13 one.
 
 Outputs
 -------
-Under ``output/tutorial_20_simulate_aorta_flow_3d_chest_3d_ct/``, a
-:class:`monai_physio.VisualizeFlowFields` results folder:
+Under ``output/tutorial_20_simulate_aorta_flow_3d_ns_chest_3d_ct/``, a
+:class:`monai_physio.VisualizeFlowFieldsNS` results folder:
 
   * ``mesh.npz``, ``time.npz``, ``velocity_m_s.npy``, ``pressure_pa.npy``
     - the lumen mesh and the last beat's fields
@@ -82,18 +83,20 @@ Under ``output/tutorial_20_simulate_aorta_flow_3d_chest_3d_ct/``, a
   * ``pressure_flow.png``  - root and distal pressure and the outlet flows
   * ``peak_systole_pressure.png`` / ``peak_systole_speed.png`` - the fields
     at peak inflow, with a slice and velocity arrows
-  * ``pressure_last_beat.mp4`` - the last beat's pressure (``save_movie``)
+  * ``pressure_last_beat.mp4`` - the last beat's pressure (``save_movie``;
+    skipped with a warning when imageio-ffmpeg is not installed)
 
 To explore the fields interactively::
 
   from pathlib import Path
-  from monai_physio.visualize_flow_fields import VisualizeFlowFields, create_app
-  viewer = VisualizeFlowFields(Path(OUTPUT_DIR), off_screen=False)
-  create_app(viewer, "Tutorial 20", []).start(port=8702)
+  from monai_physio import VisualizeFlowFieldsNS
+  viewer = VisualizeFlowFieldsNS(Path(OUTPUT_DIR), off_screen=False)
+  viewer.create_app("Tutorial 20", []).start(port=8702)
 """
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import logging
 import time
@@ -101,22 +104,14 @@ from pathlib import Path
 
 import itk
 import numpy as np
-from parameters_base import ParametersBase
+from parameters_chest_3d_ct import CHEST_3D_CT
 
-from monai_physio import MONAIPhysioBase, ProcessTests
-from monai_physio.aorta import AortaFlowPhysiology, AortaWorkflowSimulateFlow3D
-from monai_physio.visualize_flow_fields import VisualizeFlowFields
-
-# Labels of Tutorial 13's merged labelmap: the NV-Segment CT/MRI ids its
-# thorax segmentation uses, with the Simpleware left ventricle written under
-# NV-Segment's ventricle_left id.
-AORTA_LABEL_ID = 6
-BRANCH_LABEL_IDS = {
-    "BCT": 109,  # brachiocephalic_trunk
-    "LCCA": 112,  # common_carotid_artery_left
-    "LSA": 123,  # subclavian_artery_left
-}
-LV_LABEL_ID = 151  # ventricle_left
+from monai_physio import MONAIPhysioBase, ProcessTests, VisualizeFlowFieldsNS
+from monai_physio.aorta import (
+    AortaProcessFlow,
+    AortaVisualizeFlowNS,
+    AortaWorkflowSimulateFlow3DNS,
+)
 
 # Summary values compared with Tutorial 19's 1D model.
 COMPARED_KEYS = (
@@ -131,35 +126,38 @@ COMPARED_KEYS = (
 
 if __name__ == "__main__":
     log_level = logging.INFO
-    class_name = "tutorial_20_simulate_aorta_flow_3d_chest_3d_ct"
+    class_name = "tutorial_20_simulate_aorta_flow_3d_ns_chest_3d_ct"
     logger = MONAIPhysioBase(class_name=class_name, log_level=log_level)
 
     # ---- Inputs ------------------------------------------------------------
     test_mode = ProcessTests.running_as_test()
-    paths = ParametersBase()
-    tutorial_13_dir = (
-        paths.output_directory(test_mode)
-        / "tutorial_13_combine_heart_and_lung_motion_chest_3d_ct"
-    )
-    labelmap_file = tutorial_13_dir / "chest_ct_merged_labelmap.mha"
-    frame_files = sorted(tutorial_13_dir.glob("combined_labelmap_*.mha"))
+    tutorial_13_dir = CHEST_3D_CT.tutorial_13_directory(test_mode)
+    labelmap_file = CHEST_3D_CT.merged_labelmap_file(test_mode)
+    frame_files = CHEST_3D_CT.lv_frame_files(test_mode)
+    # Tutorial 13 writes its merged labelmap under the ids of this segmenter,
+    # whose taxonomy names the aorta, its branches and the left ventricle.
+    taxonomy = CHEST_3D_CT.segmenter(log_level).taxonomy
     tutorial_19_summary = (
-        paths.output_directory(test_mode)
-        / "tutorial_19_simulate_aorta_flow_1d_chest_3d_ct"
+        CHEST_3D_CT.output_directory(test_mode)
+        / "tutorial_19_simulate_aorta_flow_1d_ns_chest_3d_ct"
         / "summary.json"
     )
-    output_dir = paths.output_directory(test_mode) / class_name
+    output_dir = CHEST_3D_CT.output_directory(test_mode) / class_name
 
     # ---- Parameters --------------------------------------------------------
     # Heart beats simulated; the summary reports the last one.  The outlets
     # start at their calibrated periodic pressure, so the beats barely drift.
-    beats = 3
+    beats = CHEST_3D_CT.flow_3d_ns_beats
     # Solver step, lumen element size and the interval of the saved fields.
-    dt_s = 0.005
-    element_size_mm = 2.0
-    frame_interval_s = 0.03
+    dt_s = CHEST_3D_CT.flow_3d_ns_dt_s
+    element_size_mm = CHEST_3D_CT.element_size_mm
+    frame_interval_s = CHEST_3D_CT.frame_interval_s
     # Record the last beat's pressure as an MP4 (needs imageio-ffmpeg).
     save_movie = True
+
+    if save_movie and importlib.util.find_spec("imageio_ffmpeg") is None:
+        logger.log_warning("imageio-ffmpeg is not installed; the movie is skipped")
+        save_movie = False
 
     if not labelmap_file.exists() or not frame_files:
         raise FileNotFoundError(
@@ -171,39 +169,33 @@ if __name__ == "__main__":
 
     # ---- Per-patient inputs ------------------------------------------------
     # The patient's heart rate and blood pressure (e.g. a cuff measurement
-    # with the CT) are user inputs, not simulation results; these are example
-    # values (typical adult rest: 60-100 bpm, about 120/80 mmHg).  The outlet
-    # Windkessels are calibrated to them.
-    physiology = AortaFlowPhysiology(
-        heart_rate_bpm=60.0,
-        systolic_pressure_mmhg=112.0,
-        diastolic_pressure_mmhg=78.0,
-    )
+    # with the CT) are user inputs, not simulation results; CHEST_3D_CT holds
+    # example values (60 bpm, 112/78 mmHg; typical adult rest: 60-100 bpm,
+    # about 120/80 mmHg).  The outlet Windkessels are calibrated to them.
+    flow_parameters = CHEST_3D_CT.flow_parameters()
     # The aortic inflow from the CT: the LV volume loss of Tutorial 13's
-    # labelmaps, read one frame at a time by the generator (a hundred
-    # full-resolution labelmaps do not fit in memory together).
-    # A test run's Tutorial 13 heart, from a 3 mm copy of the scan and a
-    # briefly trained network, barely moves (about 2 mL), so a reference
-    # curve of this heart's LV volume stands in for it.
+    # labelmaps, read one frame at a time (a hundred full-resolution
+    # labelmaps do not fit in memory together).  A test run's Tutorial 13
+    # heart, from a 3 mm copy of the scan and a briefly trained network,
+    # barely moves (about 2 mL), so a reference curve of this heart's LV
+    # volume stands in for it.
     if test_mode:
         logger.log_info(
             "Test mode: the reference LV volume curve replaces Tutorial 13's, "
             "whose test-mode heart barely moves"
         )
-        lv_volume_ml = AortaFlowPhysiology.reference_lv_volumes_ml()
-    else:
-        lv_volume_ml = AortaFlowPhysiology.lv_volumes_ml(
-            (itk.imread(str(frame)) for frame in frame_files), [LV_LABEL_ID]
-        )
-    inflow_m3_s, interval_s = physiology.lv_inflow(lv_volume_ml)
+    lv_volume_ml = CHEST_3D_CT.lv_volumes_ml(test_mode, taxonomy)
+    inflow_m3_s, interval_s = AortaProcessFlow.lv_inflow(
+        lv_volume_ml, flow_parameters.heart_rate_bpm
+    )
     cardiac_output_l_min = float(inflow_m3_s.mean()) * 6.0e4
     logger.log_info(
         "Patient inputs: blood pressure %.0f/%.0f mmHg, heart rate %.0f bpm; "
         "LV volume %.1f-%.1f mL over %d frames, %.3f s per frame, "
         "cardiac output %.2f L/min",
-        physiology.systolic_pressure_mmhg,
-        physiology.diastolic_pressure_mmhg,
-        physiology.heart_rate_bpm,
+        flow_parameters.systolic_pressure_mmhg,
+        flow_parameters.diastolic_pressure_mmhg,
+        flow_parameters.heart_rate_bpm,
         lv_volume_ml.min(),
         lv_volume_ml.max(),
         len(lv_volume_ml),
@@ -212,11 +204,11 @@ if __name__ == "__main__":
     )
 
     # ---- Simulate ----------------------------------------------------------
-    workflow = AortaWorkflowSimulateFlow3D(physiology, log_level=log_level)
+    workflow = AortaWorkflowSimulateFlow3DNS(flow_parameters, log_level=log_level)
     result = workflow.process(
         itk.imread(str(labelmap_file)),
-        aorta_label_ids=(AORTA_LABEL_ID,),
-        branch_label_ids=BRANCH_LABEL_IDS,
+        aorta_label_ids=CHEST_3D_CT.aorta_label_ids(taxonomy),
+        branch_label_ids=CHEST_3D_CT.branch_label_ids(taxonomy),
         inflow_m3_s=inflow_m3_s,
         inflow_interval_s=interval_s,
         beats=beats,
@@ -224,8 +216,10 @@ if __name__ == "__main__":
         element_size_mm=element_size_mm,
         frame_interval_s=frame_interval_s,
     )
-    saved = AortaWorkflowSimulateFlow3D.save_results(result, str(output_dir))
-    plot_file = AortaWorkflowSimulateFlow3D.save_plots(result, str(output_dir))
+    # The workflow writes no files; the visualize class writes its result.
+    visualize = AortaVisualizeFlowNS(log_level=log_level)
+    saved = visualize.save_results_3d(result, str(output_dir))
+    plot_file = visualize.save_plots(result, str(output_dir))
     with open(output_dir / "inflow.json", "w", encoding="utf-8") as file:
         json.dump(
             {
@@ -253,7 +247,7 @@ if __name__ == "__main__":
         summary["mean_pressure_change_mmhg"],
         summary["stroke_volume_ml"],
         summary["peak_speed_away_from_outlets_m_s"],
-        AortaWorkflowSimulateFlow3D.OUTLET_EXCLUSION_MM,
+        AortaWorkflowSimulateFlow3DNS.OUTLET_EXCLUSION_MM,
     )
 
     # ---- Compare with Tutorial 19 ------------------------------------------
@@ -296,13 +290,14 @@ if __name__ == "__main__":
             )
     else:
         logger.log_info("No Tutorial 19 summary at %s to compare", tutorial_19_summary)
+        (output_dir / "comparison_1d.json").unlink(missing_ok=True)
 
     # ---- Peak-systole views ------------------------------------------------
     # The viewer opens at the saved frame of peak inflow.  The slice is the
     # coronal plane through the root center, along the ascending aorta.  The
     # camera starts anterior, with the patient's left on the right of the
     # image, and turns 30 degrees about the vertical to open the arch.
-    viewer = VisualizeFlowFields(
+    viewer = VisualizeFlowFieldsNS(
         output_dir,
         caption=(
             "Rigid wall; P2/P1 Warp FEM; RCR outlets\n"

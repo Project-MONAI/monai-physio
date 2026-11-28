@@ -1,4 +1,4 @@
-"""Tests for AortaWorkflowSimulateFlow3D on a synthetic aortic arch.
+"""Tests for AortaWorkflowSimulateFlow3DNS on a synthetic aortic arch.
 
 Requires the ``[aorta]`` extra (``monai-physio[aorta]``).
 """
@@ -14,13 +14,18 @@ import pytest
 
 pytest.importorskip("skimage")
 
-from monai_physio.aorta import AortaFlowPhysiology, AortaWorkflowSimulateFlow3D
+from monai_physio.aorta import (
+    AortaFlowParameters,
+    AortaProcessFlow,
+    AortaVisualizeFlowNS,
+    AortaWorkflowSimulateFlow3DNS,
+)
 from monai_physio.monai_physio_base import MONAIPhysioBase
-from monai_physio.visualize_flow_fields import VisualizeFlowFields
+from monai_physio.visualize_flow_fields_ns import VisualizeFlowFieldsNS
 
-from .test_aorta_flow_physiology import STROKE_ML, lv_volume_curve
+from .test_aorta_process_flow import STROKE_ML, lv_volume_curve
 from .test_aorta_process_geometry import AORTA, BRANCH, NETGEN, arch_labelmap
-from .test_warp_navier_stokes import require_cudss
+from .test_warp_flow_ns import require_cudss
 
 DT_S = 0.01
 FRAME_INTERVAL_S = 0.05
@@ -35,9 +40,11 @@ def arch_result() -> dict[str, Any]:
     curve.
     """
     require_cudss()
-    physiology = AortaFlowPhysiology()
-    inflow, interval_s = physiology.lv_inflow(lv_volume_curve())
-    return AortaWorkflowSimulateFlow3D(physiology).process(
+    flow_parameters = AortaFlowParameters()
+    inflow, interval_s = AortaProcessFlow.lv_inflow(
+        lv_volume_curve(), flow_parameters.heart_rate_bpm
+    )
+    return AortaWorkflowSimulateFlow3DNS(flow_parameters).process(
         arch_labelmap(),
         aorta_label_ids=(AORTA,),
         branch_label_ids={"BCT": BRANCH},
@@ -68,7 +75,9 @@ def test_flow_is_conserved(arch_result: dict[str, Any]) -> None:
 @pytest.mark.requires_gpu
 def test_outlet_pressures_replay_the_windkessels(arch_result: dict[str, Any]) -> None:
     """Fresh Windkessels fed the recorded outlet flows give the recorded pressures."""
-    windkessels = arch_result["physiology"].windkessels(["distal", "bct"])
+    windkessels = AortaProcessFlow().windkessels(
+        arch_result["flow_parameters"], ["distal", "bct"]
+    )
     for name, windkessel in windkessels.items():
         replayed = [
             windkessel.advance(float(q), DT_S)
@@ -137,17 +146,18 @@ def test_summary_reports_the_last_beat(arch_result: dict[str, Any]) -> None:
 def test_save_results_open_in_the_viewer(
     arch_result: dict[str, Any], tmp_path: Path
 ) -> None:
-    """The saved folder opens in VisualizeFlowFields and holds the summary."""
+    """The saved folder opens in VisualizeFlowFieldsNS and holds the summary."""
     assert set(arch_result) == {
         "geometry",
-        "physiology",
+        "flow_parameters",
         "mesh",
         "series",
         "frames",
         "run",
         "summary",
     }
-    paths = AortaWorkflowSimulateFlow3D.save_results(arch_result, str(tmp_path))
+    visualize = AortaVisualizeFlowNS()
+    paths = visualize.save_results_3d(arch_result, str(tmp_path))
     assert set(paths) == {
         "mesh",
         "time",
@@ -169,7 +179,7 @@ def test_save_results_open_in_the_viewer(
         np.testing.assert_array_equal(
             steps["gmres_iterations"], arch_result["series"]["gmres_iterations"]
         )
-    viewer = VisualizeFlowFields(tmp_path)
+    viewer = VisualizeFlowFieldsNS(tmp_path)
     try:
         assert len(viewer.times) == len(arch_result["frames"]["times_s"])
         assert viewer.grid.n_points == arch_result["frames"]["velocity_m_s"].shape[1]
@@ -179,7 +189,7 @@ def test_save_results_open_in_the_viewer(
         assert pixels.size > 0
     finally:
         viewer.plotter.close()
-    plot = Path(AortaWorkflowSimulateFlow3D.save_plots(arch_result, str(tmp_path)))
+    plot = Path(visualize.save_plots(arch_result, str(tmp_path)))
     assert plot.is_file() and plot.stat().st_size > 0
 
 
@@ -198,10 +208,12 @@ def test_process_takes_a_given_mesh(arch_result: dict[str, Any]) -> None:
     MONAIPhysioBase.set_progress_callback(
         lambda fraction, message: reports.append(fraction)
     )
-    physiology = AortaFlowPhysiology()
-    inflow, interval_s = physiology.lv_inflow(lv_volume_curve())
+    flow_parameters = AortaFlowParameters()
+    inflow, interval_s = AortaProcessFlow.lv_inflow(
+        lv_volume_curve(), flow_parameters.heart_rate_bpm
+    )
     try:
-        result = AortaWorkflowSimulateFlow3D(physiology).process(
+        result = AortaWorkflowSimulateFlow3DNS(flow_parameters).process(
             geometry=arch_result["geometry"],
             mesh=arch_result["mesh"],
             inflow_m3_s=inflow,
@@ -233,7 +245,7 @@ def test_process_rejects_an_unusable_mesh() -> None:
         "boundary_faces": np.array([[1, 2, 3], [0, 3, 2], [0, 1, 3], [0, 2, 1]]),
         "boundary_regions": np.array([0, 10, 0, 0]),
     }
-    workflow = AortaWorkflowSimulateFlow3D()
+    workflow = AortaWorkflowSimulateFlow3DNS()
     inflow = np.array([0.0, 1e-4, 1e-4, 0.0])
     with pytest.raises(ValueError, match="lacks"):
         workflow.process(
@@ -253,7 +265,7 @@ def test_process_rejects_an_unusable_mesh() -> None:
 
 def test_process_requires_one_geometry_source() -> None:
     """Both or neither geometry source, one beat or a long frame interval fails."""
-    workflow = AortaWorkflowSimulateFlow3D()
+    workflow = AortaWorkflowSimulateFlow3DNS()
     inflow = np.ones(4)
     with pytest.raises(ValueError, match="exactly one"):
         workflow.process(inflow_m3_s=inflow, inflow_interval_s=0.1)

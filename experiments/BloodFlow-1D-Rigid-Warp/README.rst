@@ -9,8 +9,8 @@ the Tutorial 13 lumen with ``aorta_lumen.py`` in this folder. This
 experiment's ``prepare.py`` also writes ``output/prepared/waveform.npz``, the
 only copy of the LV inflow; the 3D rigid and FSI experiments read it through
 the ``waveform`` entry of their ``config.json``, so run this ``prepare.py``
-first. Each experiment smooths the inflow with ``inlet_flow`` from
-``src/monai_physio/warp_navier_stokes.py``.
+first. Each experiment smooths the inflow with ``ProcessFlowBoundaries.inlet_flow`` from
+``src/monai_physio/process_flow_boundaries.py``.
 
 What it computes
 ----------------

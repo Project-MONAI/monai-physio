@@ -1,4 +1,4 @@
-"""Tests for AortaWorkflowSimulateFlow1D on synthetic tubes and a synthetic arch.
+"""Tests for AortaWorkflowSimulateFlow1DNS on synthetic tubes and a synthetic arch.
 
 Requires the ``[aorta]`` extra (``monai-physio[aorta]``).
 """
@@ -16,11 +16,16 @@ import pyvista as pv
 
 pytest.importorskip("skimage")
 
-from monai_physio.aorta import AortaFlowPhysiology, AortaWorkflowSimulateFlow1D
+from monai_physio.aorta import (
+    AortaFlowParameters,
+    AortaProcessFlow,
+    AortaVisualizeFlowNS,
+    AortaWorkflowSimulateFlow1DNS,
+)
 from monai_physio.monai_physio_base import MONAIPhysioBase
-from monai_physio.warp_navier_stokes import Windkessel
+from monai_physio.process_flow_boundaries import ProcessFlowBoundaries, Windkessel
 
-from .test_aorta_flow_physiology import BEATS, STROKE_ML, lv_volume_curve
+from .test_aorta_process_flow import BEATS, STROKE_ML, lv_volume_curve
 from .test_aorta_process_geometry import AORTA, BRANCH, arch_labelmap
 
 LENGTH_MM = 100.0
@@ -65,12 +70,14 @@ def tube_geometry(branch: bool) -> dict[str, Any]:
 
 
 def simulate(
-    geometry: dict[str, Any], physiology: Optional[AortaFlowPhysiology] = None
+    geometry: dict[str, Any], flow_parameters: Optional[AortaFlowParameters] = None
 ) -> dict[str, Any]:
     """Run three beats of the synthetic 36 mL LV curve through *geometry*."""
-    physiology = physiology or AortaFlowPhysiology()
-    inflow, interval_s = physiology.lv_inflow(lv_volume_curve())
-    return AortaWorkflowSimulateFlow1D(physiology).process(
+    flow_parameters = flow_parameters or AortaFlowParameters()
+    inflow, interval_s = AortaProcessFlow.lv_inflow(
+        lv_volume_curve(), flow_parameters.heart_rate_bpm
+    )
+    return AortaWorkflowSimulateFlow1DNS(flow_parameters).process(
         geometry=geometry,
         inflow_m3_s=inflow,
         inflow_interval_s=interval_s,
@@ -80,7 +87,7 @@ def simulate(
 
 @pytest.fixture(scope="module")
 def branched_result() -> dict[str, Any]:
-    """The tube with a branch, simulated with the default physiology."""
+    """The tube with a branch, simulated with the default flow parameters."""
     return simulate(tube_geometry(branch=True))
 
 
@@ -90,10 +97,12 @@ def expected_drop(result: dict[str, Any], fraction_integral_m: np.ndarray) -> An
     *fraction_integral_m* is the integral of the flow fraction from each
     section to the distal end.
     """
-    physiology = AortaFlowPhysiology()
+    flow_parameters = AortaFlowParameters()
     area = math.pi * (RADIUS_MM * 1e-3) ** 2
-    inertance = physiology.density_kg_m3 / area * fraction_integral_m
-    resistance = 8 * math.pi * physiology.viscosity_pa_s / area**2 * fraction_integral_m
+    inertance = flow_parameters.density_kg_m3 / area * fraction_integral_m
+    resistance = (
+        8 * math.pi * flow_parameters.viscosity_pa_s / area**2 * fraction_integral_m
+    )
     return (
         np.asarray(result["series"]["inlet_flow_derivative_m3_s2"])[:, None] * inertance
         + np.asarray(result["series"]["inlet_flow_m3_s"])[:, None] * resistance
@@ -147,13 +156,13 @@ def test_branch_takes_its_share(branched_result: dict[str, Any]) -> None:
     np.testing.assert_allclose(outlet_flow["bct"] + outlet_flow["distal"], inflow)
 
     # Windkessels split in proportion to flow give the whole-body Windkessel.
-    physiology = branched_result["physiology"]
+    flow_parameters = branched_result["flow_parameters"]
     whole_body = Windkessel.from_total(
         1.0,
-        physiology.total_resistance_pa_s_m3,
-        physiology.total_compliance_m3_pa,
-        physiology.proximal_fraction,
-        physiology.initial_pressure_pa,
+        flow_parameters.total_resistance_pa_s_m3,
+        flow_parameters.total_compliance_m3_pa,
+        flow_parameters.proximal_fraction,
+        flow_parameters.initial_pressure_pa,
     )
     dt_s = float(np.diff(branched_result["series"]["times_s"])[0])
     expected_pressure = np.asarray([whole_body.advance(q, dt_s) for q in inflow])
@@ -199,7 +208,7 @@ def test_summary_reports_the_last_beat(branched_result: dict[str, Any]) -> None:
     }
     assert summary["stroke_volume_ml"] == pytest.approx(STROKE_ML, rel=1e-4)
     assert summary["cardiac_output_l_min"] == pytest.approx(2.16, rel=1e-4)
-    simulated = branched_result["physiology"]
+    simulated = branched_result["flow_parameters"]
     assert summary["input_systolic_mmhg"] == 112.0
     assert summary["input_diastolic_mmhg"] == 78.0
     assert summary["input_mean_mmhg"] == pytest.approx(78.0 + 34.0 / 3.0)
@@ -218,13 +227,13 @@ def test_summary_reports_the_last_beat(branched_result: dict[str, Any]) -> None:
     area = math.pi * (RADIUS_MM * 1e-3) ** 2
     peak_velocity = summary["peak_inflow_ml_s"] * 1e-6 / area
     assert summary["peak_velocity_m_s"] == pytest.approx(peak_velocity, rel=1e-6)
-    physiology = AortaFlowPhysiology()
+    flow_parameters = AortaFlowParameters()
     assert summary["peak_reynolds"] == pytest.approx(
-        physiology.density_kg_m3
+        flow_parameters.density_kg_m3
         * peak_velocity
         * 2e-3
         * RADIUS_MM
-        / physiology.viscosity_pa_s,
+        / flow_parameters.viscosity_pa_s,
         rel=1e-6,
     )
 
@@ -232,21 +241,23 @@ def test_summary_reports_the_last_beat(branched_result: dict[str, Any]) -> None:
 @pytest.mark.requires_gpu
 def test_outlets_are_calibrated_to_the_input_pressures() -> None:
     """The outlet pressure has the input extremes from the first beat."""
-    physiology = AortaFlowPhysiology(
+    flow_parameters = AortaFlowParameters(
         systolic_pressure_mmhg=124.0, diastolic_pressure_mmhg=82.0
     )
-    inflow, interval_s = physiology.lv_inflow(lv_volume_curve())
-    workflow = AortaWorkflowSimulateFlow1D(physiology)
+    inflow, interval_s = AortaProcessFlow.lv_inflow(
+        lv_volume_curve(), flow_parameters.heart_rate_bpm
+    )
+    workflow = AortaWorkflowSimulateFlow1DNS(flow_parameters)
     result = workflow.process(
         geometry=tube_geometry(branch=False),
         inflow_m3_s=inflow,
         inflow_interval_s=interval_s,
     )
-    assert workflow.physiology is physiology
-    assert physiology.total_resistance_pa_s_m3 == 3.33e8
+    assert workflow.flow_parameters is flow_parameters
+    assert flow_parameters.total_resistance_pa_s_m3 == 3.33e8
     times = result["series"]["times_s"]
     outlet = (
-        result["series"]["outlet_pressure_pa"]["distal"] / AortaFlowPhysiology.MMHG_PA
+        result["series"]["outlet_pressure_pa"]["distal"] / ProcessFlowBoundaries.MMHG_PA
     )
     for beat in range(BEATS):
         window = (times >= beat) & (times < beat + 1)
@@ -254,13 +265,13 @@ def test_outlets_are_calibrated_to_the_input_pressures() -> None:
         assert outlet[window].min() == pytest.approx(82.0, abs=0.5)
     assert abs(result["summary"]["mean_pressure_change_mmhg"]) < 0.05
 
-    given = AortaWorkflowSimulateFlow1D(physiology).process(
+    given = AortaWorkflowSimulateFlow1DNS(flow_parameters).process(
         geometry=tube_geometry(branch=False),
         inflow_m3_s=inflow,
         inflow_interval_s=interval_s,
         calibrate_outlets=False,
     )
-    assert given["physiology"] is physiology
+    assert given["flow_parameters"] is flow_parameters
     assert given["summary"]["outlet_total_resistance_pa_s_m3"] == 3.33e8
 
 
@@ -271,12 +282,13 @@ def test_save_results_and_plots(
     """Every file is written and reads back with the last-beat arrays."""
     assert set(branched_result) == {
         "geometry",
-        "physiology",
+        "flow_parameters",
         "sections",
         "series",
         "summary",
     }
-    paths = AortaWorkflowSimulateFlow1D.save_results(branched_result, str(tmp_path))
+    visualize = AortaVisualizeFlowNS()
+    paths = visualize.save_results_1d(branched_result, str(tmp_path))
     assert set(paths) == {"centerline", "surface", "fields", "summary"}
     centerline = pv.read(paths["centerline"])
     for name in (
@@ -305,16 +317,18 @@ def test_save_results_and_plots(
         )
     with open(paths["summary"], encoding="utf-8") as file:
         assert json.load(file) == branched_result["summary"]
-    plot = Path(AortaWorkflowSimulateFlow1D.save_plots(branched_result, str(tmp_path)))
+    plot = Path(visualize.save_plots(branched_result, str(tmp_path)))
     assert plot.is_file() and plot.stat().st_size > 0
 
 
 @pytest.mark.requires_gpu
 def test_process_prepares_a_labelmap() -> None:
     """A labelmap is prepared into root, distal and branch ports."""
-    physiology = AortaFlowPhysiology()
-    inflow, interval_s = physiology.lv_inflow(lv_volume_curve())
-    result = AortaWorkflowSimulateFlow1D(physiology).process(
+    flow_parameters = AortaFlowParameters()
+    inflow, interval_s = AortaProcessFlow.lv_inflow(
+        lv_volume_curve(), flow_parameters.heart_rate_bpm
+    )
+    result = AortaWorkflowSimulateFlow1DNS(flow_parameters).process(
         arch_labelmap(),
         aorta_label_ids=(AORTA,),
         branch_label_ids={"BCT": BRANCH},
@@ -328,15 +342,18 @@ def test_process_prepares_a_labelmap() -> None:
     assert result["summary"]["stroke_volume_ml"] == pytest.approx(STROKE_ML, rel=1e-4)
 
 
+@pytest.mark.requires_gpu
 def test_process_gives_an_absent_branch_share_to_the_other_outlets() -> None:
     """A branch label with no voxels gets no port, and its share is spread.
 
     The remaining outlets' shares are renormalized to sum to one, so every
     outlet together still carries the whole inflow.
     """
-    physiology = AortaFlowPhysiology()
-    inflow, interval_s = physiology.lv_inflow(lv_volume_curve())
-    result = AortaWorkflowSimulateFlow1D(physiology).process(
+    flow_parameters = AortaFlowParameters()
+    inflow, interval_s = AortaProcessFlow.lv_inflow(
+        lv_volume_curve(), flow_parameters.heart_rate_bpm
+    )
+    result = AortaWorkflowSimulateFlow1DNS(flow_parameters).process(
         arch_labelmap(),
         aorta_label_ids=(AORTA,),
         branch_label_ids={"BCT": BRANCH, "LCCA": BRANCH + 1},
@@ -368,7 +385,7 @@ def test_process_reports_progress() -> None:
 
 def test_process_requires_one_geometry_source() -> None:
     """Neither or both of a labelmap and a geometry is an error."""
-    workflow = AortaWorkflowSimulateFlow1D()
+    workflow = AortaWorkflowSimulateFlow1DNS()
     inflow = np.ones(4)
     with pytest.raises(ValueError, match="exactly one"):
         workflow.process(inflow_m3_s=inflow, inflow_interval_s=0.1)

@@ -1,57 +1,61 @@
 """Base class of the aortic blood-flow workflows.
 
 :class:`AortaWorkflowSimulateFlowBase` holds what the 1D, 3D rigid and 3D
-fluid-structure workflows share: the patient physiology, the geometry from a
+fluid-structure workflows share: the flow parameters, the geometry from a
 labelmap or a prepared geometry, the calibration of the outlets to the input
-pressures, the selection of the last beat, the root-pressure summary and the
-pressure-and-flow plot.
+pressures, the selection of the last beat and the root-pressure summary.
 
-Every workflow result holds ``"geometry"``, ``"physiology"``, ``"series"``
-and ``"summary"``.  ``"series"`` holds one value per simulated sample:
-``"times_s"``, ``"inlet_flow_m3_s"``, ``"root_pressure_pa"`` and the outlet
-name -> array dicts ``"outlet_flow_m3_s"`` and ``"outlet_pressure_pa"``, plus
-each model's own series.
+Every workflow result holds ``"geometry"``, ``"flow_parameters"``,
+``"series"`` and ``"summary"``.  ``"series"`` holds one value per simulated
+sample: ``"times_s"``, ``"inlet_flow_m3_s"``, ``"root_pressure_pa"`` and the
+outlet name -> array dicts ``"outlet_flow_m3_s"`` and
+``"outlet_pressure_pa"``, plus each model's own series.
 """
 
 from __future__ import annotations
 
 import logging
-import os
 from collections.abc import Mapping, Sequence
-from typing import Any, ClassVar, Optional
+from typing import Any, Optional
 
 import itk
 import numpy as np
 
 from ..monai_physio_base import MONAIPhysioBase
-from .flow_physiology import AortaFlowPhysiology
+from ..process_flow_boundaries import ProcessFlowBoundaries
+from .flow_parameters import AortaFlowParameters
+from .process_flow import AortaProcessFlow
 from .process_geometry import AortaProcessGeometry
 
 
 class AortaWorkflowSimulateFlowBase(MONAIPhysioBase):
-    """Shared inputs, calibration, summary and plots of the aorta flow workflows.
+    """Shared inputs, calibration and summary of the aorta flow workflows.
 
-    ``physiology`` supplies the patient's input blood pressure and heart
+    ``flow_parameters`` supplies the patient's input blood pressure and heart
     rate, the blood properties, the inflow smoothing and the outlet
-    Windkessels; see :class:`AortaFlowPhysiology`.
+    Windkessel totals; see :class:`AortaFlowParameters`.
+    :attr:`flow_tools`, an :class:`AortaProcessFlow`, builds the outlet
+    models and calibrates them; assign a subclass instance to it for other
+    outlet models.
 
     **Input pressures**
 
     The patient's systolic and diastolic pressures are inputs, not results.
     By default ``process`` calibrates a copy of the outlets to them and to
-    the given inflow (:meth:`AortaFlowPhysiology.calibrated`), leaving
-    :attr:`physiology` unchanged; the simulated root pressure then differs
-    from the inputs by the model's pressure drop along the aorta.
-    ``calibrate_outlets=False`` uses the outlet totals of ``physiology`` as
-    given.
+    the given inflow (:meth:`AortaProcessFlow.calibrated`), leaving
+    :attr:`flow_parameters` unchanged; the simulated root pressure then
+    differs from the inputs by the model's pressure drop along the aorta.
+    ``calibrate_outlets=False`` uses the outlet totals of
+    ``flow_parameters`` as given.
 
     **Inflow**
 
     Any sampled periodic inflow works: ``inflow_m3_s`` holds the mean flow
     of each interval of ``inflow_interval_s``, for example from
-    :meth:`AortaFlowPhysiology.lv_inflow` or a measured flow curve, and must
+    :meth:`AortaProcessFlow.lv_inflow` or a measured flow curve, and must
     hold at least one ejection (a run of positive flow).  It is smoothed by
-    :meth:`AortaFlowPhysiology.inlet_flow`.
+    :meth:`ProcessFlowBoundaries.inlet_flow` with
+    :attr:`AortaFlowParameters.inflow_smoothing_s`.
 
     **Beats**
 
@@ -59,36 +63,33 @@ class AortaWorkflowSimulateFlowBase(MONAIPhysioBase):
     seconds.  Time 0 is the middle of the filling gap before the first
     ejection of the inflow series, so every beat window holds one whole
     ejection.  The summary reports the last beat; the outlet capacitors start
-    at :attr:`AortaFlowPhysiology.initial_pressure_pa` (the calibrated
+    at :attr:`AortaFlowParameters.initial_pressure_pa` (the calibrated
     periodic pressure by default), and the change of mean root pressure from
     the beat before shows how periodic the last beat is.
 
     **I/O contract**
 
-    ``process`` performs *no* file I/O.  Use ``save_results`` and
-    :meth:`save_plots` to write results to disk.
+    ``process`` performs *no* file I/O.  :class:`AortaVisualizeFlow` and
+    :class:`AortaVisualizeFlowNS` write its result to disk.
     """
-
-    #: Whether :meth:`save_plots` adds a third panel drawn by
-    #: :meth:`_extra_plot_panel`.
-    EXTRA_PLOT_PANEL: ClassVar[bool] = False
 
     def __init__(
         self,
-        physiology: Optional[AortaFlowPhysiology] = None,
+        flow_parameters: Optional[AortaFlowParameters] = None,
         log_level: int | str = logging.INFO,
     ) -> None:
         """Initialize the workflow.
 
         Args:
-            physiology: Blood, inflow, outlet and wall parameters.  Defaults
-                to :class:`AortaFlowPhysiology` ``()``.
+            flow_parameters: Blood, inflow, outlet and wall parameters.
+                Defaults to :class:`AortaFlowParameters` ``()``.
             log_level: Logging level.  Default: ``logging.INFO``.
         """
         super().__init__(class_name=self.__class__.__name__, log_level=log_level)
-        self.physiology = (
-            physiology if physiology is not None else AortaFlowPhysiology()
+        self.flow_parameters = (
+            flow_parameters if flow_parameters is not None else AortaFlowParameters()
         )
+        self.flow_tools = AortaProcessFlow(log_level=log_level)
         self._geometry_tools = AortaProcessGeometry(log_level=log_level)
 
     # ─────────────────────────── Shared steps ──────────────────────────────
@@ -131,15 +132,16 @@ class AortaWorkflowSimulateFlowBase(MONAIPhysioBase):
         dt_s: float,
         calibrate: bool,
         wall_compliance_m3_pa: float = 0.0,
-    ) -> AortaFlowPhysiology:
-        """Return :attr:`physiology`, calibrated to this inflow if *calibrate*.
+    ) -> AortaFlowParameters:
+        """Return :attr:`flow_parameters`, calibrated to this inflow if *calibrate*.
 
-        See :meth:`AortaFlowPhysiology.calibrated`; *wall_compliance_m3_pa*
-        is the compliance of an elastic aorta in front of the outlets.
+        See :meth:`AortaProcessFlow.calibrated`; *wall_compliance_m3_pa* is
+        the compliance of an elastic aorta in front of the outlets.
         """
-        physiology = self.physiology
+        flow_parameters = self.flow_parameters
         if calibrate:
-            physiology = physiology.calibrated(
+            flow_parameters = self.flow_tools.calibrated(
+                flow_parameters,
                 inflow_m3_s,
                 interval_s,
                 dt_s,
@@ -148,22 +150,22 @@ class AortaWorkflowSimulateFlowBase(MONAIPhysioBase):
         self.log_info(
             "Input patient pressure %.0f/%.0f mmHg (mean %.1f); outlets %s: "
             "R %.4g Pa s/m^3, C %.4g m^3/Pa, initial %.1f mmHg",
-            physiology.systolic_pressure_mmhg,
-            physiology.diastolic_pressure_mmhg,
-            physiology.mean_pressure_mmhg,
+            flow_parameters.systolic_pressure_mmhg,
+            flow_parameters.diastolic_pressure_mmhg,
+            flow_parameters.mean_pressure_mmhg,
             "calibrated to it" if calibrate else "as given",
-            physiology.total_resistance_pa_s_m3,
-            physiology.total_compliance_m3_pa,
-            physiology.initial_pressure_pa / AortaFlowPhysiology.MMHG_PA,
+            flow_parameters.total_resistance_pa_s_m3,
+            flow_parameters.total_compliance_m3_pa,
+            flow_parameters.initial_pressure_pa / ProcessFlowBoundaries.MMHG_PA,
         )
         if wall_compliance_m3_pa > 0:
             self.log_info(
                 "Compliance total %.4g = wall %.4g + outlets %.4g m^3/Pa",
-                physiology.total_compliance_m3_pa + wall_compliance_m3_pa,
+                flow_parameters.total_compliance_m3_pa + wall_compliance_m3_pa,
                 wall_compliance_m3_pa,
-                physiology.total_compliance_m3_pa,
+                flow_parameters.total_compliance_m3_pa,
             )
-        return physiology
+        return flow_parameters
 
     @staticmethod
     def _last_beat(times_s: np.ndarray, beat_s: float) -> np.ndarray:
@@ -179,13 +181,13 @@ class AortaWorkflowSimulateFlowBase(MONAIPhysioBase):
         return last
 
     def _pressure_summary(
-        self, physiology: AortaFlowPhysiology, series: Mapping[str, Any]
+        self, flow_parameters: AortaFlowParameters, series: Mapping[str, Any]
     ) -> dict[str, Any]:
         """Return the input pressures, outlet totals and last-beat root metrics.
 
         The keys are ``heart_rate_bpm``, the input patient pressures
         ``input_systolic_mmhg``, ``input_diastolic_mmhg`` and
-        ``input_mean_mmhg`` (:attr:`AortaFlowPhysiology.mean_pressure_mmhg`),
+        ``input_mean_mmhg`` (:attr:`AortaFlowParameters.mean_pressure_mmhg`),
         the outlet totals simulated ``outlet_total_resistance_pa_s_m3`` and
         ``outlet_total_compliance_m3_pa``; then, over the last beat, the root's
         ``root_systolic_mmhg``, ``root_diastolic_mmhg``, ``root_mean_mmhg``
@@ -195,26 +197,28 @@ class AortaWorkflowSimulateFlowBase(MONAIPhysioBase):
         the beat before ``mean_pressure_change_mmhg``, ``peak_inflow_ml_s``,
         ``stroke_volume_ml`` and ``cardiac_output_l_min``.
         """
-        beat_s = 60.0 / physiology.heart_rate_bpm
+        beat_s = 60.0 / flow_parameters.heart_rate_bpm
         times = np.asarray(series["times_s"])
         dt_s = float(times[1] - times[0])
         last = self._last_beat(times, beat_s)
         previous = self._last_beat(times, 2 * beat_s) & ~last
-        root = np.asarray(series["root_pressure_pa"]) / AortaFlowPhysiology.MMHG_PA
+        root = np.asarray(series["root_pressure_pa"]) / ProcessFlowBoundaries.MMHG_PA
         distal = (
             np.asarray(series["outlet_pressure_pa"]["distal"])
-            / AortaFlowPhysiology.MMHG_PA
+            / ProcessFlowBoundaries.MMHG_PA
         )
         difference = root[last] - distal[last]
         inflow = np.asarray(series["inlet_flow_m3_s"])
         stroke_ml = float(inflow[last].sum() * dt_s * 1e6)
         return {
-            "heart_rate_bpm": physiology.heart_rate_bpm,
-            "input_systolic_mmhg": physiology.systolic_pressure_mmhg,
-            "input_diastolic_mmhg": physiology.diastolic_pressure_mmhg,
-            "input_mean_mmhg": physiology.mean_pressure_mmhg,
-            "outlet_total_resistance_pa_s_m3": physiology.total_resistance_pa_s_m3,
-            "outlet_total_compliance_m3_pa": physiology.total_compliance_m3_pa,
+            "heart_rate_bpm": flow_parameters.heart_rate_bpm,
+            "input_systolic_mmhg": flow_parameters.systolic_pressure_mmhg,
+            "input_diastolic_mmhg": flow_parameters.diastolic_pressure_mmhg,
+            "input_mean_mmhg": flow_parameters.mean_pressure_mmhg,
+            "outlet_total_resistance_pa_s_m3": (
+                flow_parameters.total_resistance_pa_s_m3
+            ),
+            "outlet_total_compliance_m3_pa": flow_parameters.total_compliance_m3_pa,
             "root_systolic_mmhg": float(root[last].max()),
             "root_diastolic_mmhg": float(root[last].min()),
             "root_mean_mmhg": float(root[last].mean()),
@@ -228,80 +232,3 @@ class AortaWorkflowSimulateFlowBase(MONAIPhysioBase):
             "stroke_volume_ml": stroke_ml,
             "cardiac_output_l_min": stroke_ml * 60.0 / beat_s / 1000.0,
         }
-
-    @staticmethod
-    def _array_items(arrays: Mapping[str, Any]) -> dict[str, Any]:
-        """Return *arrays* flat for ``np.savez``: ``key_name`` for nested dicts."""
-        flat: dict[str, Any] = {}
-        for key, value in arrays.items():
-            if isinstance(value, Mapping):
-                for name, values in value.items():
-                    flat[f"{key}_{name}"] = np.asarray(values)
-            else:
-                flat[key] = np.asarray(value)
-        return flat
-
-    # ─────────────────────────── I/O helpers ───────────────────────────────
-
-    @staticmethod
-    def _extra_plot_panel(
-        axis: Any, result: Mapping[str, Any], shown: np.ndarray
-    ) -> None:
-        """Draw the third panel of :meth:`save_plots` (see EXTRA_PLOT_PANEL)."""
-
-    @classmethod
-    def save_plots(cls, result: Mapping[str, Any], output_dir: str) -> str:
-        """Plot the last two beats of pressure and flow to ``pressure_flow.png``.
-
-        The top panel shows the root and distal-outlet pressures, the next
-        one the inflow and each outlet's flow; with :attr:`EXTRA_PLOT_PANEL`
-        a third shows the model's own series (the FSI workflow's wall).
-
-        Args:
-            result: The result of ``process``.
-            output_dir: Directory to write into (created if absent).
-
-        Returns:
-            Path of the saved PNG.
-        """
-        import matplotlib.pyplot as plt
-
-        os.makedirs(output_dir, exist_ok=True)
-        series = result["series"]
-        times = np.asarray(series["times_s"])
-        beat_s = 60.0 / float(result["summary"]["heart_rate_bpm"])
-        shown = cls._last_beat(times, 2 * beat_s)
-        root = (
-            np.asarray(series["root_pressure_pa"])[shown] / AortaFlowPhysiology.MMHG_PA
-        )
-        distal = (
-            np.asarray(series["outlet_pressure_pa"]["distal"])[shown]
-            / AortaFlowPhysiology.MMHG_PA
-        )
-        path = os.path.join(output_dir, "pressure_flow.png")
-        rows = 3 if cls.EXTRA_PLOT_PANEL else 2
-        fig, axes = plt.subplots(rows, 1, figsize=(8.0, 2.0 + 2.0 * rows), sharex=True)
-        try:
-            top, middle = axes[0], axes[1]
-            top.plot(times[shown], root, label="root")
-            top.plot(times[shown], distal, label="distal", linestyle="--")
-            top.set_ylabel("Pressure (mmHg)")
-            top.legend(loc="upper right")
-            middle.plot(
-                times[shown],
-                np.asarray(series["inlet_flow_m3_s"])[shown] * 1e6,
-                label="inflow",
-                color="black",
-            )
-            for name, values in series["outlet_flow_m3_s"].items():
-                middle.plot(times[shown], np.asarray(values)[shown] * 1e6, label=name)
-            middle.set_ylabel("Flow (mL/s)")
-            middle.legend(loc="upper right")
-            if cls.EXTRA_PLOT_PANEL:
-                cls._extra_plot_panel(axes[2], result, shown)
-            axes[-1].set_xlabel("Time (s)")
-            fig.tight_layout()
-            fig.savefig(path, dpi=100)
-        finally:
-            plt.close(fig)
-        return path

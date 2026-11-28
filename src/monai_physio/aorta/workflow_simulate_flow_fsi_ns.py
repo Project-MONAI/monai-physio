@@ -1,10 +1,11 @@
-"""Workflow for 3D blood flow in an aorta with a moving elastic wall (FSI).
+"""Workflow for 3D Navier-Stokes (NS) blood flow in an aorta with a moving wall.
 
 The workflow prepares an aorta labelmap with :class:`AortaProcessGeometry`
 (or takes a prepared geometry), meshes the lumen and a wall shell around it
 together with netgen (:meth:`AortaProcessGeometry.fsi_mesh`) and couples the
-flow model of :class:`AortaWorkflowSimulateFlow3D` to a quasi-static
-Neo-Hookean wall with :class:`WarpFluidStructure`, the model of
+flow model of :class:`AortaWorkflowSimulateFlow3DNS` to a quasi-static
+Neo-Hookean wall with :class:`WarpFluidStructureNS` (fluid-structure
+interaction, FSI), the model of
 ``experiments/BloodFlow-3D-FSI-Simpleware-Warp``: the wall is prestressed so
 that the imaged lumen is its shape at the outlets' initial pressure,
 clamped in a collar around every port and tethered on its outer surface,
@@ -12,33 +13,48 @@ and every time step iterates the blood and the wall to agreement with an
 interface quasi-Newton method.
 
 The solver needs a CUDA GPU and NVIDIA cuDSS
-(:func:`monai_physio.warp_navier_stokes.find_cudss_library`).
+(:meth:`monai_physio.WarpCuDssFactor.find_library`).
 
 Typical usage::
 
     import itk
-    from monai_physio.aorta import AortaFlowPhysiology, AortaWorkflowSimulateFlowFSI
+    from monai_physio import SegmentNVSegmentCTMRI
+    from monai_physio.aorta import (
+        AortaFlowParameters,
+        AortaProcessFlow,
+        AortaVisualizeFlowNS,
+        AortaWorkflowSimulateFlowFSINS,
+    )
 
+    # Label ids of the segmenter that wrote the labelmaps.
+    taxonomy = SegmentNVSegmentCTMRI().taxonomy
     # The patient's measured blood pressure, an input of the simulation.
-    physiology = AortaFlowPhysiology(
+    flow_parameters = AortaFlowParameters(
         systolic_pressure_mmhg=124.0, diastolic_pressure_mmhg=82.0
     )
     # The generator reads one frame at a time: a long series of labelmaps
     # may not fit in memory.
-    lv_volume_ml = AortaFlowPhysiology.lv_volumes_ml(
-        (itk.imread(f) for f in frame_files), [151]
+    lv_volume_ml = AortaProcessFlow.lv_volumes_ml(
+        (itk.imread(f) for f in frame_files), [taxonomy.label_id("ventricle_left")]
     )
-    inflow, interval_s = physiology.lv_inflow(lv_volume_ml)
-    workflow = AortaWorkflowSimulateFlowFSI(physiology)
+    inflow, interval_s = AortaProcessFlow.lv_inflow(
+        lv_volume_ml, flow_parameters.heart_rate_bpm
+    )
+    workflow = AortaWorkflowSimulateFlowFSINS(flow_parameters)
     result = workflow.process(
         itk.imread("labelmap.mha"),
-        aorta_label_ids=(6,),
-        branch_label_ids={"BCT": 109, "LCCA": 112, "LSA": 123},
+        aorta_label_ids=(taxonomy.label_id("aorta"),),
+        branch_label_ids={
+            "BCT": taxonomy.label_id("brachiocephalic_trunk"),
+            "LCCA": taxonomy.label_id("common_carotid_artery_left"),
+            "LSA": taxonomy.label_id("subclavian_artery_left"),
+        },
         inflow_m3_s=inflow,
         inflow_interval_s=interval_s,
     )
-    AortaWorkflowSimulateFlowFSI.save_results(result, "./out")
-    AortaWorkflowSimulateFlowFSI.save_plots(result, "./out")
+    visualize = AortaVisualizeFlowNS()
+    visualize.save_results_3d(result, "./out")
+    visualize.save_plots(result, "./out")
 """
 
 from __future__ import annotations
@@ -51,26 +67,28 @@ import itk
 import numpy as np
 from scipy.spatial import cKDTree
 
+from ..process_flow_boundaries import ProcessFlowBoundaries
 from ..process_volumetric_mesh import ProcessVolumetricMesh
-from ..warp_fluid_structure import WarpFluidStructure, WarpHyperelasticWall
-from ..warp_navier_stokes import WarpNavierStokes
-from .flow_physiology import AortaFlowPhysiology
-from .workflow_simulate_flow_3d import AortaWorkflowSimulateFlow3D
+from ..warp_flow_ns import WarpFlowNS
+from ..warp_fluid_structure_ns import WarpFluidStructureNS
+from ..warp_hyperelastic_wall import WarpHyperelasticWall
+from .flow_parameters import AortaFlowParameters
+from .workflow_simulate_flow_3d_ns import AortaWorkflowSimulateFlow3DNS
 
 
-class AortaWorkflowSimulateFlowFSI(AortaWorkflowSimulateFlow3D):
+class AortaWorkflowSimulateFlowFSINS(AortaWorkflowSimulateFlow3DNS):
     """Simulate 3D blood flow in an aorta whose wall moves with the blood.
 
     The blood model, its inflow, outlets and summary are those of
-    :class:`AortaWorkflowSimulateFlow3D`; this class adds the wall.
-    ``physiology`` also supplies the wall's Young's modulus, Poisson ratio,
-    thickness and tether stiffness.
+    :class:`AortaWorkflowSimulateFlow3DNS`; this class adds the wall.
+    ``flow_parameters`` also supplies the wall's Young's modulus, Poisson
+    ratio, thickness and tether stiffness.
 
     **Wall**
 
     A compressible Neo-Hookean solid of the given thickness around the
     lumen, quasi-static (massless), prestressed so that the imaged geometry
-    is its equilibrium at :attr:`AortaFlowPhysiology.initial_pressure_pa`,
+    is its equilibrium at :attr:`AortaFlowParameters.initial_pressure_pa`,
     the pressure where the simulation starts (with calibrated outlets, the
     calibrated periodic pressure at the start of the beats), so the run
     starts at rest in equilibrium; clamped within ``collar_mm`` of every
@@ -96,20 +114,20 @@ class AortaWorkflowSimulateFlowFSI(AortaWorkflowSimulateFlow3D):
     quasi-static solve under uniform pressure, prestressed at the diastolic
     input and loaded with the systolic one, and then calibrates the outlets
     with that compliance in front of them
-    (:meth:`AortaFlowPhysiology.calibrated` with
-    ``wall_compliance_m3_pa``).  The total compliance reported is the
-    outlets' plus the wall's.  The lumen is somewhat more compliant in the
-    flow than in this static, uniform-pressure estimate (compare the
-    summary's ``lumen_compliance_m3_pa``), so the simulated pulse and
-    systolic pressure come out a little low.  ``calibrate_outlets=False``
-    uses the outlet totals of ``physiology`` as given.
+    (:meth:`AortaProcessFlow.calibrated` with ``wall_compliance_m3_pa``).
+    The total compliance reported is the outlets' plus the wall's.  The
+    lumen is somewhat more compliant in the flow than in this static,
+    uniform-pressure estimate (compare the summary's
+    ``lumen_compliance_m3_pa``), so the simulated pulse and systolic
+    pressure come out a little low.  ``calibrate_outlets=False`` uses the
+    outlet totals of ``flow_parameters`` as given.
     """
 
     TITLE: ClassVar[str] = "3D FSI aorta flow"
-    #: Interface quasi-Newton settings of :class:`WarpFluidStructure`, those
-    #: of ``experiments/BloodFlow-3D-FSI-Simpleware-Warp`` except a looser
-    #: absolute tolerance, since float32 blood solves hold the interface
-    #: residual above the experiment's 1 nm.
+    #: Interface quasi-Newton settings of :class:`WarpFluidStructureNS`,
+    #: those of ``experiments/BloodFlow-3D-FSI-Simpleware-Warp`` except a
+    #: looser absolute tolerance, since float32 blood solves hold the
+    #: interface residual above the experiment's 1 nm.
     COUPLING: ClassVar[dict[str, Any]] = {
         "relaxation": 0.1,
         "reuse": 2,
@@ -120,7 +138,7 @@ class AortaWorkflowSimulateFlowFSI(AortaWorkflowSimulateFlow3D):
     #: Fewest grid spacings across the wall shell that netgen fills reliably.
     MIN_WALL_CELLS = 3.0
     MESH_KEYS: ClassVar[tuple[str, ...]] = (
-        *AortaWorkflowSimulateFlow3D.MESH_KEYS,
+        *AortaWorkflowSimulateFlow3DNS.MESH_KEYS,
         "wall_points_mm",
         "wall_tetrahedra",
         "wall_clamped",
@@ -129,7 +147,7 @@ class AortaWorkflowSimulateFlowFSI(AortaWorkflowSimulateFlow3D):
     #: ``gmres_iterations`` and ``residual`` are those of the step's last
     #: blood solve; ``total_gmres_iterations`` sums every blood solve.
     STEP_KEYS: ClassVar[dict[str, tuple[str, Any]]] = {
-        **AortaWorkflowSimulateFlow3D.STEP_KEYS,
+        **AortaWorkflowSimulateFlow3DNS.STEP_KEYS,
         "total_gmres_iterations": ("gmres_iterations", np.int64),
         "converged": ("converged", bool),
         **{
@@ -153,7 +171,6 @@ class AortaWorkflowSimulateFlowFSI(AortaWorkflowSimulateFlow3D):
         },
     }
     LOG_STEPS: ClassVar[int] = 20
-    EXTRA_PLOT_PANEL: ClassVar[bool] = True
 
     # ─────────────────────────── Main workflow ─────────────────────────────
 
@@ -185,9 +202,9 @@ class AortaWorkflowSimulateFlowFSI(AortaWorkflowSimulateFlow3D):
                 above).  Give this or *geometry*.
             aorta_label_ids: Labels whose union is the aortic lumen.
             branch_label_ids: Branch name -> label, as for
-                :class:`AortaWorkflowSimulateFlow3D`.
+                :class:`AortaWorkflowSimulateFlow3DNS`.
             inflow_m3_s: Mean inflow of each interval of a periodic series,
-                for example from :meth:`AortaFlowPhysiology.lv_inflow`.
+                for example from :meth:`AortaProcessFlow.lv_inflow`.
             inflow_interval_s: Duration of each inflow interval in seconds.
             geometry: A :meth:`AortaProcessGeometry.prepare` result, used in
                 place of preparing *labelmap_image*; its spacing replaces
@@ -196,7 +213,7 @@ class AortaWorkflowSimulateFlowFSI(AortaWorkflowSimulateFlow3D):
             mesh: Lumen and wall meshes with the keys of
                 :meth:`AortaProcessGeometry.fsi_mesh`, used in place of
                 meshing the geometry: the lumen keys of
-                :meth:`AortaWorkflowSimulateFlow3D.process` plus
+                :meth:`AortaWorkflowSimulateFlow3DNS.process` plus
                 ``"wall_points_mm"``, ``"wall_tetrahedra"``,
                 ``"wall_clamped"`` and ``"wall_tether_faces"``.  Every lumen
                 point on a wall triangle (region 0) must be a wall point.
@@ -205,24 +222,25 @@ class AortaWorkflowSimulateFlowFSI(AortaWorkflowSimulateFlow3D):
             element_size_mm: Largest interior edge length of the meshes
                 (:meth:`AortaProcessGeometry.fsi_mesh`).
             precision: ``"float32"`` or ``"float64"`` blood operators and
-                linear solves (:class:`WarpNavierStokes`); the wall is
-                always float64.
+                linear solves (:class:`WarpFlowNS`); the wall is always
+                float64.
             frame_interval_s: Interval of the saved velocity, pressure and
                 displacement fields over the last beat; rounded to a
                 multiple of *dt_s*.
             calibrate_outlets: Calibrate the outlet totals and the initial
                 pressure to the input pressures, this inflow and the wall's
                 measured compliance.  ``False`` uses the outlet totals of
-                :attr:`physiology` as given.
+                :attr:`flow_parameters` as given.
             spacing_mm: Grid spacing of the prepared geometry, which sets
                 the mesh size; the run time grows about as its inverse cube.
             collar_mm: Wall points this close to a port are clamped.
 
         Returns:
-            ``dict`` with the keys of :meth:`AortaWorkflowSimulateFlow3D.process`,
-            where ``'mesh'`` holds the lumen and wall meshes (millimetres),
-            the velocity is at the P2 nodes of the lumen mesh as given, every
-            field belongs to the mesh moved by the frame's displacement, and
+            ``dict`` with the keys of
+            :meth:`AortaWorkflowSimulateFlow3DNS.process`, where ``'mesh'``
+            holds the lumen and wall meshes (millimetres), the velocity is at
+            the P2 nodes of the lumen mesh as given, every field belongs to
+            the mesh moved by the frame's displacement, and
             ``'gmres_iterations'`` and ``'residual'`` are those of the last
             blood solve of each step.  Added:
 
@@ -231,7 +249,7 @@ class AortaWorkflowSimulateFlowFSI(AortaWorkflowSimulateFlow3D):
               ``'coupling_residual'``, ``'coupling_residual_m'``,
               ``'wall_iterations'`` and ``'wall_tangent_updates'``, the
               coupling statistics of every step
-              (:meth:`WarpFluidStructure.step`);
+              (:meth:`WarpFluidStructureNS.step`);
               ``'max_displacement_m'`` and ``'mean_displacement_m'``, the
               largest and mean interface displacement; ``'volume_m3'`` and
               ``'volume_rate_m3_s'``, the lumen volume and its rate of
@@ -254,13 +272,14 @@ class AortaWorkflowSimulateFlowFSI(AortaWorkflowSimulateFlow3D):
             ValueError: If not exactly one of *labelmap_image* and *geometry*
                 is given, if *beats* is below two, if *frame_interval_s* is
                 longer than a beat, if *mesh* lacks a key or a port, if the
-                inflow has no ejection, if an outlet has no flow fraction,
-                or if no outlet resistance and compliance give the input
-                pressures, as when the wall alone is too compliant.
+                input pressures do not satisfy ``0 < diastolic < systolic``,
+                if the inflow has no ejection, if an outlet has no flow
+                fraction, or if no outlet resistance and compliance give the
+                input pressures, as when the wall alone is too compliant.
             RuntimeError: If a linear solve or a coupled step diverges.
         """
         wall_thickness_mm = max(
-            self.physiology.wall_thickness_mm, self.MIN_WALL_CELLS * spacing_mm
+            self.flow_parameters.wall_thickness_mm, self.MIN_WALL_CELLS * spacing_mm
         )
         return self._simulate(
             labelmap_image,
@@ -269,18 +288,20 @@ class AortaWorkflowSimulateFlowFSI(AortaWorkflowSimulateFlow3D):
             inflow_m3_s=inflow_m3_s,
             inflow_interval_s=inflow_interval_s,
             geometry=geometry,
-            mesh=mesh,
             beats=beats,
             dt_s=dt_s,
-            element_size_mm=element_size_mm,
-            precision=precision,
             frame_interval_s=frame_interval_s,
             calibrate_outlets=calibrate_outlets,
             prepare_options={
                 "spacing_mm": spacing_mm,
                 "wall_thickness_mm": wall_thickness_mm,
             },
-            mesh_options={"collar_mm": collar_mm},
+            domain_options={
+                "mesh": mesh,
+                "element_size_mm": element_size_mm,
+                "collar_mm": collar_mm,
+            },
+            solver_options={"precision": precision},
         )
 
     # ─────────────────────────── Model hooks ───────────────────────────────
@@ -294,16 +315,22 @@ class AortaWorkflowSimulateFlowFSI(AortaWorkflowSimulateFlow3D):
     def _build_stepper(
         self,
         geometry: Mapping[str, Any],
-        mesh: Mapping[str, Any],
+        domain: Any,
         outlets: Sequence[str],
         inflow: tuple[np.ndarray, float],
         *,
         dt_s: float,
-        precision: str,
         calibrate_outlets: bool,
-    ) -> tuple[Any, AortaFlowPhysiology, dict[str, Any]]:
-        """Build the wall, measure its compliance, calibrate and couple."""
-        given = self.physiology
+        **options: Any,
+    ) -> tuple[Any, AortaFlowParameters, dict[str, Any]]:
+        """Build the wall, measure its compliance, calibrate and couple.
+
+        *options* holds the blood solver ``precision``.
+        """
+        mesh = domain
+        given = self.flow_parameters
+        # The wall compliance is measured between the input pressures.
+        self.flow_tools.check_input_pressures(given)
         thickness_mm = float(geometry["wall_thickness_mm"])
         young_modulus_pa = (
             given.young_modulus_pa * given.wall_thickness_mm / thickness_mm
@@ -325,7 +352,7 @@ class AortaWorkflowSimulateFlowFSI(AortaWorkflowSimulateFlow3D):
             tether_faces=mesh["wall_tether_faces"],
             tether_stiffness=given.tether_stiffness_pa_m,
         )
-        solver: Optional[WarpNavierStokes] = None
+        solver: Optional[WarpFlowNS] = None
         try:
             wall_compliance = self._wall_compliance(
                 wall,
@@ -333,21 +360,26 @@ class AortaWorkflowSimulateFlowFSI(AortaWorkflowSimulateFlow3D):
                 mesh["boundary_faces"],
                 mesh["boundary_regions"],
                 (
-                    given.diastolic_pressure_mmhg * AortaFlowPhysiology.MMHG_PA,
-                    given.systolic_pressure_mmhg * AortaFlowPhysiology.MMHG_PA,
+                    given.diastolic_pressure_mmhg * ProcessFlowBoundaries.MMHG_PA,
+                    given.systolic_pressure_mmhg * ProcessFlowBoundaries.MMHG_PA,
                 ),
             )
-            physiology = self._calibrate(
+            flow_parameters = self._calibrate(
                 *inflow, dt_s, calibrate_outlets, wall_compliance_m3_pa=wall_compliance
             )
             solver = self._navier_stokes(
-                mesh, geometry["ports"], outlets, physiology, dt_s, precision
+                mesh,
+                geometry["ports"],
+                outlets,
+                flow_parameters,
+                dt_s,
+                options["precision"],
             )
-            coupled = WarpFluidStructure(
+            coupled = WarpFluidStructureNS(
                 solver,
                 wall,
                 mesh["boundary_regions"],
-                reference_pressure=physiology.initial_pressure_pa,
+                reference_pressure=flow_parameters.initial_pressure_pa,
                 **self.COUPLING,
             )
         except BaseException:
@@ -360,18 +392,18 @@ class AortaWorkflowSimulateFlowFSI(AortaWorkflowSimulateFlow3D):
             "wall_thickness_mm": given.wall_thickness_mm,
             "meshed_wall_thickness_mm": thickness_mm,
             "meshed_young_modulus_pa": young_modulus_pa,
-            "reference_pressure_mmhg": physiology.initial_pressure_pa
-            / AortaFlowPhysiology.MMHG_PA,
+            "reference_pressure_mmhg": flow_parameters.initial_pressure_pa
+            / ProcessFlowBoundaries.MMHG_PA,
             "coupling": dict(self.COUPLING),
             "wall_nodes": len(wall.dof_points),
             "wall_tetrahedra": len(wall.tetrahedra),
             "wall_clamped_points": int(np.sum(mesh["wall_clamped"])),
             "nonconforming_faces": mesh.get("nonconforming_faces"),
-            "total_compliance_m3_pa": physiology.total_compliance_m3_pa
+            "total_compliance_m3_pa": flow_parameters.total_compliance_m3_pa
             + wall_compliance,
             "wall_compliance_m3_pa": wall_compliance,
         }
-        return coupled, physiology, run
+        return coupled, flow_parameters, run
 
     def _frame_extras(self, stepper: Any) -> dict[str, np.ndarray]:
         """Return the frame's displacement of the lumen mesh points."""
@@ -428,8 +460,8 @@ class AortaWorkflowSimulateFlowFSI(AortaWorkflowSimulateFlow3D):
             compliance,
             volumes[0] * 1e6,
             change_m3 * 1e6,
-            low_pa / AortaFlowPhysiology.MMHG_PA,
-            high_pa / AortaFlowPhysiology.MMHG_PA,
+            low_pa / ProcessFlowBoundaries.MMHG_PA,
+            high_pa / ProcessFlowBoundaries.MMHG_PA,
             float(np.linalg.norm(wall.displacement()[to_wall], axis=1).max()) * 1e3,
             solve["iterations"],
             time.perf_counter() - started,
@@ -443,9 +475,9 @@ class AortaWorkflowSimulateFlowFSI(AortaWorkflowSimulateFlow3D):
     ) -> dict[str, Any]:
         """Return the metrics of the last simulated beat (see :meth:`process`)."""
         summary = super()._summarize(result, near_outlet)
-        physiology = result["physiology"]
+        flow_parameters = result["flow_parameters"]
         series = result["series"]
-        last = self._last_beat(series["times_s"], 60.0 / physiology.heart_rate_bpm)
+        last = self._last_beat(series["times_s"], 60.0 / flow_parameters.heart_rate_bpm)
         inflow = np.asarray(series["inlet_flow_m3_s"])
         outflow = sum(np.asarray(v) for v in series["outlet_flow_m3_s"].values())
         net = (
@@ -496,9 +528,9 @@ class AortaWorkflowSimulateFlowFSI(AortaWorkflowSimulateFlow3D):
                 ),
                 "lumen_compliance_m3_pa": lumen_compliance,
                 "distensibility_per_mmhg": distensibility_pa
-                * AortaFlowPhysiology.MMHG_PA,
+                * ProcessFlowBoundaries.MMHG_PA,
                 "bramwell_hill_wave_speed_m_s": float(
-                    1.0 / np.sqrt(physiology.density_kg_m3 * distensibility_pa)
+                    1.0 / np.sqrt(flow_parameters.density_kg_m3 * distensibility_pa)
                 ),
                 "mean_coupling_iterations": float(coupling.mean()),
                 "max_coupling_iterations": int(coupling.max()),
@@ -515,27 +547,3 @@ class AortaWorkflowSimulateFlowFSI(AortaWorkflowSimulateFlow3D):
             }
         )
         return summary
-
-    # ─────────────────────────── I/O helpers ───────────────────────────────
-
-    @staticmethod
-    def _extra_plot_panel(
-        axis: Any, result: Mapping[str, Any], shown: np.ndarray
-    ) -> None:
-        """Plot the lumen volume change and the largest wall displacement."""
-        series = result["series"]
-        times = np.asarray(series["times_s"])
-        volume = np.asarray(series["volume_m3"])
-        axis.plot(
-            times[shown],
-            (volume[shown] - volume[shown].min()) * 1e6,
-            label="lumen volume change (mL)",
-        )
-        axis.plot(
-            times[shown],
-            np.asarray(series["max_displacement_m"])[shown] * 1e3,
-            label="largest wall displacement (mm)",
-            linestyle="--",
-        )
-        axis.set_ylabel("Wall")
-        axis.legend(loc="upper right")
