@@ -293,7 +293,7 @@ class WarpFlowNS(WarpFlowBase):
         self.p_space: Any = fem.make_polynomial_space(
             self.geometry, degree=1, dtype=self.scalar
         )
-        self.dof_points = np.concatenate(
+        self.dof_points: np.ndarray = np.concatenate(
             [self.points, self.points[self.edges].mean(axis=1)]
         )
         self.u_index = self._match(
