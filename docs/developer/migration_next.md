@@ -251,12 +251,17 @@ those names are read, attributes read through an imported old module or
 its dotted path, the renamed classes, and `create_app(viewer, ...)` calls
 of the imported `create_app`. In all files it then rewrites dotted paths
 and class names left in strings, comments and documentation. It leaves for
-review, printing a warning for the first three:
+review, printing a warning for the first five:
 
-- a moved name that is also assigned in the same file (its reads are
-  rewritten, its assignments are not);
+- a moved name that is also bound in the same file as a variable,
+  parameter, function or class (its uses are rewritten, its bindings are
+  not);
 - moved names read inside f-strings;
 - an import statement that mixes an old module with other names;
+- an old module used other than by reading its attributes, such as
+  `monkeypatch.setattr(wns, ...)` or `wns.CELL_CHUNK = 4`;
+- `create_app` called without a positional viewer, or used other than in a
+  call;
 - keyword arguments of `inlet_flow` (`times=`, `interval_flux=`,
   `sigma_s=`);
 - star imports from the old modules, names reached through `getattr` or

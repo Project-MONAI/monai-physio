@@ -48,7 +48,7 @@ def test_reads_are_rewritten_but_keywords_and_targets_are_not(
     _, warnings = migrate.convert_with_warnings(
         "from monai_physio.warp_navier_stokes import inlet_flow\ninlet_flow = 3\n"
     )
-    assert any("inlet_flow is also assigned" in warning for warning in warnings)
+    assert any("inlet_flow is also bound" in warning for warning in warnings)
 
 
 def test_dotted_paths_map_by_symbol(migrate: ModuleType) -> None:
@@ -137,6 +137,73 @@ def test_constants_and_package_imports(migrate: ModuleType) -> None:
         "from monai_physio import WarpFlowNS, ProcessTests\n"
         "print(WarpFlowNS.LENGTH, WarpFlowNS)\n",
     )
+
+
+def test_imports_after_semicolons_and_colons(migrate: ModuleType) -> None:
+    """An import that shares its line is replaced on that line."""
+    check(
+        migrate,
+        "import os; from monai_physio.warp_navier_stokes import LENGTH, "
+        "velocity_form\n"
+        "if os: from monai_physio.warp_navier_stokes import velocity_form\n"
+        "print(LENGTH, velocity_form)\n",
+        "import os; from monai_physio import WarpFlowNS; "
+        "from monai_physio.warp_flow_ns import velocity_form\n"
+        "if os: from monai_physio.warp_flow_ns import velocity_form\n"
+        "print(WarpFlowNS.LENGTH, velocity_form)\n",
+    )
+
+
+_INLET = "from monai_physio.warp_navier_stokes import inlet_flow"
+_WNS = "import monai_physio.warp_navier_stokes"
+_APP = "from monai_physio.visualize_flow_fields import create_app"
+
+
+@pytest.mark.parametrize(
+    ("header", "body", "warning"),
+    [
+        (
+            _INLET,
+            "def f(inlet_flow):\n    return inlet_flow",
+            "inlet_flow is also bound",
+        ),
+        (_INLET, "g = lambda inlet_flow: inlet_flow", "inlet_flow is also bound"),
+        (
+            f"{_WNS} as wns",
+            "monkeypatch.setattr(wns, 'CELL_CHUNK', 4)",
+            "module wns is used",
+        ),
+        (f"{_WNS} as wns", "wns.CELL_CHUNK = 4", "wns.CELL_CHUNK is assigned"),
+        (
+            _WNS,
+            "print(monai_physio.warp_navier_stokes)",
+            "module monai_physio.warp_navier_stokes is used",
+        ),
+        (
+            _APP,
+            "app = create_app(viewer=v, title='T')",
+            "create_app is called without a positional viewer",
+        ),
+        (
+            _APP,
+            "make = create_app",
+            "create_app is used other than as create_app(viewer, ...)",
+        ),
+    ],
+)
+def test_unconverted_code_is_reported(
+    migrate: ModuleType, header: str, body: str, warning: str
+) -> None:
+    """Code the script cannot convert produces a warning."""
+    _, warnings = migrate.convert_with_warnings(f"{header}\n{body}\n")
+    assert any(warning in text for text in warnings), warnings
+
+
+def test_create_app_path_in_text(migrate: ModuleType) -> None:
+    """The create_app path in prose names the viewer method."""
+    assert migrate.convert(
+        "See monai_physio.visualize_flow_fields.create_app.", python=False
+    ) == ("See monai_physio.VisualizeFlowFieldsBase.create_app.")
 
 
 def test_unchanged_code_is_left_alone(migrate: ModuleType) -> None:

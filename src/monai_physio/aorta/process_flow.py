@@ -132,7 +132,9 @@ class AortaProcessFlow(MONAIPhysioBase):
 
         The series is retimed so that its beats (``_beat_count``) beat at
         ``heart_rate_bpm``; the inflow is then :meth:`lv_ejection_inflow` at
-        that frame interval.
+        that frame interval.  Beats are counted for a regular rhythm (see
+        :attr:`BEAT_GAP_FRACTION`); with an irregular one the count can be too
+        low, which makes the frame interval too short.
 
         Args:
             lv_volume_ml: LV volume of each frame in mL, for example from
@@ -158,7 +160,9 @@ class AortaProcessFlow(MONAIPhysioBase):
     #: A pause in ejection separates two beats when it lasts at least this
     #: fraction of the longest pause of the series; shorter pauses, such as a
     #: systolic plateau or a small rebound, belong to the ejection they
-    #: interrupt.
+    #: interrupt.  The rule assumes a regular rhythm: a filling pause shorter
+    #: than this fraction of the longest one, as after a premature beat, does
+    #: not start a beat, so its two ejections count as one beat.
     BEAT_GAP_FRACTION: ClassVar[float] = 0.5
 
     @staticmethod

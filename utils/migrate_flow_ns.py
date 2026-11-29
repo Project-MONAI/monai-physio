@@ -46,6 +46,15 @@ Then, in every ``.py``, ``.rst`` and ``.md`` file, dotted paths such as
 are rewritten in the remaining text (strings, comments, documentation).
 A Python file that does not parse gets only this text pass.
 
+The script warns, and leaves the code for review, where a Python file:
+
+- also binds a moved name, as a variable, parameter, function or class;
+- uses an old module other than by reading its attributes, for example
+  ``monkeypatch.setattr(wns, ...)`` or ``wns.CELL_CHUNK = 4``;
+- uses ``create_app`` of ``visualize_flow_fields`` other than as
+  ``create_app(viewer, ...)``, for example with the viewer as a keyword;
+- reads a moved name in an f-string.
+
 Usage::
 
     python utils/migrate_flow_ns.py PATH [PATH ...]           # dry run
@@ -140,6 +149,13 @@ SYMBOLS: dict[tuple[str, str], tuple[str, str]] = {
     ),
 }
 
+#: Dotted paths of functions that became methods, for the text pass.
+METHOD_PATHS = {
+    "monai_physio.visualize_flow_fields.create_app": (
+        "monai_physio.VisualizeFlowFieldsBase.create_app"
+    ),
+}
+
 #: Renamed classes of the ``monai_physio`` namespace.
 CLASS_RENAMES = {
     "WarpNavierStokes": "WarpFlowNS",
@@ -161,13 +177,6 @@ def _new_symbol(module: str, name: str) -> tuple[str, str, Optional[str]]:
         home, expression = SYMBOLS[(module, name)]
         return home, expression, None
     return "", name, KERNEL_MODULES[module]
-
-
-def _statement_text(lines: list[str], indent: str) -> str:
-    """Return import lines as one statement's replacement text."""
-    if not lines:
-        return "pass" if indent else ""
-    return f"\n{indent}".join(lines)
 
 
 class _Converter(ast.NodeVisitor):
@@ -212,6 +221,23 @@ class _Converter(ast.NodeVisitor):
     def _replace(self, node: ast.AST, text: str) -> None:
         self.edits.append((*self._span(node), text))
 
+    def _replace_statement(self, node: ast.stmt, lines: list[str]) -> None:
+        """Replace a statement by *lines*, each a statement of its own.
+
+        The text before the statement on its line is its indent, or, after
+        ``;`` or a compound statement's ``:``, other code; then the lines are
+        joined with ``;``.
+        """
+        start = self.line_starts[node.lineno - 1]
+        prefix = self.source[start : start + node.col_offset].decode("utf-8")
+        if not lines:
+            text = "pass" if prefix else ""
+        elif prefix.strip():
+            text = "; ".join(lines)
+        else:
+            text = f"\n{prefix}".join(lines)
+        self._replace(node, text)
+
     # ----- imports --------------------------------------------------------------
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
         if node.level or not node.module:
@@ -253,7 +279,7 @@ class _Converter(ast.NodeVisitor):
         if kernels:
             new = KERNEL_MODULES[module]
             lines.append(f"from monai_physio.{new} import {', '.join(kernels)}")
-        self._replace(node, _statement_text(lines, " " * node.col_offset))
+        self._replace_statement(node, lines)
 
     def _import_from_package(self, node: ast.ImportFrom) -> None:
         modules = [alias for alias in node.names if alias.name in KERNEL_MODULES]
@@ -315,6 +341,16 @@ class _Converter(ast.NodeVisitor):
     def visit_Name(self, node: ast.Name) -> None:
         if node.id in self.bare and isinstance(node.ctx, ast.Load):
             self._replace(node, self.bare[node.id])
+        elif node.id in self.modules:
+            self.warnings.append(
+                f"line {node.lineno}: module {node.id} is used other than by "
+                "reading its attributes; edit it"
+            )
+        elif node.id in self.create_app:
+            self.warnings.append(
+                f"line {node.lineno}: {node.id} is used other than as "
+                f"{node.id}(viewer, ...); edit it"
+            )
 
     def _module_of(self, node: ast.Attribute) -> tuple[Optional[str], str]:
         """Return the old module an attribute is read from and its binding.
@@ -334,9 +370,25 @@ class _Converter(ast.NodeVisitor):
         return None, ""
 
     def visit_Attribute(self, node: ast.Attribute) -> None:
+        if (
+            isinstance(node.value, ast.Name)
+            and node.value.id == "monai_physio"
+            and node.attr in KERNEL_MODULES
+        ):
+            self.warnings.append(
+                f"line {node.lineno}: module monai_physio.{node.attr} is used "
+                "other than by reading its attributes; edit it"
+            )
+            return
         module, binding = self._module_of(node)
-        if module is None or not isinstance(node.ctx, ast.Load):
+        if module is None:
             self.generic_visit(node)
+            return
+        if not isinstance(node.ctx, ast.Load):
+            self.warnings.append(
+                f"line {node.lineno}: {binding}.{node.attr} is assigned or "
+                "deleted; edit it"
+            )
             return
         if module == "visualize_flow_fields" and node.attr == "create_app":
             self.warnings.append(
@@ -367,6 +419,14 @@ class _Converter(ast.NodeVisitor):
             viewer = self._text(node.args[0])
             self._replace(node, f"{viewer}.create_app({', '.join(arguments)})")
             return
+        if named or through_module:
+            self.warnings.append(
+                f"line {node.lineno}: create_app is called without a "
+                "positional viewer; edit it"
+            )
+            for keyword in node.keywords:
+                self.visit(keyword)
+            return
         self.generic_visit(node)
 
     # ----- result ---------------------------------------------------------------
@@ -387,7 +447,7 @@ class _Converter(ast.NodeVisitor):
                 )
             elif by_path:
                 lines.append("import monai_physio")
-            self._replace(node, _statement_text(lines, " " * node.col_offset))
+            self._replace_statement(node, lines)
 
 
 def _convert_python(text: str) -> tuple[str, list[str]]:
@@ -400,14 +460,18 @@ def _convert_python(text: str) -> tuple[str, list[str]]:
     converter = _Converter(source)
     converter.visit(tree)
     converter.finish()
-    stored = {
-        node.id
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load)
-    }
-    for name in sorted(stored & set(converter.bare)):
+    bound: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
+            bound.add(node.id)
+        elif isinstance(node, ast.arg):
+            bound.add(node.arg)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            bound.add(node.name)
+    for name in sorted(bound & (set(converter.bare) | converter.create_app)):
         converter.warnings.append(
-            f"{name} is also assigned in this file; its reads were rewritten"
+            f"{name} is also bound in this file (variable, parameter, function "
+            "or class); its uses were rewritten, so check them"
         )
     result = bytearray()
     position = 0
@@ -422,6 +486,8 @@ def _convert_python(text: str) -> tuple[str, list[str]]:
 
 def _convert_text(text: str) -> str:
     """Rewrite dotted paths and class names left in the text."""
+    for old, new in METHOD_PATHS.items():
+        text = re.sub(rf"\b{re.escape(old)}\b", new, text)
     for (module, name), (_, expression) in SYMBOLS.items():
         text = re.sub(
             rf"\bmonai_physio\.{module}\.{name}\b", f"monai_physio.{expression}", text
