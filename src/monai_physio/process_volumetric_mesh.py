@@ -1143,6 +1143,9 @@ class ProcessVolumetricMesh(MONAIPhysioBase):
             vertex_count: Number of vertices; edge node ``k`` is numbered
                 ``vertex_count + k``.
         """
+        # int64 keys: vertex_count**2 exceeds int32 above 46340 vertices.
+        edges = np.asarray(edges, dtype=np.int64)
+        faces = np.asarray(faces, dtype=np.int64)
         keys = edges[:, 0] * vertex_count + edges[:, 1]
         pairs = np.sort(faces[:, [[0, 1], [1, 2], [2, 0]]], axis=2)
         edge_ids = np.searchsorted(keys, pairs[:, :, 0] * vertex_count + pairs[:, :, 1])

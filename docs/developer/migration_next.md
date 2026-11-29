@@ -248,22 +248,21 @@ the changes to every `.py`, `.rst` and `.md` file under PATH, and
 `--apply` writes them. In Python files it follows the syntax tree: imports
 from the old modules (with or without `as`), the names they bound where
 those names are read, attributes read through an imported old module or
-its dotted path, the renamed classes, and `create_app(viewer, ...)` calls
-of the imported `create_app`. In all files it then rewrites dotted paths
-and class names left in strings, comments and documentation. It leaves for
-review, printing a warning for the first five:
+its dotted path, the renamed classes, the renamed keyword arguments of
+`inlet_flow`, and `create_app(viewer, ...)` calls of the imported
+`create_app`. A name that a function, lambda or comprehension binds itself
+is left alone there. In all files it then rewrites dotted paths and class
+names left in strings, comments and documentation. It leaves for review,
+printing a warning for the first five:
 
-- a moved name that is also bound in the same file as a variable,
-  parameter, function or class (its uses are rewritten, its bindings are
-  not);
-- moved names read inside f-strings;
+- a moved name that is also bound at module or class level in the same
+  file (its uses are rewritten, its bindings are not);
+- moved names or old modules read inside f-strings;
 - an import statement that mixes an old module with other names;
 - an old module used other than by reading its attributes, such as
   `monkeypatch.setattr(wns, ...)` or `wns.CELL_CHUNK = 4`;
-- `create_app` called without a positional viewer, or used other than in a
-  call;
-- keyword arguments of `inlet_flow` (`times=`, `interval_flux=`,
-  `sigma_s=`);
+- `create_app` called without a positional viewer (by keyword or from
+  `*args`), or used other than in a call;
 - star imports from the old modules, names reached through `getattr` or
   `importlib`, and code that does not parse (which gets only the text
   pass);

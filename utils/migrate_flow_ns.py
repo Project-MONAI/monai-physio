@@ -39,7 +39,13 @@ Python files are converted through their syntax tree:
 - ``from monai_physio import WarpNavierStokes`` and the other renamed
   classes: the import and the names it bound are renamed;
 - ``create_app(viewer, ...)`` becomes ``viewer.create_app(...)`` only where
-  ``create_app`` comes from ``visualize_flow_fields``.
+  ``create_app`` comes from ``visualize_flow_fields``;
+- the keyword arguments ``times``, ``interval_flux`` and ``sigma_s`` of
+  ``inlet_flow`` become ``times_s``, ``interval_fluxes_m3_s`` and
+  ``smoothing_s``.
+
+A name that a function, lambda or comprehension binds itself, as a
+parameter or local variable, is that scope's own and is left alone.
 
 Then, in every ``.py``, ``.rst`` and ``.md`` file, dotted paths such as
 ``monai_physio.warp_navier_stokes.inlet_flow`` and the renamed class names
@@ -48,12 +54,13 @@ A Python file that does not parse gets only this text pass.
 
 The script warns, and leaves the code for review, where a Python file:
 
-- also binds a moved name, as a variable, parameter, function or class;
+- also binds a moved name at module or class level;
 - uses an old module other than by reading its attributes, for example
   ``monkeypatch.setattr(wns, ...)`` or ``wns.CELL_CHUNK = 4``;
 - uses ``create_app`` of ``visualize_flow_fields`` other than as
-  ``create_app(viewer, ...)``, for example with the viewer as a keyword;
-- reads a moved name in an f-string.
+  ``create_app(viewer, ...)``, for example with the viewer as a keyword or
+  unpacked from ``*args``;
+- reads a moved name or an old module in an f-string.
 
 Usage::
 
@@ -156,6 +163,13 @@ METHOD_PATHS = {
     ),
 }
 
+#: Renamed keyword arguments of ``inlet_flow``.
+INLET_FLOW_KEYWORDS = {
+    "times": "times_s",
+    "interval_flux": "interval_fluxes_m3_s",
+    "sigma_s": "smoothing_s",
+}
+
 #: Renamed classes of the ``monai_physio`` namespace.
 CLASS_RENAMES = {
     "WarpNavierStokes": "WarpFlowNS",
@@ -177,6 +191,87 @@ def _new_symbol(module: str, name: str) -> tuple[str, str, Optional[str]]:
         home, expression = SYMBOLS[(module, name)]
         return home, expression, None
     return "", name, KERNEL_MODULES[module]
+
+
+_FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+_COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+
+
+def _is_monai_physio_import(node: ast.AST) -> bool:
+    """Return whether *node* imports from ``monai_physio``."""
+    if isinstance(node, ast.ImportFrom):
+        return not node.level and (node.module or "").split(".")[0] == "monai_physio"
+    if isinstance(node, ast.Import):
+        return all(a.name.split(".")[0] == "monai_physio" for a in node.names)
+    return False
+
+
+def _bindings(nodes: list[ast.AST], classes: bool) -> set[str]:
+    """Return the names that statements or expressions *nodes* bind.
+
+    Function, lambda and comprehension bodies are their own scopes and are
+    not entered; class bodies are entered only if *classes*.  Imports from
+    ``monai_physio`` are left out, since the converter follows them, and so
+    are names declared ``global`` or ``nonlocal``.
+    """
+    names: set[str] = set()
+    declared: set[str] = set()
+    stack = list(nodes)
+    while stack:
+        node = stack.pop()
+        if isinstance(node, (ast.Global, ast.Nonlocal)):
+            declared.update(node.names)
+        elif isinstance(node, (*_FUNCTIONS, ast.ClassDef)):
+            if not isinstance(node, ast.Lambda):
+                names.add(node.name)
+            if isinstance(node, ast.ClassDef) and classes:
+                stack.extend(node.body)
+        elif isinstance(node, _COMPREHENSIONS):
+            continue
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            if not _is_monai_physio_import(node):
+                names.update((a.asname or a.name).split(".")[0] for a in node.names)
+        else:
+            if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
+                names.add(node.id)
+            elif isinstance(node, ast.ExceptHandler) and node.name:
+                names.add(node.name)
+            stack.extend(ast.iter_child_nodes(node))
+    return names - declared
+
+
+def _local_names(node: ast.AST) -> set[str]:
+    """Return the names a function, lambda or comprehension binds itself."""
+    if isinstance(node, _COMPREHENSIONS):
+        return {
+            name.id
+            for generator in node.generators
+            for name in ast.walk(generator.target)
+            if isinstance(name, ast.Name)
+        }
+    assert isinstance(node, _FUNCTIONS)
+    arguments = node.args
+    names = {
+        argument.arg
+        for argument in [
+            *arguments.posonlyargs,
+            *arguments.args,
+            *arguments.kwonlyargs,
+            *([arguments.vararg] if arguments.vararg else []),
+            *([arguments.kwarg] if arguments.kwarg else []),
+        ]
+    }
+    body: list[ast.AST] = (
+        [node.body] if isinstance(node, ast.Lambda) else list(node.body)
+    )
+    return names | _bindings(body, classes=False)
+
+
+def _needs_parentheses(node: ast.expr) -> bool:
+    """Return whether *node* needs parentheses before ``.create_app``."""
+    return not isinstance(
+        node, (ast.Name, ast.Attribute, ast.Call, ast.Subscript, ast.Constant)
+    )
 
 
 class _Converter(ast.NodeVisitor):
@@ -201,6 +296,8 @@ class _Converter(ast.NodeVisitor):
         # Module binding -> classes and kernels read through it.
         self.homes_used: dict[str, set[str]] = {}
         self.kernels_used: dict[str, set[str]] = {}
+        # Module-level imports, converted before the rest of the file.
+        self.done: set[int] = set()
 
     # ----- positions ------------------------------------------------------------
     def _span(self, node: ast.AST) -> tuple[int, int]:
@@ -221,6 +318,22 @@ class _Converter(ast.NodeVisitor):
     def _replace(self, node: ast.AST, text: str) -> None:
         self.edits.append((*self._span(node), text))
 
+    def _converted_text(self, node: ast.AST) -> str:
+        """Visit *node* and return its source with its edits applied."""
+        start, end = self._span(node)
+        first = len(self.edits)
+        self.visit(node)
+        inner = sorted(e for e in self.edits[first:] if start <= e[0] and e[1] <= end)
+        text = bytearray()
+        position = start
+        for edit_start, edit_end, replacement in inner:
+            if edit_start < position:
+                continue
+            text += self.source[position:edit_start] + replacement.encode("utf-8")
+            position = edit_end
+        text += self.source[position:end]
+        return text.decode("utf-8")
+
     def _replace_statement(self, node: ast.stmt, lines: list[str]) -> None:
         """Replace a statement by *lines*, each a statement of its own.
 
@@ -230,8 +343,10 @@ class _Converter(ast.NodeVisitor):
         """
         start = self.line_starts[node.lineno - 1]
         prefix = self.source[start : start + node.col_offset].decode("utf-8")
+        end = self._span(node)[1]
+        rest = self.source[end : self.line_starts[node.end_lineno or node.lineno]]
         if not lines:
-            text = "pass" if prefix else ""
+            text = "pass" if prefix or rest.lstrip().startswith(b";") else ""
         elif prefix.strip():
             text = "; ".join(lines)
         else:
@@ -239,8 +354,24 @@ class _Converter(ast.NodeVisitor):
         self._replace(node, text)
 
     # ----- imports --------------------------------------------------------------
+    def convert_module_imports(self, tree: ast.Module) -> None:
+        """Convert the module-level imports, wherever they are in the file.
+
+        Function bodies run later, so they see every module-level import.
+        """
+        stack: list[ast.AST] = list(tree.body)
+        while stack:
+            node = stack.pop()
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                self.visit(node)
+                self.done.add(id(node))
+            elif isinstance(node, ast.stmt) and not isinstance(
+                node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+            ):
+                stack.extend(child for child in ast.iter_child_nodes(node))
+
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
-        if node.level or not node.module:
+        if id(node) in self.done or node.level or not node.module:
             return
         prefix = "monai_physio."
         if node.module.startswith(prefix):
@@ -309,6 +440,8 @@ class _Converter(ast.NodeVisitor):
             self._replace(node, f"from monai_physio import {', '.join(names)}")
 
     def visit_Import(self, node: ast.Import) -> None:
+        if id(node) in self.done:
+            return
         for alias in node.names:
             parts = alias.name.split(".")
             if not (
@@ -327,16 +460,99 @@ class _Converter(ast.NodeVisitor):
                 self.modules[alias.asname] = parts[1]
             self.module_imports.append((node, alias.asname or alias.name, parts[1]))
 
+    # ----- scopes ---------------------------------------------------------------
+    def _visit_scope(self, node: ast.AST, body: list[ast.AST]) -> None:
+        """Visit *body* with the names *node* binds itself shadowing old ones."""
+        local = _local_names(node)
+        saved = (dict(self.bare), set(self.create_app), dict(self.modules))
+        for name in local:
+            self.bare.pop(name, None)
+            self.create_app.discard(name)
+            self.modules.pop(name, None)
+        for child in body:
+            self.visit(child)
+        self.bare, self.create_app, self.modules = saved
+
+    def _visit_function(
+        self, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda
+    ) -> None:
+        # Decorators, defaults and annotations belong to the enclosing scope.
+        outer: list[ast.AST] = list(node.args.defaults)
+        outer += [d for d in node.args.kw_defaults if d is not None]
+        if not isinstance(node, ast.Lambda):
+            outer += node.decorator_list
+            outer += [node.returns] if node.returns else []
+            arguments = node.args
+            for argument in [
+                *arguments.posonlyargs,
+                *arguments.args,
+                *arguments.kwonlyargs,
+                *([arguments.vararg] if arguments.vararg else []),
+                *([arguments.kwarg] if arguments.kwarg else []),
+            ]:
+                if argument.annotation is not None:
+                    outer.append(argument.annotation)
+        for child in outer:
+            self.visit(child)
+        body: list[ast.AST] = (
+            [node.body] if isinstance(node, ast.Lambda) else list(node.body)
+        )
+        self._visit_scope(node, body)
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+        self._visit_function(node)
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+        self._visit_function(node)
+
+    def visit_Lambda(self, node: ast.Lambda) -> None:
+        self._visit_function(node)
+
+    def _visit_comprehension(
+        self, node: ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp
+    ) -> None:
+        # The first iterable belongs to the enclosing scope.
+        self.visit(node.generators[0].iter)
+        rest: list[ast.AST] = [
+            *([node.key, node.value] if isinstance(node, ast.DictComp) else [node.elt]),
+            *node.generators[0].ifs,
+            *node.generators[1:],
+        ]
+        self._visit_scope(node, rest)
+
+    def visit_ListComp(self, node: ast.ListComp) -> None:
+        self._visit_comprehension(node)
+
+    def visit_SetComp(self, node: ast.SetComp) -> None:
+        self._visit_comprehension(node)
+
+    def visit_DictComp(self, node: ast.DictComp) -> None:
+        self._visit_comprehension(node)
+
+    def visit_GeneratorExp(self, node: ast.GeneratorExp) -> None:
+        self._visit_comprehension(node)
+
     # ----- uses -----------------------------------------------------------------
     def visit_JoinedStr(self, node: ast.JoinedStr) -> None:
         # Node positions inside f-strings are unreliable before Python 3.12.
-        if any(
-            isinstance(child, ast.Name) and child.id in self.bare
-            for child in ast.walk(node)
-        ):
-            self.warnings.append(
-                f"line {node.lineno}: an f-string reads a moved name; edit it"
+        for child in ast.walk(node):
+            old = isinstance(child, ast.Name) and (
+                child.id in self.bare
+                or child.id in self.modules
+                or child.id in self.create_app
             )
+            old |= (
+                isinstance(child, ast.Attribute)
+                and isinstance(child.value, ast.Name)
+                and child.value.id == "monai_physio"
+                and child.attr in KERNEL_MODULES
+            )
+            if old:
+                self.warnings.append(
+                    f"line {node.lineno}: an f-string reads a moved name or an "
+                    "old module; edit it"
+                )
+                return
 
     def visit_Name(self, node: ast.Name) -> None:
         if node.id in self.bare and isinstance(node.ctx, ast.Load):
@@ -413,21 +629,41 @@ class _Converter(ast.NodeVisitor):
             and function.attr == "create_app"
             and self._module_of(function)[0] == "visualize_flow_fields"
         )
-        if (named or through_module) and node.args:
-            arguments = [self._text(a) for a in node.args[1:]]
-            arguments += [self._text(k) for k in node.keywords]
-            viewer = self._text(node.args[0])
+        if named or through_module:
+            if not node.args or isinstance(node.args[0], ast.Starred):
+                self.warnings.append(
+                    f"line {node.lineno}: create_app is called without a "
+                    "positional viewer; edit it"
+                )
+                for child in [*node.args, *node.keywords]:
+                    self.visit(child)
+                return
+            viewer = self._converted_text(node.args[0])
+            if _needs_parentheses(node.args[0]):
+                viewer = f"({viewer})"
+            arguments = [self._converted_text(a) for a in node.args[1:]]
+            arguments += [self._converted_text(k) for k in node.keywords]
             self._replace(node, f"{viewer}.create_app({', '.join(arguments)})")
             return
-        if named or through_module:
-            self.warnings.append(
-                f"line {node.lineno}: create_app is called without a "
-                "positional viewer; edit it"
-            )
+        if self._calls_inlet_flow(function):
             for keyword in node.keywords:
-                self.visit(keyword)
-            return
+                name = keyword.arg
+                if name is not None and name in INLET_FLOW_KEYWORDS:
+                    start = self._span(keyword)[0]
+                    self.edits.append(
+                        (start, start + len(name), INLET_FLOW_KEYWORDS[name])
+                    )
         self.generic_visit(node)
+
+    def _calls_inlet_flow(self, function: ast.expr) -> bool:
+        """Return whether *function* is ``inlet_flow`` of the old module."""
+        if isinstance(function, ast.Name):
+            return self.bare.get(function.id) == "ProcessFlowBoundaries.inlet_flow"
+        return (
+            isinstance(function, ast.Attribute)
+            and function.attr == "inlet_flow"
+            and self._module_of(function)[0] == "warp_navier_stokes"
+        )
 
     # ----- result ---------------------------------------------------------------
     def finish(self) -> None:
@@ -458,20 +694,14 @@ def _convert_python(text: str) -> tuple[str, list[str]]:
     except SyntaxError as error:
         return text, [f"does not parse ({error.msg}); only its text was converted"]
     converter = _Converter(source)
+    converter.convert_module_imports(tree)
     converter.visit(tree)
     converter.finish()
-    bound: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
-            bound.add(node.id)
-        elif isinstance(node, ast.arg):
-            bound.add(node.arg)
-        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            bound.add(node.name)
+    bound = _bindings(list(tree.body), classes=True)
     for name in sorted(bound & (set(converter.bare) | converter.create_app)):
         converter.warnings.append(
-            f"{name} is also bound in this file (variable, parameter, function "
-            "or class); its uses were rewritten, so check them"
+            f"{name} is also bound at module or class level in this file; its "
+            "uses were rewritten, so check them"
         )
     result = bytearray()
     position = 0

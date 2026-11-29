@@ -187,8 +187,10 @@ class AortaWorkflowSimulateFlow3DNS(AortaWorkflowSimulateFlow3DBase):
         Raises:
             ValueError: If not exactly one of *labelmap_image* and *geometry*
                 is given, if *beats* is below two, if *frame_interval_s* is
-                longer than a beat, if *mesh* lacks a key or a port, if the
-                inflow has no ejection, or if an outlet has no flow fraction.
+                longer than a beat, if *dt_s* or the inflow series does not
+                fit the heart rate (see ``_check_timing``), if *mesh* lacks a
+                key or a port, if the inflow has no ejection, or if an outlet
+                has no flow fraction.
             RuntimeError: If a linear solve diverges.
         """
         return self._simulate(

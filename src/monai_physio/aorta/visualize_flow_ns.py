@@ -101,6 +101,10 @@ class AortaVisualizeFlowNS(AortaVisualizeFlow):
         - ``steps.npz``, ``run.json`` and ``summary.json`` of
           :meth:`save_series`.
 
+        A ``displacement_m.npy`` already in *output_dir* is removed when the
+        result has no displacement, so the viewer does not move a rigid
+        result's wall.
+
         Args:
             result: The result of
                 :meth:`AortaWorkflowSimulateFlow3DNS.process` or
@@ -138,5 +142,8 @@ class AortaVisualizeFlowNS(AortaVisualizeFlow):
         )
         for key in fields:
             np.save(paths[key], np.asarray(frames[key]))
+        stale = os.path.join(output_dir, "displacement_m.npy")
+        if "displacement_m" not in fields and os.path.isfile(stale):
+            os.remove(stale)
         paths.update(self.save_series(result, output_dir))
         return paths

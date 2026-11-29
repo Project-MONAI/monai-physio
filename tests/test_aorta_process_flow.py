@@ -264,6 +264,21 @@ def test_beat_start_lies_in_the_filling_gap_of_every_rotation(
     assert window[0] < position[(pause - shift) % count] < window[1]
 
 
+def test_beat_start_of_an_inflow_with_a_positive_baseline() -> None:
+    """A measured inflow that stays positive starts in its diastolic baseline.
+
+    Interval 0 is the lowest flux, so the ejection is intervals 1-3 and the
+    beat starts in the middle of the two baseline intervals 4 and 0.
+    """
+    flux = np.array([1e-6, 2e-5, 5e-5, 2e-5, 2e-6])
+    assert AortaProcessFlow.beat_start_s(flux, 0.1) == pytest.approx(0.0)
+    onsets, gaps = AortaProcessFlow._beat_onsets(flux)
+    np.testing.assert_array_equal(onsets, [1])
+    np.testing.assert_array_equal(gaps, [2])
+    with pytest.raises(ValueError, match="no ejection"):
+        AortaProcessFlow.beat_start_s(np.full(4, 1e-5), 0.1)
+
+
 def test_beat_count_keeps_beats_separated_by_filling() -> None:
     """Three synthetic beats, with or without diastasis noise, are three."""
     assert AortaProcessFlow._beat_count(lv_volume_curve()) == BEATS

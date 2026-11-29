@@ -118,6 +118,8 @@ class AortaWorkflowSimulateFlow3DBase(AortaWorkflowSimulateFlowBase):
                 f"frame_interval_s {frame_interval_s} s exceeds the {beat_s:.3g} s "
                 "beat, so no frame of the last beat would be saved"
             )
+        inflow_series = np.asarray(inflow_m3_s, dtype=np.float64)
+        self._check_timing(inflow_series, inflow_interval_s, dt_s)
         geometry = self._resolve_geometry(
             labelmap_image,
             geometry,
@@ -126,7 +128,6 @@ class AortaWorkflowSimulateFlow3DBase(AortaWorkflowSimulateFlowBase):
             **(prepare_options or {}),
         )
         self._report_progress(0.1, "geometry prepared")
-        inflow_series = np.asarray(inflow_m3_s, dtype=np.float64)
         start_s = AortaProcessFlow.beat_start_s(inflow_series, inflow_interval_s)
         ports = geometry["ports"]
         outlets = [name for name, port in ports.items() if port["role"] == "outlet"]

@@ -218,18 +218,21 @@ class AortaWorkflowSimulateFlow1DNS(AortaWorkflowSimulateFlowBase):
         Raises:
             ValueError: If not exactly one of *labelmap_image* and *geometry*
                 is given, if *beats* is below two, if the inflow has no
-                ejection, or if an outlet has no flow fraction.
+                ejection, if *dt_s* or the inflow series does not fit the
+                heart rate (see ``_check_timing``), or if an outlet has no
+                flow fraction.
         """
         self.log_section("STARTING 1D AORTA FLOW WORKFLOW")
         # Progress: preparing the geometry takes nearly all the time.
         self._start_progress("1D aorta flow starting")
         if beats < 2:
             raise ValueError(f"beats must be at least 2, not {beats}")
+        inflow = np.asarray(inflow_m3_s, dtype=np.float64)
+        self._check_timing(inflow, inflow_interval_s, dt_s)
         geometry = self._resolve_geometry(
             labelmap_image, geometry, aorta_label_ids, branch_label_ids
         )
         self._report_progress(0.9, "geometry prepared")
-        inflow = np.asarray(inflow_m3_s, dtype=np.float64)
         flow_parameters = self._calibrate(
             inflow, inflow_interval_s, dt_s, calibrate_outlets
         )

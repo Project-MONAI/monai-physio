@@ -48,7 +48,8 @@ class AortaVisualizeFlow(MONAIPhysioBase):
         Returns:
             Path of the saved PNG.
         """
-        import matplotlib.pyplot as plt
+        # A plain Figure renders with Agg, without a GUI backend.
+        from matplotlib.figure import Figure
 
         os.makedirs(output_dir, exist_ok=True)
         series = result["series"]
@@ -66,30 +67,28 @@ class AortaVisualizeFlow(MONAIPhysioBase):
         path = os.path.join(output_dir, "pressure_flow.png")
         wall = "max_displacement_m" in series
         rows = 3 if wall else 2
-        fig, axes = plt.subplots(rows, 1, figsize=(8.0, 2.0 + 2.0 * rows), sharex=True)
-        try:
-            top, middle = axes[0], axes[1]
-            top.plot(times[shown], root, label="root")
-            top.plot(times[shown], distal, label="distal", linestyle="--")
-            top.set_ylabel("Pressure (mmHg)")
-            top.legend(loc="upper right")
-            middle.plot(
-                times[shown],
-                np.asarray(series["inlet_flow_m3_s"])[shown] * 1e6,
-                label="inflow",
-                color="black",
-            )
-            for name, values in series["outlet_flow_m3_s"].items():
-                middle.plot(times[shown], np.asarray(values)[shown] * 1e6, label=name)
-            middle.set_ylabel("Flow (mL/s)")
-            middle.legend(loc="upper right")
-            if wall:
-                self._plot_wall(axes[2], series, shown)
-            axes[-1].set_xlabel("Time (s)")
-            fig.tight_layout()
-            fig.savefig(path, dpi=100)
-        finally:
-            plt.close(fig)
+        fig = Figure(figsize=(8.0, 2.0 + 2.0 * rows))
+        axes = fig.subplots(rows, 1, sharex=True)
+        top, middle = axes[0], axes[1]
+        top.plot(times[shown], root, label="root")
+        top.plot(times[shown], distal, label="distal", linestyle="--")
+        top.set_ylabel("Pressure (mmHg)")
+        top.legend(loc="upper right")
+        middle.plot(
+            times[shown],
+            np.asarray(series["inlet_flow_m3_s"])[shown] * 1e6,
+            label="inflow",
+            color="black",
+        )
+        for name, values in series["outlet_flow_m3_s"].items():
+            middle.plot(times[shown], np.asarray(values)[shown] * 1e6, label=name)
+        middle.set_ylabel("Flow (mL/s)")
+        middle.legend(loc="upper right")
+        if wall:
+            self._plot_wall(axes[2], series, shown)
+        axes[-1].set_xlabel("Time (s)")
+        fig.tight_layout()
+        fig.savefig(path, dpi=100)
         return path
 
     @staticmethod

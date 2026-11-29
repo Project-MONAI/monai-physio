@@ -137,6 +137,8 @@ class AortaWorkflowSimulateFlowFSINS(AortaWorkflowSimulateFlow3DNS):
     }
     #: Fewest grid spacings across the wall shell that netgen fills reliably.
     MIN_WALL_CELLS = 3.0
+    #: Relative residual the static wall solve of the compliance must reach.
+    WALL_TOLERANCE: ClassVar[float] = 1e-6
     MESH_KEYS: ClassVar[tuple[str, ...]] = (
         *AortaWorkflowSimulateFlow3DNS.MESH_KEYS,
         "wall_points_mm",
@@ -271,12 +273,14 @@ class AortaWorkflowSimulateFlowFSINS(AortaWorkflowSimulateFlow3DNS):
         Raises:
             ValueError: If not exactly one of *labelmap_image* and *geometry*
                 is given, if *beats* is below two, if *frame_interval_s* is
-                longer than a beat, if *mesh* lacks a key or a port, if the
-                input pressures do not satisfy ``0 < diastolic < systolic``,
+                longer than a beat, if *dt_s* or the inflow series does not
+                fit the heart rate (see ``_check_timing``), if *mesh* lacks a
+                key or a port, if the input pressures do not satisfy ``0 < diastolic < systolic``,
                 if the inflow has no ejection, if an outlet has no flow
                 fraction, or if no outlet resistance and compliance give the
                 input pressures, as when the wall alone is too compliant.
-            RuntimeError: If a linear solve or a coupled step diverges.
+            RuntimeError: If a linear solve or a coupled step diverges, or if
+                the static wall solve of the compliance does not converge.
         """
         wall_thickness_mm = max(
             self.flow_parameters.wall_thickness_mm, self.MIN_WALL_CELLS * spacing_mm
@@ -444,7 +448,15 @@ class AortaWorkflowSimulateFlowFSINS(AortaWorkflowSimulateFlow3DNS):
         index[moving] = to_wall
         wall_faces = index[lumen_wall]
         wall.prestress(wall.pressure_load(wall_faces, low_pa))
-        solve = wall.solve(wall.pressure_load(wall_faces, high_pa))
+        solve = wall.solve(
+            wall.pressure_load(wall_faces, high_pa), tolerance=self.WALL_TOLERANCE
+        )
+        if solve["residual"] > self.WALL_TOLERANCE:
+            raise RuntimeError(
+                "The static wall solve for the compliance did not converge: "
+                f"relative residual {solve['residual']:.3g} after "
+                f"{solve['iterations']} iterations"
+            )
         moved = points_m.copy()
         moved[moving] += wall.displacement()[to_wall]
         volumes = [

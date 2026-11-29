@@ -384,22 +384,37 @@ def test_process_reports_progress() -> None:
 
 
 def test_process_requires_one_geometry_source() -> None:
-    """Neither or both of a labelmap and a geometry is an error."""
+    """Bad geometry sources, beats, time step or inflow period are errors."""
     workflow = AortaWorkflowSimulateFlow1DNS()
+    # One 1 s beat at the default 60 bpm.
     inflow = np.ones(4)
     with pytest.raises(ValueError, match="exactly one"):
-        workflow.process(inflow_m3_s=inflow, inflow_interval_s=0.1)
+        workflow.process(inflow_m3_s=inflow, inflow_interval_s=0.25)
     with pytest.raises(ValueError, match="exactly one"):
         workflow.process(
             arch_labelmap(),
             geometry=tube_geometry(branch=False),
             inflow_m3_s=inflow,
-            inflow_interval_s=0.1,
+            inflow_interval_s=0.25,
         )
     with pytest.raises(ValueError, match="beats"):
         workflow.process(
             geometry=tube_geometry(branch=False),
             inflow_m3_s=inflow,
-            inflow_interval_s=0.1,
+            inflow_interval_s=0.25,
             beats=1,
+        )
+    with pytest.raises(ValueError, match="dt_s"):
+        workflow.process(
+            geometry=tube_geometry(branch=False),
+            inflow_m3_s=inflow,
+            inflow_interval_s=0.25,
+            dt_s=1.5,
+        )
+    # A measured 0.5 s waveform repeats twice in each 1 s beat.
+    with pytest.raises(ValueError, match="whole number"):
+        workflow.process(
+            geometry=tube_geometry(branch=False),
+            inflow_m3_s=inflow,
+            inflow_interval_s=0.125,
         )

@@ -29,6 +29,7 @@ from monai_physio.warp_flow_ns import WarpFlowNS
 
 from .test_aorta_process_flow import STROKE_ML, lv_volume_curve
 from .test_aorta_process_geometry import AORTA, BRANCH, NETGEN, arch_labelmap
+from .test_aorta_workflow_simulate_flow_3d_ns import compare_images
 from .test_warp_flow_ns import require_cudss
 
 DT_S = 0.01
@@ -117,11 +118,10 @@ def test_meshes_conform_and_wall_is_meshed_thick(fsi_result: dict[str, Any]) -> 
         * flow_parameters.wall_thickness_mm
         / MESHED_WALL_MM
     )
-    # The displacement is the wall's on the interface and zero on the caps.
+    # The displacement is the wall's on the interface and zero on the caps,
+    # their rims included.
     caps = np.unique(mesh["boundary_faces"][mesh["boundary_regions"] != 0])
-    np.testing.assert_array_equal(
-        fsi_result["frames"]["displacement_m"][:, np.setdiff1d(caps, wall_faces)], 0
-    )
+    np.testing.assert_array_equal(fsi_result["frames"]["displacement_m"][:, caps], 0)
 
 
 @NETGEN
@@ -314,7 +314,10 @@ def test_stiff_wall_matches_rigid_flow() -> None:
 def test_save_results_open_in_the_viewer(
     fsi_result: dict[str, Any], tmp_path: Path
 ) -> None:
-    """The saved folder opens in VisualizeFlowFieldsNS with the displacement."""
+    """The saved folder opens in VisualizeFlowFieldsNS with the displacement.
+
+    The displacement view matches its baseline.
+    """
     visualize = AortaVisualizeFlowNS()
     paths = visualize.save_results_3d(fsi_result, str(tmp_path))
     assert set(paths) == {
@@ -342,10 +345,13 @@ def test_save_results_open_in_the_viewer(
         viewer.set_field("displacement")
         low, high = viewer.field_limits("displacement", np.arange(len(viewer.times)))
         assert low == 0 and high > 0
-        pixels = viewer.screenshot(tmp_path / "view.png")
-        assert pixels.size > 0
+        viewer.screenshot(tmp_path / "view_displacement.png")
     finally:
         viewer.plotter.close()
+    compare_images(
+        "aorta_workflow_simulate_flow_fsi_ns", tmp_path, ["view_displacement.png"]
+    )
+    # The plot is compared in test_aorta_visualize_flow on a synthetic result.
     plot = Path(visualize.save_plots(fsi_result, str(tmp_path)))
     assert plot.is_file() and plot.stat().st_size > 0
 
@@ -396,7 +402,7 @@ def test_process_rejects_a_mesh_without_a_wall() -> None:
             geometry={"ports": ports, "wall_thickness_mm": 3.0},
             mesh=mesh,
             inflow_m3_s=np.array([0.0, 1e-4, 1e-4, 0.0]),
-            inflow_interval_s=0.1,
+            inflow_interval_s=0.25,
         )
 
 
@@ -405,22 +411,22 @@ def test_process_requires_one_geometry_source() -> None:
     workflow = AortaWorkflowSimulateFlowFSINS()
     inflow = np.ones(4)
     with pytest.raises(ValueError, match="exactly one"):
-        workflow.process(inflow_m3_s=inflow, inflow_interval_s=0.1)
+        workflow.process(inflow_m3_s=inflow, inflow_interval_s=0.25)
     with pytest.raises(ValueError, match="exactly one"):
         workflow.process(
             arch_labelmap(),
             geometry={},
             inflow_m3_s=inflow,
-            inflow_interval_s=0.1,
+            inflow_interval_s=0.25,
         )
     with pytest.raises(ValueError, match="beats"):
         workflow.process(
-            arch_labelmap(), inflow_m3_s=inflow, inflow_interval_s=0.1, beats=1
+            arch_labelmap(), inflow_m3_s=inflow, inflow_interval_s=0.25, beats=1
         )
     with pytest.raises(ValueError, match="frame_interval_s"):
         workflow.process(
             arch_labelmap(),
             inflow_m3_s=inflow,
-            inflow_interval_s=0.1,
+            inflow_interval_s=0.25,
             frame_interval_s=1.5,
         )

@@ -1894,5 +1894,19 @@ def test_tetrahedron_edges_and_triangle_nodes() -> None:
     np.testing.assert_array_equal(nodes, [[3, 2, 4, 5 + 6, 5 + 7, 5 + 8]])
 
 
+def test_triangle_nodes_with_int32_indices_of_a_large_mesh() -> None:
+    """int32 indices whose edge keys exceed int32 keep their P2 edge nodes."""
+    vertex_count = 50_000
+    tetrahedra = np.array([[0, 1, 49_998, 49_999]], dtype=np.int32)
+    edges = ProcessVolumetricMesh.tetrahedron_edges(tetrahedra)
+    faces = np.array([[1, 49_998, 49_999]], dtype=np.int32)
+    nodes = ProcessVolumetricMesh.triangle_nodes(faces, edges, vertex_count)
+    # Edges sorted: 0-1, 0-49998, 0-49999, 1-49998, 1-49999, 49998-49999.
+    np.testing.assert_array_equal(
+        nodes,
+        [[1, 49_998, 49_999, vertex_count + 3, vertex_count + 5, vertex_count + 4]],
+    )
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v", "-s"])

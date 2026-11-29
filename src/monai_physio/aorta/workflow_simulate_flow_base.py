@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping, Sequence
-from typing import Any, Optional
+from typing import Any, ClassVar, Optional
 
 import itk
 import numpy as np
@@ -53,7 +53,9 @@ class AortaWorkflowSimulateFlowBase(MONAIPhysioBase):
     Any sampled periodic inflow works: ``inflow_m3_s`` holds the mean flow
     of each interval of ``inflow_interval_s``, for example from
     :meth:`AortaProcessFlow.lv_inflow` or a measured flow curve, and must
-    hold at least one ejection (a run of positive flow).  It is smoothed by
+    hold at least one ejection (a run of positive flow, or of flow above its
+    diastolic baseline) and last a whole number of beats at
+    :attr:`AortaFlowParameters.heart_rate_bpm`.  It is smoothed by
     :meth:`ProcessFlowBoundaries.inlet_flow` with
     :attr:`AortaFlowParameters.inflow_smoothing_s`.
 
@@ -124,6 +126,39 @@ class AortaWorkflowSimulateFlowBase(MONAIPhysioBase):
         return self._geometry_tools.prepare(
             labelmap_image, aorta_label_ids, branch_label_ids, **prepare_options
         )
+
+    #: Largest difference, in beats, between the inflow series' duration and
+    #: a whole number of beats at the heart rate.
+    INFLOW_PERIOD_TOLERANCE: ClassVar[float] = 0.01
+
+    def _check_timing(
+        self, inflow_m3_s: np.ndarray, interval_s: float, dt_s: float
+    ) -> None:
+        """Check that the inflow and time step fit beats of the heart rate.
+
+        The summary reports beats of ``60 / heart_rate_bpm`` seconds, so the
+        periodic inflow series must last a whole number of those beats, and
+        a beat must hold at least two time steps.
+
+        Raises:
+            ValueError: If *dt_s* is not positive or exceeds half a beat, or
+                if the series does not last a whole number of beats.
+        """
+        beat_s = 60.0 / self.flow_parameters.heart_rate_bpm
+        if not 0 < dt_s <= beat_s / 2:
+            raise ValueError(
+                f"dt_s {dt_s} s must be positive and at most half the "
+                f"{beat_s:.3g} s beat"
+            )
+        period_beats = len(inflow_m3_s) * interval_s / beat_s
+        whole = round(period_beats)
+        if whole < 1 or abs(period_beats - whole) > self.INFLOW_PERIOD_TOLERANCE:
+            raise ValueError(
+                f"The inflow series lasts {period_beats:.3f} beats of "
+                f"{beat_s:.3g} s, not a whole number; retime it, for example "
+                "with AortaProcessFlow.lv_inflow, or set heart_rate_bpm to "
+                "its rate"
+            )
 
     def _calibrate(
         self,

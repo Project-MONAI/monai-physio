@@ -165,6 +165,10 @@ class AortaProcessFlow(MONAIPhysioBase):
     #: not start a beat, so its two ejections count as one beat.
     BEAT_GAP_FRACTION: ClassVar[float] = 0.5
 
+    #: For an inflow that never drops to zero, the fraction of its range
+    #: above its smallest value that a flux must exceed to count as ejection.
+    BASELINE_FRACTION: ClassVar[float] = 0.1
+
     @staticmethod
     def beat_start_s(interval_fluxes: np.ndarray, interval_s: float) -> float:
         """Return the middle of the filling gap before the first beat.
@@ -192,7 +196,10 @@ class AortaProcessFlow(MONAIPhysioBase):
     def _beat_onsets(interval_fluxes: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Return the intervals where beats start and the pause before each.
 
-        Every run of positive flux is an ejection.  An ejection starts a beat
+        Every run of positive flux is an ejection; for a series without a
+        zero or negative interval, such as a measured inflow with a positive
+        diastolic baseline, every run above :attr:`BASELINE_FRACTION` of the
+        way from the smallest to the largest flux.  An ejection starts a beat
         when the run of intervals without flux before it, which may wrap from
         the end of the series, lasts at least :attr:`BEAT_GAP_FRACTION` of
         the longest such run; otherwise it continues the ejection before it.
@@ -205,7 +212,13 @@ class AortaProcessFlow(MONAIPhysioBase):
             number of intervals without flux before it; both empty when the
             series has no ejection.
         """
-        ejecting = np.asarray(interval_fluxes) > 0
+        fluxes = np.asarray(interval_fluxes, dtype=np.float64)
+        threshold = 0.0
+        if len(fluxes) and fluxes.min() > 0:
+            threshold = fluxes.min() + AortaProcessFlow.BASELINE_FRACTION * float(
+                np.ptp(fluxes)
+            )
+        ejecting = fluxes > threshold
         onsets = np.flatnonzero(ejecting & ~np.roll(ejecting, 1))
         # Intervals since the previous ejection, which may wrap from the end.
         gaps = np.array(

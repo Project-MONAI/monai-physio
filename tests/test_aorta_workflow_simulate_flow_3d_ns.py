@@ -21,6 +21,7 @@ from monai_physio.aorta import (
     AortaWorkflowSimulateFlow3DNS,
 )
 from monai_physio.monai_physio_base import MONAIPhysioBase
+from monai_physio.process_tests import ProcessTests
 from monai_physio.visualize_flow_fields_ns import VisualizeFlowFieldsNS
 
 from .test_aorta_process_flow import STROKE_ML, lv_volume_curve
@@ -29,6 +30,22 @@ from .test_warp_flow_ns import require_cudss
 
 DT_S = 0.01
 FRAME_INTERVAL_S = 0.05
+# Screenshot and plot tolerances: float32 GPU solves are not bit-reproducible,
+# so a few colors and curve pixels shift between runs.
+PX_TOL = 10.0
+MAX_PX = 2000
+
+
+def compare_images(class_name: str, directory: Path, names: list[str]) -> None:
+    """Compare the PNG files *names* in *directory* with their baselines."""
+    checks = ProcessTests(class_name=class_name, results_dir=directory)
+    for name in names:
+        assert checks.compare_result_to_baseline_image(
+            name,
+            per_pixel_absolute_error_tol=PX_TOL,
+            max_number_of_pixels_above_tol=MAX_PX,
+            total_absolute_error_tol=float("inf"),
+        ), name
 
 
 @pytest.fixture(scope="module")
@@ -146,7 +163,11 @@ def test_summary_reports_the_last_beat(arch_result: dict[str, Any]) -> None:
 def test_save_results_open_in_the_viewer(
     arch_result: dict[str, Any], tmp_path: Path
 ) -> None:
-    """The saved folder opens in VisualizeFlowFieldsNS and holds the summary."""
+    """The saved folder opens in VisualizeFlowFieldsNS and holds the summary.
+
+    The velocity view matches its baseline,
+    and a displacement file left by an earlier FSI result is removed.
+    """
     assert set(arch_result) == {
         "geometry",
         "flow_parameters",
@@ -157,6 +178,8 @@ def test_save_results_open_in_the_viewer(
         "summary",
     }
     visualize = AortaVisualizeFlowNS()
+    stale = tmp_path / "displacement_m.npy"
+    np.save(stale, np.zeros(1))
     paths = visualize.save_results_3d(arch_result, str(tmp_path))
     assert set(paths) == {
         "mesh",
@@ -167,6 +190,7 @@ def test_save_results_open_in_the_viewer(
         "run",
         "summary",
     }
+    assert not stale.exists()
     with open(paths["summary"], encoding="utf-8") as file:
         assert json.load(file) == arch_result["summary"]
     with open(paths["run"], encoding="utf-8") as file:
@@ -184,11 +208,16 @@ def test_save_results_open_in_the_viewer(
         assert len(viewer.times) == len(arch_result["frames"]["times_s"])
         assert viewer.grid.n_points == arch_result["frames"]["velocity_m_s"].shape[1]
         assert viewer.index == int(np.argmax(arch_result["frames"]["inlet_flow_m3_s"]))
+        assert "displacement" not in viewer.fields
         viewer.set_field("velocity")
-        pixels = viewer.screenshot(tmp_path / "view.png")
-        assert pixels.size > 0
+        viewer.screenshot(tmp_path / "view_velocity.png")
     finally:
         viewer.plotter.close()
+    compare_images(
+        "aorta_workflow_simulate_flow_3d_ns", tmp_path, ["view_velocity.png"]
+    )
+    # The plot's curves move a pixel between float32 GPU runs, so its pixels
+    # are compared in test_aorta_visualize_flow on a synthetic result.
     plot = Path(visualize.save_plots(arch_result, str(tmp_path)))
     assert plot.is_file() and plot.stat().st_size > 0
 
@@ -205,14 +234,14 @@ def test_process_takes_a_given_mesh(arch_result: dict[str, Any]) -> None:
     compared within 2%.
     """
     reports: list[float] = []
-    MONAIPhysioBase.set_progress_callback(
-        lambda fraction, message: reports.append(fraction)
-    )
     flow_parameters = AortaFlowParameters()
     inflow, interval_s = AortaProcessFlow.lv_inflow(
         lv_volume_curve(), flow_parameters.heart_rate_bpm
     )
     try:
+        MONAIPhysioBase.set_progress_callback(
+            lambda fraction, message: reports.append(fraction)
+        )
         result = AortaWorkflowSimulateFlow3DNS(flow_parameters).process(
             geometry=arch_result["geometry"],
             mesh=arch_result["mesh"],
@@ -252,38 +281,44 @@ def test_process_rejects_an_unusable_mesh() -> None:
             geometry={"ports": ports},
             mesh={key: mesh[key] for key in ("points_mm", "tetrahedra")},
             inflow_m3_s=inflow,
-            inflow_interval_s=0.1,
+            inflow_interval_s=0.25,
         )
     with pytest.raises(ValueError, match=r"ports \['distal'\]"):
         workflow.process(
             geometry={"ports": ports},
             mesh=mesh,
             inflow_m3_s=inflow,
-            inflow_interval_s=0.1,
+            inflow_interval_s=0.25,
         )
 
 
 def test_process_requires_one_geometry_source() -> None:
-    """Both or neither geometry source, one beat or a long frame interval fails."""
+    """Bad geometry sources, beats, frame interval, time step or inflow fail."""
     workflow = AortaWorkflowSimulateFlow3DNS()
     inflow = np.ones(4)
     with pytest.raises(ValueError, match="exactly one"):
-        workflow.process(inflow_m3_s=inflow, inflow_interval_s=0.1)
+        workflow.process(inflow_m3_s=inflow, inflow_interval_s=0.25)
     with pytest.raises(ValueError, match="exactly one"):
         workflow.process(
             arch_labelmap(),
             geometry={},
             inflow_m3_s=inflow,
-            inflow_interval_s=0.1,
+            inflow_interval_s=0.25,
         )
     with pytest.raises(ValueError, match="beats"):
         workflow.process(
-            arch_labelmap(), inflow_m3_s=inflow, inflow_interval_s=0.1, beats=1
+            arch_labelmap(), inflow_m3_s=inflow, inflow_interval_s=0.25, beats=1
         )
     with pytest.raises(ValueError, match="frame_interval_s"):
         workflow.process(
             arch_labelmap(),
             inflow_m3_s=inflow,
-            inflow_interval_s=0.1,
+            inflow_interval_s=0.25,
             frame_interval_s=1.5,
         )
+    with pytest.raises(ValueError, match="dt_s"):
+        workflow.process(
+            arch_labelmap(), inflow_m3_s=inflow, inflow_interval_s=0.25, dt_s=0.6
+        )
+    with pytest.raises(ValueError, match="whole number"):
+        workflow.process(arch_labelmap(), inflow_m3_s=inflow, inflow_interval_s=0.125)
