@@ -8,7 +8,7 @@ note for contributors editing the docs.
 ## Building locally
 
 ```bash
-uv pip install -e ".[dev_cuda12]" --torch-backend=cu128 -f https://data.pyg.org/whl/torch-2.11.0+cu128.html
+pip install -e ".[dev]"   # after installing PyTorch; see docs/installation.rst
 python -m sphinx -b html docs docs/_build/html
 ```
 

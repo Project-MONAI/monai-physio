@@ -46,18 +46,13 @@ Which CUDA version is required?
 --------------------------------
 
 A Turing (compute capability 7.5) or newer GPU with a driver for CUDA 12.8 or
-newer. The recommended install uses PyTorch's CUDA
-12.8 build, the newest CUDA 12 build with Blackwell kernels and prebuilt
-``torch-scatter`` wheels on every supported platform, so nothing compiles:
-
-.. code-block:: bash
-
-   uv pip install "monai-physio[cuda12]" --torch-backend=cu128 \
-       -f https://data.pyg.org/whl/torch-2.11.0+cu128.html
-
-CUDA 13 is also supported, but ``torch-scatter`` then compiles from source on
-Windows (and on Linux for any torch other than 2.12), which needs a CUDA
-toolkit and a C++ toolchain; see :doc:`installation`.
+newer. MONAI Physio uses whichever PyTorch you install first, so the CUDA
+version is your choice. PyTorch's CUDA 12.8 build (PyTorch 2.10 or 2.11) is
+the newest CUDA 12 build with Blackwell kernels and prebuilt ``torch-scatter``
+wheels on every supported platform, so nothing compiles. CUDA 13 also works,
+but ``torch-scatter`` then compiles from source on Windows (and on Linux for
+any PyTorch other than 2.12), which needs a CUDA toolkit and a C++ toolchain;
+see :doc:`installation`.
 
 What Python version is required?
 ---------------------------------

@@ -57,9 +57,13 @@ class WarpCuDssFactor:
         found = ctypes.util.find_library("cudss64_1" if os.name == "nt" else "cudss")
         if found:
             return Path(found)
+        import torch
+
+        major = (torch.version.cuda or "13").split(".")[0]
         raise RuntimeError(
-            "NVIDIA cuDSS was not found. Install the cuDSS wheel for your CUDA "
-            "version (for example nvidia-cudss-cu13) or set CUDSS_LIBRARY to the "
+            "NVIDIA cuDSS was not found. Install the cuDSS wheel matching the "
+            "CUDA version of the installed torch "
+            f"(pip install nvidia-cudss-cu{major}) or set CUDSS_LIBRARY to the "
             "cuDSS shared library."
         )
 

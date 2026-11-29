@@ -305,3 +305,47 @@ To keep the outputs of an earlier run, rename its
 directory to the new name.
 
 **Automated conversion:** None needed.
+
+## Installation extras - `cuda12`, `cuda13`, `dev_cuda12` and `dev_cuda13` removed; CuPy and torch-scatter no longer installed
+
+**Change:** monai-physio no longer selects a PyTorch CUDA build or installs
+GPU packages for you. The `cuda12`, `cuda13`, `dev_cuda12` and `dev_cuda13`
+extras are removed, with the uv index routing that pinned torch to the
+CUDA 12.8 or 13.0 PyTorch index. CuPy is no longer used: the one computation
+that used it, the `DeformationMagnitude` array of
+`ProcessTransforms.transform_dataset`, uses NumPy and gives the same values.
+`torch-scatter` is no longer a dependency; install the build matching your
+PyTorch yourself to use MeshGraphNet
+(`ProcessPhysicsNemo.import_meshgraphnet` raises an `ImportError` that says so
+when it is missing). `dev` now includes the `aorta` and `netgen` extras.
+`import monai_physio` no longer warns that CuPy is missing or that pip was
+used.
+
+**Why:** installation follows the usual PyTorch-ecosystem order - install
+PyTorch for your GPU, then the packages built against it, then MONAI Physio -
+so any PyTorch/CUDA combination the user chooses is accepted, `pip install
+monai-physio` installs only prebuilt wheels and never starts a
+`torch-scatter` source build, and no uv-specific flags or CUDA-named extras
+are needed. CuPy added a CUDA-specific install for no measurable gain.
+
+**Before**
+
+```bash
+uv pip install "monai-physio[cuda12]" --torch-backend=cu128 -f https://data.pyg.org/whl/torch-2.11.0+cu128.html
+uv pip install -e ".[dev_cuda12]" --torch-backend=cu128 -f https://data.pyg.org/whl/torch-2.11.0+cu128.html
+```
+
+**After**
+
+```bash
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+pip install torch-scatter --only-binary torch-scatter -f https://data.pyg.org/whl/torch-2.11.0+cu128.html  # MeshGraphNet
+pip install nvidia-cudss-cu12  # Warp flow solvers
+pip install monai-physio       # or, from a source checkout: pip install -e ".[dev]"
+```
+
+Existing environments keep working: an installed `torch-scatter` stays
+installed, and CuPy can be removed with `pip uninstall cupy-cuda12x` (or
+`cupy-cuda13x`).
+
+**Automated conversion:** None needed.

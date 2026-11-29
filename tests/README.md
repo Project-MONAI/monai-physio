@@ -77,8 +77,12 @@ git lfs pull            # fetch LFS files if you already cloned
 If you clone after running `git lfs install`, LFS files are pulled automatically with `git clone`.
 
 ### Install Dependencies
+Install PyTorch for your GPU, `torch-scatter` and cuDSS first, as in
+[docs/installation.rst](../docs/installation.rst); the GPU, PhysicsNeMo and
+flow-solver buckets need them. Then:
+
 ```bash
-uv pip install -e ".[dev_cuda12]" --torch-backend=cu128 -f https://data.pyg.org/whl/torch-2.11.0+cu128.html
+pip install -e ".[dev]"
 ```
 
 ### Run Tests

@@ -35,12 +35,17 @@ Thank you for your interest in contributing to MONAI Physio! This guide will hel
 4. **Install in development mode**:
 
    ```bash
-   pip install uv
-   uv pip install -e ".[dev_cuda12]" --torch-backend=cu128 -f https://data.pyg.org/whl/torch-2.11.0+cu128.html
+   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+   pip install torch-scatter --only-binary torch-scatter -f https://data.pyg.org/whl/torch-2.11.0+cu128.html
+   pip install nvidia-cudss-cu12
+   pip install -e ".[dev]"
    ```
 
-   `dev_cuda12` is the full developer environment: CUDA 12.8 PyTorch and
-   CuPy plus the test, lint, and documentation tooling. For CUDA 13, see the
+   Install PyTorch for your GPU first, then `torch-scatter` (MeshGraphNet) and
+   cuDSS (the Warp flow solvers) for that PyTorch; the full test suite uses
+   all three. The `dev` extra adds the test, lint, and documentation tooling
+   and every optional extra. For other CUDA versions, or when no
+   `torch-scatter` wheel matches your PyTorch, see the
    [installation guide](https://project-monai.github.io/monai-physio/installation.html).
 
 5. **Install pre-commit hooks**:
@@ -282,7 +287,7 @@ Documentation is built with Sphinx and published to GitHub Pages at
 
 ```bash
 # Install documentation dependencies (the dev environment from Getting Started)
-uv pip install -e ".[dev_cuda12]" --torch-backend=cu128 -f https://data.pyg.org/whl/torch-2.11.0+cu128.html
+pip install -e ".[dev]"
 
 # Build HTML documentation
 cd docs

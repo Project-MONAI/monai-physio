@@ -22,125 +22,118 @@ System Requirements
 Software Dependencies
 ---------------------
 
-Installed by default:
+Installed with MONAI Physio:
 
 * **Medical Imaging**: ITK, MONAI, nibabel, PyVista
-* **AI/ML**: PyTorch, transformers, MONAI
-* **AI surrogates**: PhysicsNeMo (``nvidia-physicsnemo``), torch-geometric,
-  torch-scatter
+* **AI/ML**: transformers, MONAI (PyTorch itself is installed first; see below)
+* **AI surrogates**: PhysicsNeMo (``nvidia-physicsnemo``), torch-geometric
+* **Fluid simulation**: NVIDIA Warp (``warp-lang``)
 * **Registration**: icon-registration, unigradicon
 * **Visualization**: USD-core, PyVista
 * **Segmentation**: TotalSegmentator
-
-CuPy is installed with the ``[cuda12]`` or ``[cuda13]`` extra.
-
-Optional Python extras:
-
-* ``[netgen]`` - ``netgen-mesher`` (LGPL-2.1), needed only by
-  :meth:`~monai_physio.ProcessVolumetricMesh.extract_label_tetrahedra_netgen` for
-  unstructured tetrahedral meshes. Wheels cover Windows x64, Linux x86_64, and
-  macOS; there is none for Linux aarch64. Add it to any install, for example
-  ``uv pip install "monai-physio[cuda12,netgen]" ...``. The ``dev_cuda12`` and
-  ``dev_cuda13`` source-install extras include it.
-* ``[aorta]`` - the aortic blood-flow subpackage ``monai_physio.aorta``
-  (Tutorials 19 to 21): ``scikit-image`` for the aorta centerline plus the
-  ``[netgen]`` extra for the lumen and wall meshes. ``import monai_physio``
-  does not import the subpackage; import its classes from
-  ``monai_physio.aorta``. Add it to any install, for example
-  ``uv pip install "monai-physio[cuda12,aorta]" ...``. The ``dev_cuda12`` and
-  ``dev_cuda13`` source-install extras include it. It cannot install on Linux
-  aarch64, where ``netgen-mesher`` publishes no wheel.
 
 Installing
 ==========
 
 Create and activate a virtual environment first (``python -m venv .venv``,
-then ``source .venv/bin/activate`` on Linux or ``.venv\Scriptsctivate`` on
-Windows), and install ``uv`` into it with ``pip install uv``.
+then ``source .venv/bin/activate`` on Linux or ``.venv\Scripts\activate`` on
+Windows). Then install, in this order:
 
-**CUDA 12.8 - recommended, installs entirely from prebuilt wheels:**
-
-.. code-block:: bash
-
-   uv pip install "monai-physio[cuda12]" --torch-backend=cu128        -f https://data.pyg.org/whl/torch-2.11.0+cu128.html
-
-Both options are required:
-
-* ``--torch-backend=cu128`` installs PyTorch's CUDA 12.8 build. Without it uv
-  takes torch from PyPI, which is a CPU-only build on Windows and a CUDA 13
-  build on Linux, neither of which matches the prebuilt ``torch-scatter``.
-* ``-f`` points uv at the PyG wheel index, where the prebuilt
-  ``torch-scatter`` lives. PyPI hosts only its source distribution, whose build
-  fails under ``uv pip`` (``No module named 'torch'``).
-
-CUDA 12.8 is the newest CUDA 12 build with kernels for Blackwell GPUs, and the
-``[cuda12]`` extra pins torch below 2.12 because the CUDA 12.8 PyTorch index
-stops at 2.11.
-
-**CUDA 13 - builds** ``torch-scatter`` **from source:**
-
-PyG publishes CUDA 13 ``torch-scatter`` wheels for Linux only
-(``https://data.pyg.org/whl/torch-2.12.0+cu130.html``). On Windows, and for
-any other torch version, ``torch-scatter`` is compiled during the install,
-which needs a CUDA toolkit with ``nvcc`` on ``PATH`` matching the installed
-torch and a C++ toolchain (MSVC Build Tools on Windows, gcc/g++ on Linux).
-Use pip, with build isolation disabled so the build sees the installed torch:
+**1. PyTorch for your GPU.** Pick the command for your platform and CUDA
+version from the `PyTorch selector <https://pytorch.org/get-started/locally/>`_,
+for example:
 
 .. code-block:: bash
 
-   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
-   pip install setuptools
-   pip install "monai-physio[cuda13]" --no-build-isolation
+   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+
+MONAI Physio uses whichever PyTorch is installed; installing it first is what
+gives you a CUDA build (``pip install monai-physio`` alone takes PyTorch from
+PyPI, which is CPU-only on Windows).
+
+**2. torch-scatter - for the AI surrogates** (PhysicsNeMo MeshGraphNet,
+Tutorial 9). It is a compiled extension that must match your PyTorch build.
+Prebuilt wheels are on the PyTorch Geometric index, one page per PyTorch
+version and CUDA build. Take both from ``torch.__version__`` (for example
+``2.11.0+cu128``):
+
+.. code-block:: bash
+
+   pip install torch-scatter --only-binary torch-scatter -f https://data.pyg.org/whl/torch-2.11.0+cu128.html
+
+``--only-binary`` makes pip stop with an error when no wheel matches, rather
+than start a source build. If that happens, see `Building torch-scatter`_.
+
+**3. cuDSS - for fluid simulation** (:class:`~monai_physio.WarpFlowNS`,
+:class:`~monai_physio.WarpFluidStructureNS` and Tutorials 20 and 21). Install
+the wheel for the CUDA major version of your PyTorch (``torch.version.cuda``):
+
+.. code-block:: bash
+
+   pip install nvidia-cudss-cu12    # or nvidia-cudss-cu13 for a CUDA 13 PyTorch
+
+The CUDA 13 wheel needs NVIDIA driver R580 or newer.
+
+**4. MONAI Physio:**
+
+.. code-block:: bash
+
+   pip install monai-physio
+
+Skip steps 2 and 3 if you do not need those features; the rest of MONAI
+Physio runs without them, and the features that need them say so when called.
+``uv pip`` can be used in place of ``pip`` in every step.
+
+Optional extras
+---------------
+
+* ``[aorta]`` - the aortic blood-flow subpackage ``monai_physio.aorta``
+  (Tutorials 19 to 21): ``scikit-image`` for the aorta centerline plus the
+  ``[netgen]`` extra for the lumen and wall meshes. ``import monai_physio``
+  does not import the subpackage; import its classes from
+  ``monai_physio.aorta``. Install with ``pip install "monai-physio[aorta]"``;
+  Tutorials 20 and 21 also need cuDSS (step 3). It cannot install on Linux
+  aarch64, where ``netgen-mesher`` publishes no wheel.
+* ``[netgen]`` - ``netgen-mesher`` (LGPL-2.1), needed only by
+  :meth:`~monai_physio.ProcessVolumetricMesh.extract_label_tetrahedra_netgen` for
+  unstructured tetrahedral meshes. Wheels cover Windows x64, Linux x86_64, and
+  macOS; there is none for Linux aarch64. Install with
+  ``pip install "monai-physio[netgen]"``.
+* ``[dev]`` - development, test and documentation tooling plus ``[aorta]``
+  (and through it ``[netgen]``), for source installs; see below.
+
+.. _building-torch-scatter:
+
+Building torch-scatter
+----------------------
+
+PyTorch Geometric publishes ``torch-scatter`` wheels
+(https://data.pyg.org/whl/) only for specific
+``(torch, CUDA, Python, platform)`` combinations. At the time of writing:
+
+* CUDA 12.8 PyTorch 2.10 and 2.11 have wheels on Windows and Linux. This is
+  the newest CUDA 12 build with kernels for Blackwell GPUs.
+* CUDA 13.0 PyTorch 2.12 has wheels on Linux only.
+* PyTorch 2.13 and newer have none.
+
+For any other combination, build ``torch-scatter`` from source against the
+installed PyTorch. The build needs:
+
+* a CUDA toolkit whose ``nvcc`` is on ``PATH`` and matches the CUDA version
+  of PyTorch (``torch.version.cuda``); see `CUDA Installation`_;
+* a C++ toolchain: MSVC Build Tools on Windows, gcc/g++ on Linux;
+* build isolation disabled, so the build sees the installed PyTorch.
+
+.. code-block:: bash
+
+   pip install setuptools wheel
+   pip install torch-scatter --no-build-isolation
 
 On Windows, run this from a plain shell rather than an MSVC developer prompt
 (or set ``DISTUTILS_USE_SDK=1`` in one), and first set
 ``CL=/std:c++20 /Zc:preprocessor`` (PowerShell:
-``$env:CL = "/std:c++20 /Zc:preprocessor"``); the ``torch-scatter`` build
-takes about ten minutes.
-
-.. _torch-scatter-wheels:
-
-``torch-scatter`` wheel availability
--------------------------------------
-
-Every dependency installs from a prebuilt wheel except ``torch-scatter``,
-the compiled CUDA extension behind PhysicsNeMo's MeshGraphNet. Its wheels
-(https://data.pyg.org/whl/) cover only specific
-``(torch, CUDA, Python, platform)`` combinations:
-
-.. list-table::
-   :widths: 40 30 30
-   :header-rows: 1
-
-   * - Install
-     - Linux
-     - Windows
-   * - ``[cuda12]`` (CUDA 12.8, torch < 2.12), with ``--torch-backend=cu128``
-       and ``-f``
-     - Prebuilt wheel
-     - Prebuilt wheel
-   * - ``[cuda13]`` (CUDA 13)
-     - Source build, or a prebuilt wheel for torch 2.12 with ``-f``
-     - Source build
-
-No wheel covers torch 2.13 or newer on any platform, and the CUDA 13.0 wheels
-are Linux-only.
-
-Installing with pip
---------------------
-
-``pip`` cannot select a PyTorch build, so install a PyTorch that the
-``[cuda12]`` extra accepts first, then the package:
-
-.. code-block:: bash
-
-   pip install "torch>=2.10,<2.12" torchvision --index-url https://download.pytorch.org/whl/cu128
-   pip install "monai-physio[cuda12]" -f https://data.pyg.org/whl/torch-2.11.0+cu128.html
-
-The version bound in the first command matters: an unbounded install takes
-the newest torch on that index, which the extra rejects, and pip then replaces
-it with the CPU-only PyPI build. See https://pytorch.org/get-started/locally/
-for the PyTorch selector.
+``$env:CL = "/std:c++20 /Zc:preprocessor"``). On Linux, set
+``CXXFLAGS=-std=c++20``. The build takes about ten minutes.
 
 Installing from Source
 -----------------------
@@ -170,30 +163,23 @@ Installing from Source
          python -m venv venv
          venv\Scripts\activate
 
-**Step 3: Install uv package manager** (optional but recommended)
-
-.. code-block:: bash
-
-   pip install uv
+**Step 3: Install PyTorch, torch-scatter and cuDSS** as in steps 1 to 3 of
+`Installing`_ above. The full test suite uses all three.
 
 **Step 4: Install MONAI Physio**
 
-A source install implies running tests and building docs, so use a ``dev``
+A source install implies running tests and building docs, so use the ``dev``
 extra:
 
 .. code-block:: bash
 
-   uv pip install -e ".[dev_cuda12]" --torch-backend=cu128        -f https://data.pyg.org/whl/torch-2.11.0+cu128.html
-
-For CUDA 13, follow the pip sequence under *CUDA 13* above with
-``-e ".[dev_cuda13]"`` in place of ``"monai-physio[cuda13]"``.
+   pip install -e ".[dev]"
 
 Development Tools
 ==================
 
-The ``dev`` extra - included in ``dev_cuda12`` and ``dev_cuda13``, which also
-pull in the ``netgen`` and ``aorta`` extras so the netgen meshing and aorta
-tests can run - provides:
+The ``dev`` extra - which also pulls in the ``aorta`` and ``netgen`` extras so
+the netgen meshing and aorta tests can run - provides:
 
 * **ruff** (linting and formatting)
 * **mypy** (type checking)
@@ -264,7 +250,9 @@ GPU Setup
 CUDA Installation
 -----------------
 
-Download the CUDA Toolkit from
+The PyTorch, cuDSS and Warp wheels bring their own CUDA runtime libraries;
+only the NVIDIA driver is needed to run MONAI Physio. The CUDA Toolkit is
+needed only to `build torch-scatter <Building torch-scatter_>`_. Download it from
 `NVIDIA's website <https://developer.nvidia.com/cuda-downloads>`_, then
 verify:
 
@@ -306,7 +294,7 @@ To verify that the installed PyTorch is a CUDA build that runs on your GPU:
    print(f"CUDA available: {torch.cuda.is_available()}")
    print(f"CUDA version: {torch.version.cuda}")
    print(torch.ones(1, device="cuda") + 1)  # fails if the build lacks kernels for this GPU
-   import torch_scatter  # fails if torch-scatter does not match torch
+   import torch_scatter  # if installed: fails if torch-scatter does not match torch
 
 Troubleshooting
 ===============

@@ -73,24 +73,25 @@ actually sees:
 CUDA Version Mismatch
 ---------------------
 
-**Problem**: Errors such as ``cupy`` failing to import, ``torch.cuda.is_available()``
-returning ``False``, or runtime messages indicating a CUDA library version conflict.
+**Problem**: ``torch.cuda.is_available()`` returning ``False``, an
+``OSError`` or ``ImportError`` from ``torch_scatter``, or runtime messages
+indicating a CUDA library version conflict.
 
-**Cause**: The installed ``cupy`` or PyTorch wheel was built for a different CUDA
-version than the one present on the system.
+**Cause**: PyTorch is a CPU-only build or one the driver does not support, or
+``torch-scatter`` or cuDSS was installed for a different PyTorch or CUDA
+version than the installed PyTorch.
 
-**Solution**: Install the extra matching your CUDA version:
+**Solution**: In a fresh virtual environment, install PyTorch for your GPU
+first, then ``torch-scatter`` and cuDSS matching that PyTorch, then MONAI
+Physio, as in :doc:`installation`. For example, with CUDA 12.8 PyTorch 2.11,
+which runs on Turing (compute capability 7.5) through Blackwell GPUs:
 
 .. code-block:: bash
 
-   uv pip install "monai-physio[cuda12]" --torch-backend=cu128 \
-       -f https://data.pyg.org/whl/torch-2.11.0+cu128.html
-
-Both options are required: ``--torch-backend=cu128`` selects PyTorch's CUDA
-12.8 build, which runs on Turing (compute capability 7.5) through Blackwell
-GPUs, and ``-f``
-finds the matching prebuilt ``torch-scatter``. For CUDA 13, see
-:doc:`installation`.
+   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+   pip install torch-scatter --only-binary torch-scatter -f https://data.pyg.org/whl/torch-2.11.0+cu128.html
+   pip install nvidia-cudss-cu12
+   pip install monai-physio
 
 To check the result:
 
@@ -99,8 +100,8 @@ To check the result:
    python -c "import torch, torch_scatter; print(torch.__version__, torch.cuda.is_available())"
 
 A version ending in ``+cpu``, ``False``, or an ``OSError`` from
-``torch_scatter`` means the install took the wrong PyTorch build; reinstall
-with the command above in a fresh virtual environment.
+``torch_scatter`` means PyTorch is not the intended CUDA build or
+``torch-scatter`` does not match it; reinstall both as above.
 
 Verify the active CUDA version before reinstalling:
 
@@ -113,12 +114,12 @@ Import Errors
 
 **Problem**: ``ImportError: No module named 'itk'``
 
-**Solution**: Reinstall with all dependencies:
+**Solution**: Install the missing dependencies; pip keeps the installed
+PyTorch:
 
 .. code-block:: bash
 
-   uv pip install "monai-physio[cuda12]" --torch-backend=cu128 \
-       -f https://data.pyg.org/whl/torch-2.11.0+cu128.html
+   pip install monai-physio
 
 Processing Issues
 =================

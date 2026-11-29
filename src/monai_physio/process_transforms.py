@@ -452,29 +452,9 @@ class ProcessTransforms(MONAIPhysioBase):
         new_mesh.points = new_pnts
 
         if with_deformation_magnitude:
-            try:
-                import cupy as cp
-            except (ImportError, OSError):
-                cp = None
-            if cp is not None:
-                try:
-                    import cupy_backends.cuda.api.runtime as _cuda_rt
-
-                    _CUDARuntimeError: type[BaseException] = _cuda_rt.CUDARuntimeError
-                except ImportError:
-                    _CUDARuntimeError = OSError
-                try:
-                    new_pnts_cp = cp.array(new_pnts)
-                    pnts_cp = cp.array(pnts)
-                    new_mesh.point_data["DeformationMagnitude"] = cp.linalg.norm(
-                        new_pnts_cp - pnts_cp, axis=1
-                    ).get()
-                except (OSError, _CUDARuntimeError):
-                    cp = None
-            if cp is None:
-                new_mesh.point_data["DeformationMagnitude"] = np.linalg.norm(
-                    np.asarray(new_pnts) - np.asarray(pnts), axis=1
-                )
+            new_mesh.point_data["DeformationMagnitude"] = np.linalg.norm(
+                new_pnts - pnts, axis=1
+            )
 
         return new_mesh
 

@@ -89,12 +89,12 @@ share then match only as closely as their surfaces do.
 netgen meshes
 -------------
 
-Install the optional extra first (source installs through ``dev_cuda12`` or
-``dev_cuda13`` already include it):
+Install the optional extra first (source installs through ``dev`` already
+include it):
 
 .. code-block:: bash
 
-   uv pip install "monai-physio[netgen]"
+   pip install "monai-physio[netgen]"
 
 .. code-block:: python
 

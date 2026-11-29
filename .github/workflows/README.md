@@ -53,8 +53,8 @@ nightly-health badge in the top-level `README.md` resolves.
 ### `nightly-health.yml` - Nightly Full-Suite Health Check
 
 Runs at 07:00 UTC daily, or on manual trigger with a `reason` input. On the
-self-hosted Windows GPU runner it installs
-`.[dev_cuda13]` and runs the entire suite with
+self-hosted Windows GPU runner it installs CUDA 13 PyTorch, `torch-scatter`
+and cuDSS, then `.[dev]`, and runs the entire suite with
 `--run-all`, which enables every opt-in bucket. The run itself is
 `continue-on-error`, so a failing test records a red status rather than
 failing the workflow.
@@ -146,9 +146,10 @@ GPU tests require self-hosted runners with:
 
 **Option 3: Run Locally**
 ```bash
-# Install with CUDA (matches the self-hosted GPU runner). PhysicsNeMo is a
-# base dependency, requiring Python 3.11-3.13 (the range it supports).
-uv pip install -e ".[dev_cuda13]"
+# Install as the self-hosted GPU runner does: CUDA PyTorch, torch-scatter
+# and cuDSS first (see docs/installation.rst), then the package. PhysicsNeMo
+# is a base dependency, requiring Python 3.11-3.13 (the range it supports).
+pip install -e ".[dev]"
 
 # Run GPU tests
 pytest tests/ -v --run-gpu
@@ -224,9 +225,10 @@ pytest tests/ -m "unit and not requires_gpu" --cov=monai_physio
 
 ### GPU Tests
 ```bash
-# Install with CUDA (matches the self-hosted GPU runner). PhysicsNeMo is a
-# base dependency, requiring Python 3.11-3.13 (the range it supports).
-uv pip install -e ".[dev_cuda13]"
+# Install as the self-hosted GPU runner does: CUDA PyTorch, torch-scatter
+# and cuDSS first (see docs/installation.rst), then the package. PhysicsNeMo
+# is a base dependency, requiring Python 3.11-3.13 (the range it supports).
+pip install -e ".[dev]"
 
 # Run GPU tests
 pytest tests/ --run-gpu
