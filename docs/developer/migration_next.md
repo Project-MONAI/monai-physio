@@ -341,15 +341,15 @@ uv pip install -e ".[dev_cuda12]" --torch-backend=cu128 -f https://data.pyg.org/
 pip install torch==2.11.0 torchvision --index-url https://download.pytorch.org/whl/cu128
 pip install torch-scatter --only-binary torch-scatter -f https://data.pyg.org/whl/torch-2.11.0+cu128.html  # MeshGraphNet
 pip install nvidia-cudss-cu12  # Warp flow solvers
-pip install --upgrade monai-physio torch==2.11.0  # keeps that torch build
-# or, from a source checkout: pip install -e ".[dev]" torch==2.11.0
+pip install --upgrade monai-physio  # or, from a source checkout: pip install -e ".[dev]"
 ```
 
 `dev` now includes `netgen-mesher`, which has no Linux aarch64 wheel; on
 that platform install `pip install -e .` plus the dev tools you need.
-Repeat the installed torch version when installing or upgrading MONAI
-Physio: otherwise pip may replace a CUDA PyTorch with a newer PyPI build to
-satisfy the newest `nvidia-physicsnemo`. Existing environments keep working: an installed `torch-scatter` stays
+`nvidia-physicsnemo` is now capped below 2.3, which requires torch>=2.13;
+the cap lets pip keep an older installed torch, such as 2.11, instead of
+replacing it. Upgrading an environment that has 2.3 installs 2.2.
+Existing environments keep working: an installed `torch-scatter` stays
 installed, and CuPy can be removed with `pip uninstall cupy-cuda12x` (or
 `cupy-cuda13x`).
 

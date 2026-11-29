@@ -30,8 +30,7 @@ example, with CUDA 12.8 PyTorch 2.11:
    pip install torch-scatter --only-binary torch-scatter -f https://data.pyg.org/whl/torch-2.11.0+cu128.html
    # Fluid simulation: cuDSS for that CUDA major version
    pip install nvidia-cudss-cu12
-   # MONAI Physio, repeating the torch version so pip keeps that build
-   pip install monai-physio torch==2.11.0
+   pip install monai-physio
 
 See :doc:`installation` for choosing these packages, building
 ``torch-scatter`` when no wheel matches your PyTorch, the optional extras, and

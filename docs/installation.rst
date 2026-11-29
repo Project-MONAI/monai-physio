@@ -47,9 +47,9 @@ for example:
 
    pip install torch==2.11.0 torchvision --index-url https://download.pytorch.org/whl/cu128
 
-MONAI Physio uses whichever PyTorch is installed; installing it first, and
-keeping it in step 4, is what gives you a CUDA build (``pip install
-monai-physio`` alone takes PyTorch from PyPI, which is CPU-only on Windows).
+MONAI Physio uses whichever PyTorch is installed; installing it first is what
+gives you a CUDA build (``pip install monai-physio`` alone takes PyTorch from
+PyPI, which is CPU-only on Windows).
 
 **2. torch-scatter - for the AI surrogates.** PhysicsNeMo's MeshGraphNet
 needs it for training and for every inference that uses a trained
@@ -79,18 +79,11 @@ the wheel for the CUDA major version of your PyTorch (``torch.version.cuda``):
 
 The CUDA 13 wheel needs NVIDIA driver R580 or newer.
 
-**4. MONAI Physio,** repeating the PyTorch version from step 1:
+**4. MONAI Physio:**
 
 .. code-block:: bash
 
-   pip install monai-physio torch==2.11.0
-
-The ``torch==`` pin keeps the PyTorch build from step 1. Without it, pip
-may replace that build with a newer PyTorch from PyPI (CPU-only on Windows)
-to satisfy the newest ``nvidia-physicsnemo``, which can require a newer
-PyTorch than yours; the ``torch-scatter`` from step 2 would then no longer
-match. Use the version ``torch.__version__`` prints, without the
-``+cu...`` suffix: ``torch==2.11.0`` matches ``2.11.0+cu128``.
+   pip install monai-physio
 
 Skip steps 2 and 3 if you do not need those features; the rest of MONAI
 Physio runs without them, and the features that need them say so when called.
@@ -184,11 +177,11 @@ Installing from Source
 **Step 4: Install MONAI Physio**
 
 A source install implies running tests and building docs, so use the ``dev``
-extra, repeating the PyTorch version as in step 4 of `Installing`_:
+extra:
 
 .. code-block:: bash
 
-   pip install -e ".[dev]" torch==2.11.0
+   pip install -e ".[dev]"
 
 ``dev`` includes ``[aorta]`` and ``[netgen]``, so it cannot install on Linux
 aarch64, where ``netgen-mesher`` publishes no wheel. There, run

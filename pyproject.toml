@@ -85,7 +85,12 @@ dependencies = [
   # preinstalled. The user installs the build matching their torch, as
   # PhysicsNeMo's own "gnns" extra expects; see the installation guide and
   # ProcessPhysicsNemo.import_meshgraphnet, which reports it missing.
-  "nvidia-physicsnemo>=2.0.0",
+  #
+  # Capped below 2.3: nvidia-physicsnemo 2.3 requires torch>=2.13, so with
+  # an older user-installed torch (e.g. 2.11, the newest with torch-scatter
+  # wheels on Windows) pip would replace that torch with a PyPI build -
+  # CPU-only on Windows - instead of choosing 2.2. 2.2 accepts torch>=2.10.
+  "nvidia-physicsnemo>=2.0.0,<2.3",
   "torch-geometric>=2.5.0",
   # 1.17 is the oldest release tested with WarpFlowNS and
   # WarpFluidStructureNS (warp.sparse.bsr_from_triplets, warp.fem).
