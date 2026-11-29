@@ -1,6 +1,6 @@
 """High-resolution 4D CT reconstruction workflow.
 
-This module provides the WorkflowReconstructHighres4DCT class for reconstructing
+This module provides the WorkflowReconstruct4D class for reconstructing
 a high-resolution 4D CT time series from lower-resolution time-series images and
 a single high-resolution reference image.
 
@@ -33,7 +33,7 @@ from .register_images_base import RegisterImagesBase
 from .register_time_series_images import RegisterTimeSeriesImages
 
 
-class WorkflowReconstructHighres4DCT(MONAIPhysioBase):
+class WorkflowReconstruct4D(MONAIPhysioBase):
     """Reconstruct high-resolution 4D CT from time series and reference image.
 
     This class implements a workflow for reconstructing high-resolution dynamic
@@ -79,7 +79,7 @@ class WorkflowReconstructHighres4DCT(MONAIPhysioBase):
 
     Example:
         >>> # Initialize workflow with data
-        >>> workflow = WorkflowReconstructHighres4DCT(
+        >>> workflow = WorkflowReconstruct4D(
         ...     time_series_images=lowres_images,
         ...     reference_image=highres_reference,
         ...     reference_time_frame=7,
@@ -125,9 +125,7 @@ class WorkflowReconstructHighres4DCT(MONAIPhysioBase):
                 RegisterImagesBase instance
         """
         # Initialize base class with logging
-        super().__init__(
-            class_name="WorkflowReconstructHighres4DCT", log_level=log_level
-        )
+        super().__init__(class_name="WorkflowReconstruct4D", log_level=log_level)
 
         # Validate inputs
         if not time_series_images:

@@ -1,17 +1,24 @@
 """
-Tutorial 3 (Slicer Heart): Reconstruct High-Resolution 4D CT
+Tutorial 3 (Lung): Reconstruct High-Resolution 4D CT
 
 Purpose
 -------
-Register a gated cardiac CT time series to a fixed reference image and save the
-reconstructed frames. Slicer-Heart-CT does not provide a separate
-high-resolution breath-hold reference image, so this tutorial uses one available
-cardiac phase as the fixed reference.
+Register a respiratory CT time series to a fixed reference phase and save the
+reconstructed frames. TCIA-4DLung does not provide a separate high-resolution
+breath-hold reference image, so this tutorial uses the g070 (end-exhale) phase
+as the fixed reference - the same reference Tutorial 8 fits its lung SSM to.
 
 Data Required
 -------------
-Full data: ``data/Slicer-Heart-CT``
-Test data: ``data/test/slicer_heart_small``
+Full data: ``data/TCIA-4DLung/103_HM10395/103_HM10395_g0??.nii.gz``
+Test data: ``data/test/TCIA-4DLung/103_HM10395/103_HM10395_g0??.nii.gz``
+
+Outputs
+-------
+Under ``tutorials/output/tutorial_03_reconstruct_tcia_lung_4d_ct/``:
+
+- ``reconstructed_frame_<i>.mha`` for every phase
+- ``reference_frame.png`` and ``reconstructed_frame.png`` screenshots
 """
 
 # Imports
@@ -21,11 +28,11 @@ import logging
 from pathlib import Path
 
 import itk
-from parameters_slicer_heart_4d_ct import SLICER_HEART_4D_CT
+from parameters_tcia_lung_4d_ct import TCIA_LUNG_4D_CT
 
 from monai_physio import (
     ProcessTests,
-    WorkflowReconstructHighres4DCT,
+    WorkflowReconstruct4D,
 )
 
 # Only run if this script is not imported as a module
@@ -39,44 +46,47 @@ if __name__ == "__main__":
     # Data directory specification
     repo_root = Path(__file__).resolve().parent.parent
 
-    class_name = "tutorial_03_reconstruct_highres_slicer_heart_4d_ct"
+    class_name = "tutorial_03_reconstruct_tcia_lung_4d_ct"
 
     test_mode = ProcessTests.running_as_test()
 
     output_dir = (
-        SLICER_HEART_4D_CT.output_directory(test_mode)
-        / "tutorial_03_reconstruct_highres_slicer_heart_4d_ct"
+        TCIA_LUNG_4D_CT.output_directory(test_mode)
+        / "tutorial_03_reconstruct_tcia_lung_4d_ct"
     )
     baselines_dir = repo_root / "tests" / "baselines"
 
-    case_glob = "slice_???.mha"
+    case_glob = "103_HM10395_g0??.nii.gz"
 
-    data_dir = SLICER_HEART_4D_CT.input_directory(test_mode)
+    data_dir = TCIA_LUNG_4D_CT.input_directory(test_mode) / "103_HM10395"
 
     log_level = logging.INFO
-
-    registration_method = SLICER_HEART_4D_CT.registrar(test_mode, log_level=log_level)
 
     # Directory setup and data reading
 
     output_dir.mkdir(parents=True, exist_ok=True)
 
+    registration_method = TCIA_LUNG_4D_CT.registrar(test_mode, log_level=log_level)
+
     phase_files = sorted(data_dir.glob(case_glob))
     if not phase_files:
         raise FileNotFoundError(
-            f"No Slicer-Heart-CT phase images found under {data_dir}.\n"
+            f"No TCIA-4DLung phase images found under {data_dir}.\n"
             "See data/README.md for download instructions."
         )
 
     time_series = [itk.imread(str(path)) for path in phase_files]
-
-    # The 70% phase is near end-diastole, where cardiac motion is slowest.
-    reference_time_frame = int(0.7 * len(time_series))
+    # g070 (end-exhale) is the TCIA-4DLung reference phase used throughout the
+    # tutorials; fall back to the last phase when it is absent (test data).
+    reference_time_frame = next(
+        (index for index, path in enumerate(phase_files) if "g070" in path.name),
+        len(time_series) - 1,
+    )
     reference_image = time_series[reference_time_frame]
 
     # Workflow initialization
 
-    workflow = WorkflowReconstructHighres4DCT(
+    workflow = WorkflowReconstruct4D(
         time_series_images=time_series,
         reference_image=reference_image,
         reference_time_frame=reference_time_frame,

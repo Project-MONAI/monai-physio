@@ -2,7 +2,7 @@
 High-Resolution 4D CT Reconstruction
 ====================================
 
-The ``monai-physio-reconstruct-highres-4d-ct`` command reconstructs a
+The ``monai-physio-reconstruct-4d`` command reconstructs a
 high-resolution 4D CT time series from ordered phase images and a
 high-resolution reference image.
 
@@ -26,7 +26,7 @@ Basic Usage
 
 .. code-block:: bash
 
-   monai-physio-reconstruct-highres-4d-ct \
+   monai-physio-reconstruct-4d \
        --time-series-images frame_*.mha \
        --fixed-image highres_reference.mha \
        --output-dir ./results
@@ -36,7 +36,7 @@ Choosing a Reference Frame
 
 .. code-block:: bash
 
-   monai-physio-reconstruct-highres-4d-ct \
+   monai-physio-reconstruct-4d \
        --time-series-images frame_000.mha frame_001.mha frame_002.mha \
        --fixed-image highres_reference.mha \
        --reference-frame 0 \
@@ -47,7 +47,7 @@ Registration Options
 
 .. code-block:: bash
 
-   monai-physio-reconstruct-highres-4d-ct \
+   monai-physio-reconstruct-4d \
        --time-series-images frame_*.mha \
        --fixed-image highres_reference.mha \
        --registration-method Greedy_ICON \
@@ -66,7 +66,7 @@ only visible in some frames.
 
 .. code-block:: bash
 
-   monai-physio-reconstruct-highres-4d-ct \
+   monai-physio-reconstruct-4d \
        --time-series-images frame_*.mha \
        --fixed-image highres_reference.mha \
        --composite-mode mean \
@@ -83,7 +83,7 @@ requires more memory than the streaming mean and max reductions.
 
 .. code-block:: bash
 
-   monai-physio-reconstruct-highres-4d-ct \
+   monai-physio-reconstruct-4d \
        --time-series-images frame_*.mha \
        --fixed-image highres_reference.mha \
        --composite-mode percentile \
@@ -100,7 +100,7 @@ The command writes reconstructed images to ``--output-dir`` using
 Python API
 ==========
 
-Use :class:`monai_physio.WorkflowReconstructHighres4DCT` for programmatic
+Use :class:`monai_physio.WorkflowReconstruct4D` for programmatic
 access.
 
 Configure percentile reconstruction before calling ``workflow.process()``:

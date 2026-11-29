@@ -49,7 +49,7 @@ Workflow Classes
    Applies a template or PCA model to patient surfaces with model-registration
    stages.
 
-``WorkflowReconstructHighres4DCT``
+``WorkflowReconstruct4D``
    Reconstructs high-resolution 4D CT frames using time-series registration to
    a fixed high-resolution reference.
 

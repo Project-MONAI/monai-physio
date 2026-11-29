@@ -45,7 +45,7 @@ Data Flow
    Patient surfaces/image --> WorkflowFitStatisticalModelToPatient
                               |
                               v
-   Fitted SSM propagated across gated phases (WorkflowReconstructHighres4DCT)
+   Fitted SSM propagated across gated phases (WorkflowReconstruct4D)
                               |
                               v
    PhysicsNeMo AI surrogate training (MeshGraphNet / MLP) and evaluation
@@ -73,7 +73,7 @@ Primary Workflows
    optional PCA fitting, labelmap-to-labelmap registration, and optional
    labelmap-to-image refinement.
 
-``WorkflowReconstructHighres4DCT``
+``WorkflowReconstruct4D``
    Reconstructs higher-resolution 4D CT frames from a time series and a fixed
    high-resolution reference image.
 
@@ -106,7 +106,7 @@ inference time:
    Fits the lung PCA model to a TCIA-4DLung case (via
    ``WorkflowFitStatisticalModelToPatient``) and propagates the fitted surface
    through every respiratory phase using ICON-based registration
-   (``WorkflowReconstructHighres4DCT``), producing the per-phase surfaces used
+   (``WorkflowReconstruct4D``), producing the per-phase surfaces used
    as AI surrogate training data.
 
 ``tutorial_09_train_physicsnemo_mgn_tcia_lung_4d_ct.py``
@@ -118,7 +118,7 @@ inference time:
    then evaluates the held-out cases with ``WorkflowInferPhysicsNeMo`` wrapped
    in ``WorkflowInferMovement``, turning predicted displacements back into
    surfaces without running registration - i.e. the AI surrogate stands in for
-   ``WorkflowReconstructHighres4DCT`` at inference time. Requires PhysicsNeMo
+   ``WorkflowReconstruct4D`` at inference time. Requires PhysicsNeMo
    and ``torch-geometric`` (base dependencies), ``torch-scatter`` built for
    your PyTorch (installed separately; see :doc:`installation`) and
    Python >= 3.11.
@@ -226,7 +226,7 @@ workflow classes. They are the preferred examples for executable API usage:
 * ``monai-physio-download-data``
 * ``monai-physio-fit-statistical-model-to-patient``
 * ``monai-physio-infer-physicsnemo``
-* ``monai-physio-reconstruct-highres-4d-ct``
+* ``monai-physio-reconstruct-4d``
 * ``monai-physio-train-physicsnemo``
 * ``monai-physio-visualize-pca-modes``
 

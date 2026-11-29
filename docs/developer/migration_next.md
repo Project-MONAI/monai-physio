@@ -37,3 +37,55 @@ new_call(argument, required_option="value")
 
 **Automated conversion:** `<path to script or CLI>`, or `None needed`.
 ````
+
+## WorkflowReconstructHighres4DCT - renamed to WorkflowReconstruct4D
+
+**Change:** The workflow, its module, its CLI and its tutorials were renamed:
+
+| Old | New |
+| --- | --- |
+| `WorkflowReconstructHighres4DCT` | `WorkflowReconstruct4D` |
+| `monai_physio.workflow_reconstruct_highres_4d_ct` | `monai_physio.workflow_reconstruct_4d` |
+| `monai_physio.cli.reconstruct_highres_4d_ct` | `monai_physio.cli.reconstruct_4d` |
+| `monai-physio-reconstruct-highres-4d-ct` | `monai-physio-reconstruct-4d` |
+| `tutorial_03_reconstruct_highres_slicer_heart_4d_ct` | `tutorial_03_reconstruct_slicer_heart_4d_ct` |
+| `tutorial_03_reconstruct_highres_tcia_lung_4d_ct` | `tutorial_03_reconstruct_tcia_lung_4d_ct` |
+
+The tutorial output directories and test baselines carry the new tutorial
+names. Re-run `pip install -e .` (or reinstall the package) so the renamed
+console script is registered. Behavior and arguments are unchanged.
+
+**Why:** the workflow is a general 4D reconstruction, not specific to a
+high-resolution reference, and the new names are shorter and follow the other
+`workflow_*` and CLI names.
+
+**Before**
+
+```python
+from monai_physio import WorkflowReconstructHighres4DCT
+
+workflow = WorkflowReconstructHighres4DCT(images, reference)
+```
+
+```bash
+monai-physio-reconstruct-highres-4d-ct ...
+```
+
+**After**
+
+```python
+from monai_physio import WorkflowReconstruct4D
+
+workflow = WorkflowReconstruct4D(images, reference)
+```
+
+```bash
+monai-physio-reconstruct-4d ...
+```
+
+**Automated conversion:** run from the root of the code to convert (GNU sed,
+for example from Git Bash on Windows; `git grep -I` skips binary files):
+
+```bash
+git grep -lzI -E 'WorkflowReconstructHighres4DCT|reconstruct[-_]highres[-_]4d[-_]ct|tutorial_03_reconstruct_highres_' | xargs -0 sed -i -E 's/WorkflowReconstructHighres4DCT/WorkflowReconstruct4D/g; s/monai-physio-reconstruct-highres-4d-ct/monai-physio-reconstruct-4d/g; s/workflow_reconstruct_highres_4d_ct/workflow_reconstruct_4d/g; s/reconstruct_highres_4d_ct/reconstruct_4d/g; s/tutorial_03_reconstruct_highres_/tutorial_03_reconstruct_/g'
+```

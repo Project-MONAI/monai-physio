@@ -9,7 +9,7 @@ Workflow Classes
 .. module:: monai_physio.workflow_create_statistical_model
 .. module:: monai_physio.workflow_finetune_icon_registration
 .. module:: monai_physio.workflow_fit_statistical_model_to_patient
-.. module:: monai_physio.workflow_reconstruct_highres_4d_ct
+.. module:: monai_physio.workflow_reconstruct_4d
 .. currentmodule:: monai_physio
 
 Workflow classes are the highest-level Python API in MONAI Physio. They
@@ -39,7 +39,7 @@ Available Workflows
      - Build a PCA shape model from sample meshes aligned to a reference.
    * - :class:`WorkflowFitStatisticalModelToPatient`
      - Fit a template/statistical heart model to patient-specific surfaces.
-   * - :class:`WorkflowReconstructHighres4DCT`
+   * - :class:`WorkflowReconstruct4D`
      - Reconstruct a high-resolution 4D CT series from phase images and a
        high-resolution reference.
    * - :class:`WorkflowFinetuneICONRegistration`
@@ -186,7 +186,7 @@ Statistical Shape Modeling
 High-Resolution 4D CT Reconstruction
 ====================================
 
-.. autoclass:: WorkflowReconstructHighres4DCT
+.. autoclass:: WorkflowReconstruct4D
    :members:
    :undoc-members:
    :show-inheritance:
@@ -195,10 +195,10 @@ High-Resolution 4D CT Reconstruction
 
    import itk
 
-   from monai_physio import RegisterImagesGreedyICON, WorkflowReconstructHighres4DCT
+   from monai_physio import RegisterImagesGreedyICON, WorkflowReconstruct4D
 
    time_series_images = [itk.imread(f"phase_{idx:02d}.mha") for idx in range(10)]
-   workflow = WorkflowReconstructHighres4DCT(
+   workflow = WorkflowReconstruct4D(
        time_series_images=time_series_images,
        reference_image=time_series_images[0],
        reference_time_frame=0,

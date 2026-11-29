@@ -15,7 +15,7 @@ statistical-shape-model (SSM) surface per respiratory phase:
 
 2. Propagate the fitted surface to every respiratory phase. Each phase is
    registered to the reference phase with ``RegisterImagesGreedy``
-   (``WorkflowReconstructHighres4DCT``). The forward transform for each phase
+   (``WorkflowReconstruct4D``). The forward transform for each phase
    warps the fitted SSM surface (``ProcessTransforms.transform_pvcontour``, with
    deformation magnitude attached), producing one ``*_g0{PP}_ssm_surface.vtp``
    per phase.
@@ -66,7 +66,7 @@ from monai_physio import (
     ProcessTransforms,
     WorkflowConvertImageToVTK,
     WorkflowFitStatisticalModelToPatient,
-    WorkflowReconstructHighres4DCT,
+    WorkflowReconstruct4D,
 )
 
 # Only run if this script is not imported as a module
@@ -284,7 +284,7 @@ if __name__ == "__main__":
 
         registration_method = TCIA_LUNG_4D_CT.registrar(test_mode, log_level=log_level)
 
-        reg_workflow = WorkflowReconstructHighres4DCT(
+        reg_workflow = WorkflowReconstruct4D(
             time_series_images=time_series,
             reference_image=reference_image,
             reference_time_frame=phase_ids.index(reference_phase),

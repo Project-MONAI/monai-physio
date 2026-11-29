@@ -97,7 +97,7 @@ Classes Used
     Segments the reference phase with ``SLICER_HEART_4D_CT.segmenter``
     (SegmentChestTotalSegmentatorWithContrast) and builds one surface of its
     heart and contrast structures.
-- WorkflowReconstructHighres4DCT (workflow_reconstruct_highres_4d_ct.py):
+- WorkflowReconstruct4D (workflow_reconstruct_4d.py):
     Registers every phase to the reference with ``SLICER_HEART_4D_CT.registrar``
     (RegisterImagesGreedy, with ``set_stationary_velocity(True)`` and
     ``set_deformable_smoothing("2.0vox", "1.0vox")``).
@@ -150,7 +150,7 @@ from monai_physio import (
     ProcessVolumetricMesh,
     RegisterImagesGreedy,
     WorkflowConvertImageToVTK,
-    WorkflowReconstructHighres4DCT,
+    WorkflowReconstruct4D,
 )
 
 # Only run if this script is not imported as a module
@@ -346,7 +346,7 @@ if __name__ == "__main__":
 
     # Registration and per-phase tetmesh warping
 
-    fixed_to_moving_transforms = WorkflowReconstructHighres4DCT(
+    fixed_to_moving_transforms = WorkflowReconstruct4D(
         time_series_images=time_series_images,
         reference_image=reference_image,
         reference_time_frame=reference_index,

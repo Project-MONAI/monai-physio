@@ -285,7 +285,7 @@ Examples:
     # Initialize workflow
     print("\nInitializing high-resolution 4D CT reconstruction workflow...")
     try:
-        from .. import WorkflowReconstructHighres4DCT
+        from .. import WorkflowReconstruct4D
 
         registration_method = build_registration_method(args.registration_method)
 
@@ -303,7 +303,7 @@ Examples:
         elif isinstance(registration_method, RegisterImagesICON):
             registration_method.set_number_of_iterations(icon_iterations)
 
-        workflow = WorkflowReconstructHighres4DCT(
+        workflow = WorkflowReconstruct4D(
             time_series_images=time_series_images,
             reference_image=fixed_image,
             reference_time_frame=args.reference_frame,
