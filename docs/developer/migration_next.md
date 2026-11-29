@@ -272,3 +272,33 @@ printing a warning for the first five:
 
 The converted imports may repeat a name or be unsorted; run `ruff check
 --fix` and `ruff format` afterwards.
+
+## Physics-informed cardiac Tutorial 00 notebook - renamed
+
+**Change:** `tutorials/tutorial_00_infer_physics_informed_motion_duke_heart_4d_labelmaps.ipynb`
+is now `tutorials/tutorial_00_infer_physics_informed_cardiac_motion_duke_heart_4d_labelmaps.ipynb`,
+and it writes to the matching
+`tutorials/output/tutorial_00_infer_physics_informed_cardiac_motion_duke_heart_4d_labelmaps/`
+directory.
+
+**Why:** the name now states the organ, like its sibling
+`tutorial_00_infer_cardiac_motion_duke_heart_4d_labelmaps.ipynb`, so the
+physics-informed demo is not read as a general motion tool.
+
+**Before**
+
+```bash
+jupyter notebook tutorials/tutorial_00_infer_physics_informed_motion_duke_heart_4d_labelmaps.ipynb
+```
+
+**After**
+
+```bash
+jupyter notebook tutorials/tutorial_00_infer_physics_informed_cardiac_motion_duke_heart_4d_labelmaps.ipynb
+```
+
+To keep the outputs of an earlier run, rename its
+`tutorials/output/tutorial_00_infer_physics_informed_motion_duke_heart_4d_labelmaps/`
+directory to the new name.
+
+**Automated conversion:** None needed.

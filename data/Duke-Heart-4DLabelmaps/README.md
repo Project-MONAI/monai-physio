@@ -59,7 +59,7 @@ Tutorial 4 to build a volumetric shape model. The fifteenth, Tutorial 2 (duke
 heart), is a separate optional ICON finetuning variant that the chain does not
 require. Download the data before running them. Two Tutorial 00 notebooks,
 `tutorials/tutorial_00_infer_cardiac_motion_duke_heart_4d_labelmaps.ipynb` and
-`tutorials/tutorial_00_infer_physics_informed_motion_duke_heart_4d_labelmaps.ipynb`,
+`tutorials/tutorial_00_infer_physics_informed_cardiac_motion_duke_heart_4d_labelmaps.ipynb`,
 download this data and pretrained networks themselves and need no other
 tutorial run first. The other 22 tutorial scripts use other datasets and are
 unaffected - see [../README.md](../README.md) for download instructions.

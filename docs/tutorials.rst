@@ -451,7 +451,7 @@ Tutorial 00 (Duke Heart PINN Demo): Physics-Informed Cardiac Motion and Stress
 ==============================================================================
 
 Script
-   ``tutorials/tutorial_00_infer_physics_informed_motion_duke_heart_4d_labelmaps.ipynb``
+   ``tutorials/tutorial_00_infer_physics_informed_cardiac_motion_duke_heart_4d_labelmaps.ipynb``
 
 Workflow
    :class:`~monai_physio.WorkflowFitStatisticalModelToPatient` with a
@@ -509,13 +509,13 @@ Run
    .. code-block:: bash
 
       pip install notebook  # not installed by monai-physio
-      jupyter notebook tutorials/tutorial_00_infer_physics_informed_motion_duke_heart_4d_labelmaps.ipynb
+      jupyter notebook tutorials/tutorial_00_infer_physics_informed_cardiac_motion_duke_heart_4d_labelmaps.ipynb
 
 Outputs
    Each network's per-stage predicted tetrahedral meshes and carried
    labelmaps, a per-stage table of Dice and inverted-element count for both
    networks, and one animated USD colored by von Mises stress, under
-   ``tutorials/output/tutorial_00_infer_physics_informed_motion_duke_heart_4d_labelmaps/``.
+   ``tutorials/output/tutorial_00_infer_physics_informed_cardiac_motion_duke_heart_4d_labelmaps/``.
 
 Adapt to your data
    As for the MeshGraphNet demo above. ``mu_kpa`` and ``lambda_lame_kpa`` come
