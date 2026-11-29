@@ -234,6 +234,14 @@ def test_lv_inflow_counts_a_split_ejection_as_one_beat(volume: list[float]) -> N
     )
 
 
+def test_lv_ejection_inflow_keeps_small_losses_between_plateaus() -> None:
+    """Losses under the noise threshold count when plateaus join them to systole."""
+    # 5 mL losses, under a tenth of the 60 mL range, lead and end the ejection.
+    volume_ml = np.array([120, 115, 115, 100, 80, 65, 65, 60, 80, 100, 120, 120.0])
+    flux = AortaProcessFlow.lv_ejection_inflow(volume_ml, 1.0)
+    assert flux.sum() * 1e6 == pytest.approx(60.0)
+
+
 @pytest.mark.parametrize(
     ("volume", "pause"),
     [

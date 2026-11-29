@@ -44,7 +44,11 @@ class VisualizeFlowFieldsNS(VisualizeFlowFieldsBase):
         Also keeps the mesh's ``edges``, which :meth:`_to_grid_points` uses.
         """
         mesh = np.load(results / "mesh.npz")
-        points, tets, self.edges = mesh["points_m"], mesh["tetrahedra"], mesh["edges"]
+        points = mesh["points_m"]
+        # int64 keys: the vertex count squared overflows int32 above 46340
+        # vertices.
+        tets = np.asarray(mesh["tetrahedra"], dtype=np.int64)
+        self.edges = np.asarray(mesh["edges"], dtype=np.int64)
         nodes = np.concatenate([points, points[self.edges].mean(axis=1)])
         keys = self.edges[:, 0] * len(points) + self.edges[:, 1]
         local = np.sort(tets[:, self.VTK_TET_EDGES], axis=2)

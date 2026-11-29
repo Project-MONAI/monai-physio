@@ -8,9 +8,10 @@ from typing import Any
 import numpy as np
 import pytest
 
-from monai_physio.aorta import AortaVisualizeFlow
+from monai_physio.aorta import AortaVisualizeFlow, AortaVisualizeFlowNS
 from monai_physio.process_flow_boundaries import ProcessFlowBoundaries
 from monai_physio.process_tests import ProcessTests
+from monai_physio.visualize_flow_fields_ns import VisualizeFlowFieldsNS
 
 # Agg renders with matplotlib's own fonts; the tolerance covers antialiasing
 # differences between platforms, far below a missing curve or panel.
@@ -52,3 +53,43 @@ def test_save_plots_matches_the_baseline(wall: bool, tmp_path: Path) -> None:
         max_number_of_pixels_above_tol=MAX_PX,
         total_absolute_error_tol=float("inf"),
     )
+
+
+def test_int32_mesh_above_46340_vertices_reopens_in_the_viewer(tmp_path: Path) -> None:
+    """Edge keys of a large int32 mesh do not overflow when saved and reopened."""
+    rng = np.random.default_rng(0)
+    vertex_count = 50_000
+    points_mm = rng.random((vertex_count, 3)) * 100.0
+    tetrahedra = np.array([[49_996, 49_997, 49_998, 49_999]], dtype=np.int32)
+    result = synthetic_result(wall=False)
+    result["mesh"] = {
+        "points_mm": points_mm,
+        "tetrahedra": tetrahedra,
+        "boundary_faces": tetrahedra[:, :3],
+        "boundary_regions": np.zeros(1, dtype=np.int32),
+    }
+    result["frames"] = {
+        "times_s": np.zeros(1),
+        "inlet_flow_m3_s": np.zeros(1),
+        "velocity_m_s": np.zeros((1, vertex_count + 6, 3)),
+        "pressure_pa": np.zeros((1, vertex_count)),
+    }
+    AortaVisualizeFlowNS().save_results_3d(result, str(tmp_path))
+    mesh = np.load(tmp_path / "mesh.npz")
+    assert mesh["tetrahedra"].dtype == np.int64
+    assert mesh["edges"].dtype == np.int64
+    # The viewer also promotes a mesh.npz saved with int32 connectivity.
+    np.savez(
+        tmp_path / "mesh.npz",
+        **{key: mesh[key] for key in mesh.files if key not in ("tetrahedra", "edges")},
+        tetrahedra=tetrahedra,
+        edges=mesh["edges"].astype(np.int32),
+    )
+    viewer = VisualizeFlowFieldsNS.__new__(VisualizeFlowFieldsNS)
+    grid = viewer._load_grid(tmp_path)
+    cell = grid.cells.reshape(-1, 11)[0]
+    assert cell[0] == 10
+    nodes = np.asarray(grid.points)
+    vertices = nodes[cell[1:5]]
+    for edge_node, (a, b) in zip(cell[5:], VisualizeFlowFieldsNS.VTK_TET_EDGES):
+        np.testing.assert_allclose(nodes[edge_node], vertices[[a, b]].mean(axis=0))

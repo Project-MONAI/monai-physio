@@ -112,14 +112,14 @@ class AortaWorkflowSimulateFlow3DBase(AortaWorkflowSimulateFlowBase):
         self._start_progress(f"{self.TITLE} starting")
         if beats < 2:
             raise ValueError(f"beats must be at least 2, not {beats}")
+        inflow_series = np.asarray(inflow_m3_s, dtype=np.float64)
+        self._check_timing(inflow_series, inflow_interval_s, dt_s)
         beat_s = 60.0 / self.flow_parameters.heart_rate_bpm
         if round(frame_interval_s / dt_s) > round(beat_s / dt_s):
             raise ValueError(
                 f"frame_interval_s {frame_interval_s} s exceeds the {beat_s:.3g} s "
                 "beat, so no frame of the last beat would be saved"
             )
-        inflow_series = np.asarray(inflow_m3_s, dtype=np.float64)
-        self._check_timing(inflow_series, inflow_interval_s, dt_s)
         geometry = self._resolve_geometry(
             labelmap_image,
             geometry,

@@ -125,13 +125,14 @@ class AortaVisualizeFlowNS(AortaVisualizeFlow):
             **{key: os.path.join(output_dir, f"{key}.npy") for key in fields},
         }
         mesh = result["mesh"]
+        # int64, as the solver uses: the viewer's edge keys reach the vertex
+        # count squared, which overflows int32 above 46340 vertices.
+        tetrahedra = np.asarray(mesh["tetrahedra"], dtype=np.int64)
         np.savez_compressed(
             paths["mesh"],
             points_m=np.asarray(mesh["points_mm"]) * 1e-3,
-            tetrahedra=mesh["tetrahedra"],
-            edges=ProcessVolumetricMesh.tetrahedron_edges(
-                np.asarray(mesh["tetrahedra"])
-            ),
+            tetrahedra=tetrahedra,
+            edges=ProcessVolumetricMesh.tetrahedron_edges(tetrahedra),
             boundary_faces=mesh["boundary_faces"],
             boundary_regions=mesh["boundary_regions"],
         )

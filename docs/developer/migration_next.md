@@ -258,6 +258,9 @@ printing a warning for the first five:
 - a moved name that is also bound at module or class level in the same
   file (its uses are rewritten, its bindings are not);
 - moved names or old modules read inside f-strings;
+- a moved name read in a function, lambda or comprehension that binds the
+  name it would become, such as `ns.Windkessel` in a function with a
+  `Windkessel` parameter;
 - an import statement that mixes an old module with other names;
 - an old module used other than by reading its attributes, such as
   `monkeypatch.setattr(wns, ...)` or `wns.CELL_CHUNK = 4`;

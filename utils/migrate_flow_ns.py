@@ -60,7 +60,10 @@ The script warns, and leaves the code for review, where a Python file:
 - uses ``create_app`` of ``visualize_flow_fields`` other than as
   ``create_app(viewer, ...)``, for example with the viewer as a keyword or
   unpacked from ``*args``;
-- reads a moved name or an old module in an f-string.
+- reads a moved name or an old module in an f-string;
+- reads a moved name in a function, lambda or comprehension that binds the
+  name it would become, for example ``ns.Windkessel`` in a function with a
+  ``Windkessel`` parameter.
 
 Usage::
 
@@ -298,6 +301,8 @@ class _Converter(ast.NodeVisitor):
         self.kernels_used: dict[str, set[str]] = {}
         # Module-level imports, converted before the rest of the file.
         self.done: set[int] = set()
+        # Names the enclosing functions, lambdas and comprehensions bind.
+        self.scope_names: set[str] = set()
 
     # ----- positions ------------------------------------------------------------
     def _span(self, node: ast.AST) -> tuple[int, int]:
@@ -317,6 +322,17 @@ class _Converter(ast.NodeVisitor):
 
     def _replace(self, node: ast.AST, text: str) -> None:
         self.edits.append((*self._span(node), text))
+
+    def _shadowed(self, node: ast.expr, expression: str) -> bool:
+        """Warn and return True if a local name would capture *expression*."""
+        root = expression.split(".")[0]
+        if root not in self.scope_names:
+            return False
+        self.warnings.append(
+            f"line {getattr(node, 'lineno', 0)}: {self._text(node)} would become "
+            f"{expression}, but this scope binds its own {root}; edit it"
+        )
+        return True
 
     def _converted_text(self, node: ast.AST) -> str:
         """Visit *node* and return its source with its edits applied."""
@@ -464,14 +480,20 @@ class _Converter(ast.NodeVisitor):
     def _visit_scope(self, node: ast.AST, body: list[ast.AST]) -> None:
         """Visit *body* with the names *node* binds itself shadowing old ones."""
         local = _local_names(node)
-        saved = (dict(self.bare), set(self.create_app), dict(self.modules))
+        saved = (
+            dict(self.bare),
+            set(self.create_app),
+            dict(self.modules),
+            self.scope_names,
+        )
         for name in local:
             self.bare.pop(name, None)
             self.create_app.discard(name)
             self.modules.pop(name, None)
+        self.scope_names = self.scope_names | local
         for child in body:
             self.visit(child)
-        self.bare, self.create_app, self.modules = saved
+        self.bare, self.create_app, self.modules, self.scope_names = saved
 
     def _visit_function(
         self, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda
@@ -556,7 +578,8 @@ class _Converter(ast.NodeVisitor):
 
     def visit_Name(self, node: ast.Name) -> None:
         if node.id in self.bare and isinstance(node.ctx, ast.Load):
-            self._replace(node, self.bare[node.id])
+            if not self._shadowed(node, self.bare[node.id]):
+                self._replace(node, self.bare[node.id])
         elif node.id in self.modules:
             self.warnings.append(
                 f"line {node.lineno}: module {node.id} is used other than by "
@@ -617,6 +640,8 @@ class _Converter(ast.NodeVisitor):
             self.kernels_used.setdefault(binding, set()).add(node.attr)
             if dotted:
                 self._replace(node, f"monai_physio.{kernel_module}.{node.attr}")
+            return
+        if not dotted and self._shadowed(node, expression):
             return
         self.homes_used.setdefault(binding, set()).add(home)
         self._replace(node, f"monai_physio.{expression}" if dotted else expression)

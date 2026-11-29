@@ -95,9 +95,10 @@ class AortaProcessFlow(MONAIPhysioBase):
         ``i + 1`` and the last one wraps to frame 0. With an ideal valve the
         inflow is the positive LV volume loss over the interval and zero while
         the LV fills. Segmentation noise also produces small losses, so an
-        ejection, a run of consecutive losing intervals, is kept only if its
-        volume reaches ``minimum_ejection_fraction`` of the LV volume range
-        (maximum minus minimum, about the stroke volume).
+        ejection, a run of consecutive intervals in which the volume does not
+        rise (a plateau does not end it), is kept only if its volume reaches
+        ``minimum_ejection_fraction`` of the LV volume range (maximum minus
+        minimum, about the stroke volume).
 
         Args:
             lv_volume_ml: LV volume of each frame in mL.
@@ -109,10 +110,12 @@ class AortaProcessFlow(MONAIPhysioBase):
             Inflow of each interval; ``len(lv_volume_ml)`` values.
         """
         volume = np.asarray(lv_volume_ml, dtype=np.float64)
-        loss = np.maximum(volume - np.roll(volume, -1), 0.0)
+        change = volume - np.roll(volume, -1)
+        loss = np.maximum(change, 0.0)
         minimum = minimum_ejection_fraction * float(np.ptp(volume))
-        ejecting = loss > 0
-        # Start at a non-ejecting interval so that no run wraps around.
+        ejecting = change >= 0
+        # Start at a filling interval so that no run wraps around; a constant
+        # series has none, and no loss either.
         order = np.roll(np.arange(len(loss)), -int(np.argmin(ejecting)))
         run: list[int] = []
         for i in [*order, order[0]]:

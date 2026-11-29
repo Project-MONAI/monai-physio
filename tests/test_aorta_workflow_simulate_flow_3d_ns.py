@@ -316,9 +316,10 @@ def test_process_requires_one_geometry_source() -> None:
             inflow_interval_s=0.25,
             frame_interval_s=1.5,
         )
-    with pytest.raises(ValueError, match="dt_s"):
-        workflow.process(
-            arch_labelmap(), inflow_m3_s=inflow, inflow_interval_s=0.25, dt_s=0.6
-        )
+    for dt_s in (0.6, 0.0):
+        with pytest.raises(ValueError, match="dt_s"):
+            workflow.process(
+                arch_labelmap(), inflow_m3_s=inflow, inflow_interval_s=0.25, dt_s=dt_s
+            )
     with pytest.raises(ValueError, match="whole number"):
         workflow.process(arch_labelmap(), inflow_m3_s=inflow, inflow_interval_s=0.125)
