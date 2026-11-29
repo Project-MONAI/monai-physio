@@ -434,7 +434,7 @@ def install_dependencies(
     elif mode == "editable":
         # The installation guide's sequence: CUDA torch, then torch-scatter
         # (MeshGraphNet) and cuDSS (the Warp flow solvers), then ".[dev]" with
-        # every extra. torch-scatter has no CUDA 13 wheel on every platform; its
+        # every extra. torch-scatter does not have a CUDA 13 wheel on every platform; its
         # source build needs torch and setuptools already installed,
         # --no-build-isolation, no cached build (the cache does not record the
         # torch a build was compiled against) and, with MSVC, C++20 and the

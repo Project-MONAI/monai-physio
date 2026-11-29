@@ -61,7 +61,8 @@ pip install torch==2.11.0 torchvision --index-url https://download.pytorch.org/w
 pip install torch-scatter --only-binary torch-scatter -f https://data.pyg.org/whl/torch-2.11.0+cu128.html
 # Fluid simulation: cuDSS for that CUDA major version
 pip install nvidia-cudss-cu12
-pip install monai-physio
+# MONAI Physio, repeating the torch version so pip keeps that build
+pip install monai-physio torch==2.11.0
 ```
 
 See the

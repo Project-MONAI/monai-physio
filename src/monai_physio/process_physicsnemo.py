@@ -211,7 +211,8 @@ class ProcessPhysicsNemo:
             raise ImportError(
                 "MeshGraphNet requires PhysicsNeMo and PyTorch Geometric, which "
                 "are dependencies of monai-physio. Install the missing ones, "
-                "keeping the installed torch, with: pip install monai-physio"
+                "keeping the installed torch, with: pip install monai-physio "
+                "torch==<installed torch version, without +cuXXX>"
             ) from exc
         return cast("type[MeshGraphNet]", MeshGraphNet)
 

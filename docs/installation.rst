@@ -47,17 +47,18 @@ for example:
 
    pip install torch==2.11.0 torchvision --index-url https://download.pytorch.org/whl/cu128
 
-MONAI Physio uses whichever PyTorch is installed; installing it first is what
-gives you a CUDA build (``pip install monai-physio`` alone takes PyTorch from
-PyPI, which is CPU-only on Windows).
+MONAI Physio uses whichever PyTorch is installed; installing it first, and
+keeping it in step 4, is what gives you a CUDA build (``pip install
+monai-physio`` alone takes PyTorch from PyPI, which is CPU-only on Windows).
 
 **2. torch-scatter - for the AI surrogates.** PhysicsNeMo's MeshGraphNet
 needs it for training and for every inference that uses a trained
 MeshGraphNet, including motion inference with
 :class:`~monai_physio.WorkflowInferMovement`: Tutorials 9 to 15, 17 and 18.
 It is a compiled extension that must match your PyTorch build. Prebuilt
-wheels are on the PyTorch Geometric index, one page per PyTorch minor version
-and CUDA build, named ``torch-<major>.<minor>.0+<cuda>.html``; take the
+wheels are on the PyTorch Geometric index; use the page for your PyTorch
+minor version and CUDA build, ``torch-<major>.<minor>.0+<cuda>.html``,
+which serves every patch release of that minor version. Take the
 version and CUDA build from ``torch.__version__`` (for ``2.11.0+cu128`` or
 ``2.11.1+cu128``, the page is ``torch-2.11.0+cu128.html``):
 
@@ -78,11 +79,18 @@ the wheel for the CUDA major version of your PyTorch (``torch.version.cuda``):
 
 The CUDA 13 wheel needs NVIDIA driver R580 or newer.
 
-**4. MONAI Physio:**
+**4. MONAI Physio,** repeating the PyTorch version from step 1:
 
 .. code-block:: bash
 
-   pip install monai-physio
+   pip install monai-physio torch==2.11.0
+
+The ``torch==`` pin keeps the PyTorch build from step 1. Without it, pip
+may replace that build with a newer PyTorch from PyPI (CPU-only on Windows)
+to satisfy the newest ``nvidia-physicsnemo``, which can require a newer
+PyTorch than yours; the ``torch-scatter`` from step 2 would then no longer
+match. Use the version ``torch.__version__`` prints, without the
+``+cu...`` suffix: ``torch==2.11.0`` matches ``2.11.0+cu128``.
 
 Skip steps 2 and 3 if you do not need those features; the rest of MONAI
 Physio runs without them, and the features that need them say so when called.
@@ -117,7 +125,7 @@ PyTorch Geometric publishes ``torch-scatter`` wheels
 
 * CUDA 12.8 PyTorch 2.10 and 2.11 have wheels on Windows and Linux. This is
   the newest CUDA 12 build with kernels for Blackwell GPUs.
-* CUDA 13.0 PyTorch 2.12 has wheels on Linux only.
+* CUDA 13.0 PyTorch 2.10 to 2.12 have wheels on Linux only.
 * PyTorch 2.13 and newer have none.
 
 For any other combination, build ``torch-scatter`` from source against the
@@ -176,16 +184,17 @@ Installing from Source
 **Step 4: Install MONAI Physio**
 
 A source install implies running tests and building docs, so use the ``dev``
-extra:
+extra, repeating the PyTorch version as in step 4 of `Installing`_:
 
 .. code-block:: bash
 
-   pip install -e ".[dev]"
+   pip install -e ".[dev]" torch==2.11.0
 
 ``dev`` includes ``[aorta]`` and ``[netgen]``, so it cannot install on Linux
 aarch64, where ``netgen-mesher`` publishes no wheel. There, run
 ``pip install -e .`` and install the tools listed under *Development Tools*
 below that you need; the netgen and aorta tests skip without ``netgen-mesher``.
+
 Development Tools
 ==================
 

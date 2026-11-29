@@ -91,7 +91,7 @@ which runs on Turing (compute capability 7.5) through Blackwell GPUs:
    pip install torch==2.11.0 torchvision --index-url https://download.pytorch.org/whl/cu128
    pip install torch-scatter --only-binary torch-scatter -f https://data.pyg.org/whl/torch-2.11.0+cu128.html
    pip install nvidia-cudss-cu12
-   pip install monai-physio
+   pip install monai-physio torch==2.11.0
 
 To check the result:
 
@@ -117,12 +117,13 @@ Import Errors
 
 **Problem**: ``ImportError: No module named 'itk'``
 
-**Solution**: Install the missing dependencies; pip keeps the installed
-PyTorch:
+**Solution**: Install the missing dependencies, repeating the installed
+PyTorch version (``torch.__version__`` without the ``+cu...`` suffix) so pip
+keeps that build:
 
 .. code-block:: bash
 
-   pip install monai-physio
+   pip install monai-physio torch==2.11.0
 
 Processing Issues
 =================

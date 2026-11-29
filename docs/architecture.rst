@@ -119,7 +119,9 @@ inference time:
    in ``WorkflowInferMovement``, turning predicted displacements back into
    surfaces without running registration - i.e. the AI surrogate stands in for
    ``WorkflowReconstructHighres4DCT`` at inference time. Requires PhysicsNeMo
-   and ``torch-geometric`` (base dependencies); Python >= 3.11.
+   and ``torch-geometric`` (base dependencies), ``torch-scatter`` built for
+   your PyTorch (installed separately; see :doc:`installation`) and
+   Python >= 3.11.
 
 ``tutorial_10_infer_physicsnemo_mgn_tcia_lung_4d_ct.py``
    Loads that checkpoint and predicts the case's surface at a requested stage

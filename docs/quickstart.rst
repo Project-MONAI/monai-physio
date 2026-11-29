@@ -30,7 +30,8 @@ example, with CUDA 12.8 PyTorch 2.11:
    pip install torch-scatter --only-binary torch-scatter -f https://data.pyg.org/whl/torch-2.11.0+cu128.html
    # Fluid simulation: cuDSS for that CUDA major version
    pip install nvidia-cudss-cu12
-   pip install monai-physio
+   # MONAI Physio, repeating the torch version so pip keeps that build
+   pip install monai-physio torch==2.11.0
 
 See :doc:`installation` for choosing these packages, building
 ``torch-scatter`` when no wheel matches your PyTorch, the optional extras, and
@@ -352,7 +353,8 @@ Tutorials 1, 2, 3, 4, 6 and 8 - which then feeds the AI-surrogate Tutorials 9
 through 12. (Heart Tutorial 7 separately uses DirLab-4DCT, which is
 manual-only; see ``data/DirLab-4DCT/README.md``.) PhysicsNeMo and
 ``torch-geometric`` (for the MeshGraphNet) are base dependencies of
-monai-physio; PhysicsNeMo itself requires Python >= 3.11.
+monai-physio; PhysicsNeMo itself requires Python >= 3.11. The MeshGraphNet
+also needs ``torch-scatter``, installed as above.
 
 Visualizing Results
 ===================
