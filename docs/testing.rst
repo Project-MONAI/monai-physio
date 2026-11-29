@@ -33,8 +33,9 @@ Flags compose. A typical local GPU profile is:
 
 ``--run-all`` is a convenience flag that turns on every ``--run-*`` bucket at
 once and implies ``--require-tutorial-data``, so a missing dataset fails the
-run instead of skipping its tests. The self-hosted CI GPU runner uses it (after installing
-``.[dev_cuda13]``, which includes the ``netgen`` and ``aorta`` extras):
+run instead of skipping its tests. The self-hosted CI GPU runner uses it (after installing CUDA PyTorch,
+``torch-scatter`` and cuDSS, then ``.[dev]``, which includes the ``netgen``
+and ``aorta`` extras):
 
 .. code-block:: bash
 
@@ -98,7 +99,7 @@ Optional Python Backends
 The netgen meshing tests
 (``TestExtractLabelTetrahedraExternal`` in ``tests/test_contour_mesh_extraction.py``) need
 the ``netgen`` extra and skip with a reason when ``netgen-mesher`` is not
-installed. The ``dev_cuda12`` and ``dev_cuda13`` extras include it:
+installed. The ``dev`` extra includes it:
 
 .. code-block:: bash
 
@@ -111,14 +112,14 @@ which it includes, is what gates them: the 3D and FSI meshing tests and the
 Tutorial 20 and 21 tests skip without it. The other ``aorta`` requirement,
 ``scikit-image``, also arrives through base dependencies such as
 TotalSegmentator, so the ``scikit-image`` skip in the aorta test modules only
-matters for an install without it. The ``dev_cuda12`` and ``dev_cuda13``
-extras include ``aorta``.
+matters for an install without it. The ``dev`` extra includes ``aorta``.
 
 Continuous Integration
 ======================
 
-CI runs the fast subset by default. The self-hosted GPU runner installs
-``.[dev_cuda13]`` (which includes the ``netgen`` and ``aorta`` extras) and invokes pytest with ``--run-all`` (which
+CI runs the fast subset by default. The self-hosted GPU runner installs CUDA
+PyTorch, ``torch-scatter`` and cuDSS, then ``.[dev]`` (which includes the
+``netgen`` and ``aorta`` extras), and invokes pytest with ``--run-all`` (which
 enables every ``--run-*`` bucket); tests whose host requirements aren't met
 (e.g. a licensed Simpleware install on a runner without one) runtime-skip
 cleanly via their internal guards.

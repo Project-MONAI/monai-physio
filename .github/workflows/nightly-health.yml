@@ -101,28 +101,23 @@ jobs:
 
       - name: Install uv and package
         # Invoke via python -m uv so uv targets the active venv interpreter.
-        # nvidia-physicsnemo/torch-geometric/torch-scatter are base
-        # dependencies (installed unconditionally), so --run-physicsnemo
-        # (Tutorial 9 and any tests marked requires_physicsnemo) works without
-        # a separate extra.
+        # The installation guide's sequence: CUDA PyTorch, then torch-scatter
+        # (MeshGraphNet, for --run-physicsnemo and the MeshGraphNet tutorials)
+        # and cuDSS (the Warp flow solvers), then the package with every extra.
         #
-        # torch-scatter compiles against torch and imports it at build time, but
-        # declares neither torch nor setuptools as a build dependency. Its build
-        # therefore runs with isolation disabled (--no-build-isolation-package,
-        # passed explicitly rather than relying on uv discovering
-        # no-build-isolation-package in pyproject.toml), which makes the venv
-        # itself the build environment: setuptools, wheel, and torch must all be
-        # installed before ANY monai-physio extra is resolved, since
-        # torch-scatter is now a base dependency and is pulled in immediately.
+        # torch and torchvision both come from the pytorch-cu130 index, so
+        # torchvision is not resolved from PyPI against a different CUDA
+        # runtime than torch. --index-url (not --index) replaces PyPI for this
+        # command and matches the flag used in .readthedocs.yaml.
         #
-        # torch and torchvision are both pinned to the pytorch-cu130
-        # index here because the uv pip interface ignores tool.uv.sources.
-        # Pinning torch alone is not enough: the [cuda13] extra leaves
-        # torchvision unconstrained, so it would resolve from PyPI and be built
-        # against a different CUDA runtime than torch. Installing both up
-        # front means [cuda13] finds them already satisfied. --index-url (not
-        # --index) replaces PyPI for this command and matches the flag used in
-        # .readthedocs.yaml; the pytorch index also serves the transitive deps.
+        # data.pyg.org publishes no Windows torch-scatter wheel for CUDA 13, so
+        # it is built from source. It compiles against torch and imports it at
+        # build time, but declares neither torch nor setuptools as a build
+        # dependency, so the build runs with isolation disabled and the venv,
+        # with setuptools, wheel and torch already installed, is the build
+        # environment. uv's cache is bypassed for it: a cached build does not
+        # record the torch it was compiled against and would be reused after
+        # the cu130 torch changes.
         #
         # PowerShell does not abort a multi-line run block when a native command
         # exits non-zero, so each install is checked explicitly. Otherwise a
@@ -142,7 +137,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -c "import torch; print(f'build-time torch {torch.__version__} (CUDA {torch.version.cuda})')"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -m uv pip install -e ".[dev_cuda13]" --no-build-isolation-package torch-scatter
+          python -m uv pip install torch-scatter --no-build-isolation --no-cache
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m uv pip install nvidia-cudss-cu13
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m uv pip install -e ".[dev]"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m uv pip install fireants --no-deps
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -150,8 +149,8 @@ jobs:
       - name: Assert CUDA is accessible
         run: |
           python -c "
-          import sys, torch, cupy
-          print(f'PyTorch {torch.__version__}  |  CUDA toolkit {torch.version.cuda}  |  CuPy {cupy.__version__}')
+          import sys, torch, torch_scatter
+          print(f'PyTorch {torch.__version__}  |  CUDA toolkit {torch.version.cuda}  |  torch-scatter {torch_scatter.__version__}')
           if not torch.cuda.is_available():
               print('ERROR: torch.cuda.is_available() returned False', file=sys.stderr)
               sys.exit(1)
@@ -159,11 +158,7 @@ jobs:
           if n == 0:
               print('ERROR: torch.cuda.device_count() == 0', file=sys.stderr)
               sys.exit(1)
-          cn = cupy.cuda.runtime.getDeviceCount()
-          if cn == 0:
-              print('ERROR: cupy.cuda.runtime.getDeviceCount() == 0', file=sys.stderr)
-              sys.exit(1)
-          print(f'OK: {n} GPU(s) visible to PyTorch and CuPy')
+          print(f'OK: {n} GPU(s) visible to PyTorch')
           "
 
       # The suite runs in two invocations rather than one. pytest-timeout on

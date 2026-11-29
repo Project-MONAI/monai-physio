@@ -22,37 +22,6 @@ Main Components:
 
 __version__ = "2026.11.2"
 
-import importlib.metadata as _importlib_metadata
-import importlib.util as _importlib_util
-import warnings as _warnings
-
-if _importlib_util.find_spec("cupy") is None:
-    _warnings.warn(
-        "CuPy is not installed - GPU-accelerated mesh operations will fall "
-        "back to NumPy and run significantly slower. Every workflow still "
-        "runs. Re-install with uv to get CuPy and CUDA-enabled PyTorch in one "
-        "step (pip alone will not select the correct CUDA wheel):\n"
-        '  uv pip install "monai-physio[cuda12]" --torch-backend=cu128 '
-        "-f https://data.pyg.org/whl/torch-2.11.0+cu128.html",
-        UserWarning,
-        stacklevel=2,
-    )
-
-try:
-    _installer = _importlib_metadata.distribution("monai-physio").read_text("INSTALLER")
-except _importlib_metadata.PackageNotFoundError:
-    _installer = None
-if _installer is not None and _installer.strip() == "pip":
-    _warnings.warn(
-        "monai-physio was installed with pip, which selects the PyTorch CUDA "
-        "wheel manually and needs a separate PyTorch install step (see the "
-        "installation guide). uv does it in one command:\n"
-        '  uv pip install "monai-physio[cuda12]" --torch-backend=cu128 '
-        "-f https://data.pyg.org/whl/torch-2.11.0+cu128.html",
-        UserWarning,
-        stacklevel=2,
-    )
-
 # Data processing utilities
 from .anatomy_taxonomy import AnatomyGroup, AnatomyTaxonomy
 from .convert_image_4d_to_3d import ConvertImage4DTo3D

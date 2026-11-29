@@ -1104,12 +1104,13 @@ class TestTutorial08FitModelTo4DPatientsTCIALung4DCT:
 
 
 def _require_physicsnemo() -> None:
-    """Skip unless both MGN dependencies are installed.
+    """Skip unless the MGN dependencies are installed.
 
-    Fails instead of skipping under ``--require-tutorial-data``: these are
-    unconditional base dependencies of monai-physio, so their absence there
-    means the environment is broken, not merely that optional data is
-    missing.
+    Fails instead of skipping under ``--require-tutorial-data``: PhysicsNeMo
+    and PyTorch Geometric are base dependencies of monai-physio, and
+    torch-scatter is part of the full environment those runs expect, so their
+    absence there means the environment is broken, not merely that optional
+    data is missing.
     """
     if importlib.util.find_spec("physicsnemo") is None:
         reason = (
@@ -1123,6 +1124,14 @@ def _require_physicsnemo() -> None:
         reason = (
             "PyTorch Geometric not installed, though it is a base dependency "
             "of monai-physio; the environment may be broken."
+        )
+        if tutorial_data_is_required():
+            pytest.fail(f"{reason} (--require-tutorial-data or --run-all is set)")
+        pytest.skip(reason)
+    if importlib.util.find_spec("torch_scatter") is None:
+        reason = (
+            "torch-scatter not installed; MeshGraphNet needs the build matching "
+            "the installed torch (see docs/installation.rst)."
         )
         if tutorial_data_is_required():
             pytest.fail(f"{reason} (--require-tutorial-data or --run-all is set)")

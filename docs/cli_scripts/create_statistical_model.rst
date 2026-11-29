@@ -33,8 +33,7 @@ The script is installed with MONAI Physio:
 
 .. code-block:: bash
 
-   uv pip install "monai-physio[cuda12]" --torch-backend=cu128 \
-       -f https://data.pyg.org/whl/torch-2.11.0+cu128.html
+   pip install monai-physio   # after PyTorch; see the installation guide
 
 Quick Start
 ===========

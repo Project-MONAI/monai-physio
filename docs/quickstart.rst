@@ -11,22 +11,30 @@ Before starting, ensure you have:
 
 * An NVIDIA GPU with a driver for CUDA 12.8 or newer. MONAI Physio has no
   CPU-only mode.
-* A virtual environment with ``uv`` installed (``pip install uv``)
+* An activated virtual environment
 * Disk space for the sample datasets (~10-20 GB for the full set; each dataset
   README lists its own size)
 
 Install
 =======
 
+Install PyTorch for your GPU first (see the
+`PyTorch selector <https://pytorch.org/get-started/locally/>`_), then the
+optional GPU packages for the features you want, then MONAI Physio. For
+example, with CUDA 12.8 PyTorch 2.11:
+
 .. code-block:: bash
 
-   uv pip install "monai-physio[cuda12]" --torch-backend=cu128 \
-       -f https://data.pyg.org/whl/torch-2.11.0+cu128.html
+   pip install torch==2.11.0 torchvision --index-url https://download.pytorch.org/whl/cu128
+   # AI surrogates (MeshGraphNet): torch-scatter matching that PyTorch
+   pip install torch-scatter --only-binary torch-scatter -f https://data.pyg.org/whl/torch-2.11.0+cu128.html
+   # Fluid simulation: cuDSS for that CUDA major version
+   pip install nvidia-cudss-cu12
+   pip install monai-physio
 
-This installs entirely from prebuilt wheels. ``--torch-backend=cu128``
-selects the CUDA 12.8 PyTorch build and ``-f`` points uv at the PyG wheel
-index that hosts ``torch-scatter``; both are required. See :doc:`installation`
-for CUDA 13, pip, and source installs.
+See :doc:`installation` for choosing these packages, building
+``torch-scatter`` when no wheel matches your PyTorch, the optional extras, and
+source installs.
 
 .. _tutorial_scripts:
 
@@ -344,7 +352,8 @@ Tutorials 1, 2, 3, 4, 6 and 8 - which then feeds the AI-surrogate Tutorials 9
 through 12. (Heart Tutorial 7 separately uses DirLab-4DCT, which is
 manual-only; see ``data/DirLab-4DCT/README.md``.) PhysicsNeMo and
 ``torch-geometric`` (for the MeshGraphNet) are base dependencies of
-monai-physio; PhysicsNeMo itself requires Python >= 3.11.
+monai-physio; PhysicsNeMo itself requires Python >= 3.11. The MeshGraphNet
+also needs ``torch-scatter``, installed as above.
 
 Visualizing Results
 ===================

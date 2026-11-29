@@ -13,9 +13,6 @@ from unittest.mock import MagicMock
 # Add the source directory to the path
 sys.path.insert(0, os.path.abspath("../src"))
 
-# Suppress the ImportWarning emitted when CuPy is absent during docs builds.
-warnings.filterwarnings("ignore", category=UserWarning, message="CuPy is not installed")
-
 
 # Create a more robust mock for complex packages
 class Mock(MagicMock):
@@ -195,8 +192,6 @@ autodoc_mock_imports = [
     "pynrrd",
     "transformers",
     "SimpleITK",
-    "cupy",
-    "cupyx",
     "pxr",
     "matplotlib",
     "ants",
@@ -239,7 +234,5 @@ def setup(app):
     app.connect("autodoc-skip-member", autodoc_skip_member)
 
     # Suppress specific warnings
-    import warnings
-
     warnings.filterwarnings("ignore", category=DeprecationWarning)
     warnings.filterwarnings("ignore", category=FutureWarning)

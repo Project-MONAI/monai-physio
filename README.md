@@ -39,7 +39,7 @@ for users and contributors. Key sections:
 
 - **Personalized digital twins**: build subject-specific anatomic models and physiological AI surrogates from 3D/4D medical images
 - **Statistical shape models**: capture subject-specific anatomy and establish cross-subject correspondence, aiding AI surrogate generalization and simplifying traditional solver setup
-- **Simplified workflows on industry-leading open-source tools**: ICON and Greedy for registration; MONAI with TotalSegmentator and Simpleware for segmentation; scikit-learn for statistical shape modeling; ITK for image processing; PyVista and OpenUSD/Omniverse for geometry manipulation; netgen and Simpleware for tetrahedral meshing; CuPy for accelerated computing; and PhysicsNeMo for AI surrogates
+- **Simplified workflows on industry-leading open-source tools**: ICON and Greedy for registration; MONAI with TotalSegmentator and Simpleware for segmentation; scikit-learn for statistical shape modeling; ITK for image processing; PyVista and OpenUSD/Omniverse for geometry manipulation; netgen and Simpleware for tetrahedral meshing; NVIDIA Warp and cuDSS for blood-flow simulation; and PhysicsNeMo for AI surrogates
 - **Extensible class hierarchy**: add new segmentation and registration methods, and extend to new data types, organs, and physiological processes, without reworking the workflow layer
 - **Physiological motion**: cardiac and respiratory motion today, expanding to electrophysiology, blood flow, and organ perfusion
 - **NVIDIA Omniverse as the simulation hub**: the end goal for simulation - a simulation-information hub and gateway to other engines (e.g., Ansys solvers), interactive simulations for treatment planning (e.g., Isaac Sim, Newton), visualization systems (e.g., AR/VR devices), and physical systems (e.g., robots via ROS)
@@ -49,26 +49,33 @@ for users and contributors. Key sections:
 
 ### Install
 
+MONAI Physio needs an NVIDIA GPU with a CUDA 12.8 or newer driver. In a
+virtual environment, install PyTorch for your GPU first (see the
+[PyTorch selector](https://pytorch.org/get-started/locally/)), then the
+optional GPU packages for the features you want, then MONAI Physio. For
+example, with CUDA 12.8 PyTorch 2.11:
+
 ```
-uv pip install "monai-physio[cuda12]" --torch-backend=cu128 -f https://data.pyg.org/whl/torch-2.11.0+cu128.html
+pip install torch==2.11.0 torchvision --index-url https://download.pytorch.org/whl/cu128
+# AI surrogates (MeshGraphNet): torch-scatter matching that PyTorch
+pip install torch-scatter --only-binary torch-scatter -f https://data.pyg.org/whl/torch-2.11.0+cu128.html
+# Fluid simulation: cuDSS for that CUDA major version
+pip install nvidia-cudss-cu12
+pip install monai-physio
 ```
 
-Run it inside a virtual environment that has `uv` (`pip install uv`). It
-installs entirely from prebuilt wheels and needs an NVIDIA GPU with a CUDA
-12.8 or newer driver. `--torch-backend=cu128` selects the CUDA 12.8 PyTorch
-build, and `-f` points uv at the PyG wheel index that hosts `torch-scatter`;
-both are required. See the
+See the
 [installation guide](https://project-monai.github.io/monai-physio/installation.html)
-for CUDA 13, pip, and source installs.
+for choosing these packages, building `torch-scatter` when no wheel matches
+your PyTorch, and source installs.
 
 For unstructured tetrahedral meshes with netgen
 (`ProcessVolumetricMesh.extract_label_tetrahedra_netgen`), add the optional `netgen`
-extra, e.g. `"monai-physio[cuda12,netgen]"`. The aortic blood-flow
-subpackage `monai_physio.aorta` (Tutorials 19 to 21) needs the `aorta` extra,
-which includes `netgen`, e.g. `"monai-physio[cuda12,aorta]"`; the `dev_cuda12`
-and `dev_cuda13` source-install extras include both. Simpleware-based
-segmentation and meshing need a separately licensed Synopsys Simpleware
-Medical install.
+extra, `"monai-physio[netgen]"`. The aortic blood-flow subpackage
+`monai_physio.aorta` (Tutorials 19 to 21) needs the `aorta` extra, which
+includes `netgen`: `"monai-physio[aorta]"`; the `dev` source-install extra
+includes both. Simpleware-based segmentation and meshing need a separately
+licensed Synopsys Simpleware Medical install.
 
 ### Download Tutorials
 

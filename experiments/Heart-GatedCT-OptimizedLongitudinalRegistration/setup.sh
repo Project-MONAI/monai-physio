@@ -33,6 +33,8 @@ if [ -z "$PYTHON" ]; then
     exit 1
 fi
 
-# Install all dependencies (including editable monai_physio and uniGradICON)
+# Install all dependencies (including editable monai_physio and uniGradICON).
+# Install PyTorch for your GPU in this venv first (see docs/installation.rst);
+# otherwise the default PyPI build is installed.
 "$PYTHON" -m pip install uv
-"$PYTHON" -m uv pip install -e ".[dev,docs,test,cuda13]"
+"$PYTHON" -m uv pip install -e ".[dev]"

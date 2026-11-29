@@ -115,8 +115,8 @@ MONAI Physio operates across several technically demanding domains:
   registration, USD conversion, and workflow layers)
 - Public API surface documented via Sphinx API docs under `docs/api/`
 - 24 required external dependencies (medical imaging, AI/ML, USD, registration),
-  plus six optional extras: `cuda13`, `physicsnemo`, `dev`, `docs`, `test`, and
-  `all`
+  plus three optional extras: `netgen`, `aorta`, and `dev`; PyTorch,
+  torch-scatter, and cuDSS are installed first by the user for their GPU
 
 ---
 
@@ -127,8 +127,8 @@ MONAI Physio operates across several technically demanding domains:
 | Category              | Key Packages                                        |
 | ---------------------- | ----------------------------------------------------- |
 | **Medical Imaging**    | ITK, MONAI, nibabel, pydicom, pynrrd                 |
-| **Deep Learning**      | PyTorch, CuPy (CUDA 13), transformers                |
-| **AI Surrogates**      | PhysicsNeMo, torch-geometric, torch-scatter (base dependencies) |
+| **Deep Learning**      | PyTorch (installed first by the user), transformers  |
+| **AI Surrogates**      | PhysicsNeMo, torch-geometric, torch-scatter (user-installed) |
 | **Registration**       | ANTs (antspyx), picsl-greedy, icon-registration, UniGradICON |
 | **3D Graphics / USD**  | VTK, PyVista, USD-core, trimesh                       |
 | **AI Segmentation**    | TotalSegmentator                                      |

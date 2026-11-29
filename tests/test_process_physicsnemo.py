@@ -8,8 +8,10 @@ run in the default fast suite.
 from __future__ import annotations
 
 import builtins
+import importlib.util
 import json
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -128,6 +130,26 @@ def test_a_single_process_without_physicsnemo_still_runs(
     assert context.rank == 0
     assert context.is_main
     assert not context.is_distributed
+
+
+def test_import_meshgraphnet_without_torch_scatter_names_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """torch-scatter is user-installed, so its absence must be reported by name.
+
+    PhysicsNeMo itself would fail only once the network runs.
+    """
+    real_find_spec = importlib.util.find_spec
+
+    def find_spec(name: str, *args: Any, **kwargs: Any) -> Any:
+        if name == "torch_scatter":
+            return None
+        return real_find_spec(name, *args, **kwargs)
+
+    monkeypatch.setattr(importlib.util, "find_spec", find_spec)
+
+    with pytest.raises(ImportError, match="torch-scatter.*Building torch-scatter"):
+        pnt.ProcessPhysicsNemo.import_meshgraphnet()
 
 
 def test_parse_manifest_round_trips_the_new_schema(tmp_path: Path) -> None:

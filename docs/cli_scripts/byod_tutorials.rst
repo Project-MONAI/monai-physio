@@ -12,13 +12,12 @@ series. VTK inputs may be one mesh file or a mesh sequence.
 Installation
 ------------
 
-Install the package as :doc:`../installation` describes; the recommended
-command installs everything from prebuilt wheels:
+Install PyTorch for your GPU first, then the package, as
+:doc:`../installation` describes:
 
 .. code-block:: bash
 
-   uv pip install "monai-physio[cuda12]" --torch-backend=cu128 \
-       -f https://data.pyg.org/whl/torch-2.11.0+cu128.html
+   pip install monai-physio
 
 Verify that all three relevant CLI entry-points are available after installation:
 

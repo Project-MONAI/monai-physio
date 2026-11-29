@@ -40,8 +40,10 @@ network.
        implies comes from ``NeoHookeanResidual.cauchy_stress`` afterwards, as
        Tutorial 18 does it
 
-PhysicsNeMo and PyTorch Geometric are base dependencies of monai-physio, so
-installing the package is enough; it requires Python >= 3.11. The imports
+PhysicsNeMo and PyTorch Geometric are base dependencies of monai-physio; it
+requires Python >= 3.11. The MeshGraphNet classes also need
+``torch-scatter`` built for your PyTorch, which you install yourself (see
+:doc:`/installation`). The imports
 still happen lazily inside the methods that need them, so ``import
 monai_physio`` stays lightweight.
 

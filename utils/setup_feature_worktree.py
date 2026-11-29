@@ -18,9 +18,8 @@ Usage:
   py utils/setup_feature_worktree.py my-feature --dependency-mode editable
 
 Dependency modes: 'requirements' reads requirements.txt, 'pyproject' does a bare
-'-e .', and 'editable' does a full '-e .[dev_cuda13]' (staging setuptools/wheel
-and CUDA torch first, since torch-scatter -- a base dependency -- needs them
-preinstalled).
+'-e .', and 'editable' follows the installation guide: CUDA 13 torch,
+torch-scatter (built against that torch) and cuDSS, then a full '-e .[dev]'.
 """
 
 from __future__ import annotations
@@ -433,11 +432,16 @@ def install_dependencies(
         )
 
     elif mode == "editable":
-        # ".[dev_cuda13]" pulls in [cuda13] plus dev/test/docs tooling; torch-
-        # scatter is a base dependency and needs torch and setuptools already
-        # installed, plus --no-build-isolation when it has no matching wheel.
-        # A brand-new venv has neither, so stage the prerequisites first.
+        # The installation guide's sequence: CUDA torch, then torch-scatter
+        # (MeshGraphNet) and cuDSS (the Warp flow solvers), then ".[dev]" with
+        # every extra. torch-scatter does not have a CUDA 13 wheel on every platform; its
+        # source build needs torch and setuptools already installed,
+        # --no-build-isolation, no cached build (the cache does not record the
+        # torch a build was compiled against) and, with MSVC, C++20 and the
+        # conforming preprocessor through CL, unless the caller set CL.
         # This mirrors .github/workflows/nightly-health.yml.
+        if sys.platform == "win32":
+            os.environ.setdefault("CL", "/std:c++20 /Zc:preprocessor")
         print("    Installing build prerequisites (setuptools, wheel)...")
         run(
             uv_pip_install + ["setuptools", "wheel"],
@@ -457,12 +461,22 @@ def install_dependencies(
             cwd=worktree_path,
             description="uv pip install torch (cu130)",
         )
-        print("    Installing the project with the dev_cuda13 extra...")
+        print("    Installing torch-scatter and cuDSS for that torch...")
         run(
-            uv_pip_install
-            + ["-e", ".[dev_cuda13]", "--no-build-isolation-package", "torch-scatter"],
+            uv_pip_install + ["torch-scatter", "--no-build-isolation", "--no-cache"],
             cwd=worktree_path,
-            description="uv pip install -e .[dev_cuda13]",
+            description="uv pip install torch-scatter",
+        )
+        run(
+            uv_pip_install + ["nvidia-cudss-cu13"],
+            cwd=worktree_path,
+            description="uv pip install nvidia-cudss-cu13",
+        )
+        print("    Installing the project with the dev extra...")
+        run(
+            uv_pip_install + ["-e", ".[dev]"],
+            cwd=worktree_path,
+            description="uv pip install -e .[dev]",
         )
 
     else:
@@ -555,8 +569,8 @@ Examples:
             "auto (default): detect from project files. "
             "requirements: use requirements.txt. "
             "pyproject: use pyproject.toml (via a bare editable install). "
-            'editable: editable install with all extras ("-e .[dev_cuda13]", '
-            "staging setuptools/wheel and CUDA torch first; downloads several GB)."
+            'editable: editable install with all extras ("-e .[dev]", '
+            "after CUDA torch, torch-scatter and cuDSS; downloads several GB)."
         ),
     )
 

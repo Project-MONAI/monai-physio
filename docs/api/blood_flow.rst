@@ -85,8 +85,10 @@ saved fields) and ``"run"`` (solver settings and timings). The 3D and FSI
 workflows also accept a ``mesh`` with those keys in place of meshing the
 geometry.
 
-The pressure preconditioner loads the NVIDIA cuDSS library at run time; set
-``CUDSS_LIBRARY`` to its path when it is not found automatically.
+The pressure preconditioner loads the NVIDIA cuDSS library at run time.
+Install the cuDSS wheel for the CUDA version of your PyTorch, as
+:doc:`../installation` describes, or set ``CUDSS_LIBRARY`` to the library's
+path when it is not found automatically.
 
 Module Reference
 ================

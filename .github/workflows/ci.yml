@@ -14,7 +14,8 @@ name: CI
 # - requires_simpleware  -> --run-simpleware  (also implies GPU; Simpleware
 #                           segmentation and tetrahedral-meshing tests)
 # - requires_physicsnemo -> --run-physicsnemo (nvidia-physicsnemo is a base
-#                            dependency; no extra needed)
+#                            dependency; MeshGraphNet also needs the
+#                            user-installed torch-scatter)
 # - tutorial             -> --run-tutorials
 # --run-all enables every bucket above at once.
 # Tests that need external data download it automatically via fixtures.
@@ -97,22 +98,11 @@ jobs:
         python -m pip install --upgrade pip setuptools wheel
 
     - name: Install package with test dependencies
-      # torch-scatter (a base dependency) compiles against torch and needs
-      # build isolation disabled; pip has no per-package flag for this, so
-      # --no-build-isolation applies to the whole install (setuptools/wheel
-      # are already present from the previous step). torch must already be
-      # importable before that build runs, so install it first.
-      # torch's headers require C++20 (std::strong_ordering, designated
-      # initializers, default bit-field member initializers); MSVC defaults to
-      # an older standard and torch-scatter's setup.py does not request C++20
-      # itself. CL is read by cl.exe, CXXFLAGS by gcc/g++; each compiler
-      # ignores the env var meant for the other.
-      env:
-        CL: "/std:c++20"
-        CXXFLAGS: "-std=c++20"
+      # PyTorch first, as the installation guide directs; the fast tests need
+      # neither torch-scatter nor cuDSS, so they are not installed here.
       run: |
         pip install torch
-        pip install -e ".[dev]" --no-build-isolation
+        pip install -e ".[dev]"
 
     - name: Clear pip cache
       run: |
@@ -210,27 +200,29 @@ jobs:
         python -m pip install --upgrade pip setuptools wheel uv
 
     - name: Install package with test dependencies
-      # uv respects [tool.uv.sources], routing torch to pytorch-cu130 for cuda13.
-      # nvidia-physicsnemo/torch-geometric/torch-scatter are base dependencies
-      # (installed unconditionally), so Tutorial 9 and requires_physicsnemo-
-      # marked tests can run on this GPU runner without a separate extra.
-      # torch-scatter compiles against torch and needs --no-build-isolation-
-      # package from the very first install, since it's pulled in as soon as
-      # any extra resolves the base dependencies. The source build is
-      # unavoidable on CUDA 13 -- data.pyg.org publishes no torch-scatter
-      # wheel for it on Windows -- and is only needed at all because
-      # physicsnemo hard-imports torch_scatter instead of using PyG's
-      # native-backed torch_geometric.utils.scatter; see the AI-surrogate
-      # comment in pyproject.toml.
+      # The installation guide's sequence: CUDA PyTorch, then torch-scatter
+      # (MeshGraphNet, for the requires_physicsnemo tests) and cuDSS (the Warp
+      # flow solvers), then the package with every extra.
+      # torch and torchvision come from the cu130 index together, so
+      # torchvision is not resolved from PyPI against another CUDA runtime.
+      # data.pyg.org publishes no Windows torch-scatter wheel for CUDA 13, so
+      # it is built from source against the installed torch, with build
+      # isolation disabled so the build sees that torch, and without uv's
+      # cache, whose cached build does not record the torch it was compiled
+      # against and would be reused after torch changes. torch's headers
+      # require C++20 and CUDA 13's CCCL headers require the conforming
+      # preprocessor; torch-scatter's setup.py adds neither, and cl.exe reads
+      # the CL env var as default flags for every invocation.
       # Invoke via python -m uv so uv targets the active venv interpreter.
-      # torch's headers now require C++20 (std::strong_ordering, designated
-      # initializers, default bit-field member initializers); MSVC defaults to
-      # an older standard, and torch-scatter's setup.py does not add
-      # /std:c++20 itself, so cl.exe rejects the headers. cl.exe reads the CL
-      # env var as default flags for every invocation.
       run: |
-        $env:CL = "/std:c++20"
-        python -m uv pip install -e ".[dev_cuda13]" --no-build-isolation-package torch-scatter
+        python -m uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        $env:CL = "/std:c++20 /Zc:preprocessor"
+        python -m uv pip install torch-scatter --no-build-isolation --no-cache
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        python -m uv pip install nvidia-cudss-cu13
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        python -m uv pip install -e ".[dev]"
 
     - name: Install FireANTs
       # --no-deps: FireANTs pins would otherwise override the CUDA torch stack.
@@ -240,8 +232,8 @@ jobs:
     - name: Assert CUDA is accessible
       run: |
         python -c "
-        import sys, torch, cupy
-        print(f'PyTorch {torch.__version__}  |  CUDA toolkit {torch.version.cuda}  |  CuPy {cupy.__version__}')
+        import sys, torch, torch_scatter
+        print(f'PyTorch {torch.__version__}  |  CUDA toolkit {torch.version.cuda}  |  torch-scatter {torch_scatter.__version__}')
         if not torch.cuda.is_available():
             print('ERROR: torch.cuda.is_available() returned False', file=sys.stderr)
             sys.exit(1)
@@ -249,11 +241,7 @@ jobs:
         if n == 0:
             print('ERROR: torch.cuda.device_count() == 0', file=sys.stderr)
             sys.exit(1)
-        cn = cupy.cuda.runtime.getDeviceCount()
-        if cn == 0:
-            print('ERROR: cupy.cuda.runtime.getDeviceCount() == 0', file=sys.stderr)
-            sys.exit(1)
-        print(f'OK: {n} GPU(s) visible to PyTorch and CuPy')
+        print(f'OK: {n} GPU(s) visible to PyTorch')
         "
 
     - name: List installed packages
@@ -318,22 +306,13 @@ jobs:
         cache: 'pip'
 
     - name: Install dev dependencies
-      # torch-scatter (a base dependency) compiles against torch and needs
-      # setuptools present and build isolation disabled; pip has no
-      # per-package flag for this, so --no-build-isolation applies to the
-      # whole install. torch must already be importable before that build
-      # runs, so install it first. gcc's default C++ standard depends on
-      # version and torch-scatter's setup.py does not request C++20 itself,
-      # so set it explicitly (torch's headers require it).
-      env:
-        CXXFLAGS: "-std=c++20"
       run: |
-        python -m pip install --upgrade pip setuptools
+        python -m pip install --upgrade pip
         # Ruff runs via pre-commit so its version is pinned in one place
         # (.pre-commit-config.yaml); mypy is still invoked directly below.
         pip install pre-commit mypy
         pip install torch
-        pip install -e ".[dev]" --no-build-isolation
+        pip install -e ".[dev]"
 
     - name: Check formatting with Ruff (via pre-commit)
       run: |
@@ -384,11 +363,11 @@ jobs:
 #
 # Self-hosted GPU runner enables ALL buckets via --run-all
 # (--run-gpu --run-slow --run-simpleware --run-physicsnemo --run-tutorials).
-# That runner installs [dev_cuda13] (nvidia-physicsnemo is a base dependency;
-# the netgen extra is included, so the netgen meshing tests in
-# tests/test_contour_mesh_extraction.py::TestExtractLabelTetrahedraExternal run there;
-# the aorta extra is included, so the monai_physio.aorta tests and Tutorials
-# 19-21 run there).
+# That runner installs CUDA 13 PyTorch, torch-scatter and cuDSS, then [dev]
+# (nvidia-physicsnemo is a base dependency; [dev] includes the aorta extra and
+# through it netgen, so the netgen meshing tests in
+# tests/test_contour_mesh_extraction.py::TestExtractLabelTetrahedraExternal,
+# the monai_physio.aorta tests and Tutorials 19-21 run there).
 #
 # To run tutorial tests (manual only, slow):
 #   pytest tests/test_tutorials.py -v --run-tutorials

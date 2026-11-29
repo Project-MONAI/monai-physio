@@ -10,11 +10,11 @@ build:
     python: "3.11"
   jobs:
     post_create_environment:
-      # Install uv for faster dependency installation
-      - pip install uv
-    post_install:
-      # Install torch with CUDA support (CPU version for docs build)
-      - uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+      # PyTorch first, as the installation guide directs. The CPU build is
+      # enough for the docs (conf.py mocks torch) and keeps the default PyPI
+      # torch, a multi-GB CUDA build on Linux, from being pulled in when the
+      # package is installed below. torch-scatter and cuDSS are not needed.
+      - python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
 
 # Sphinx configuration
 sphinx:
@@ -22,16 +22,15 @@ sphinx:
   configuration: docs/conf.py
   fail_on_warning: false
 
-# Python configuration
+# Python configuration: the dev extra carries Sphinx and its extensions.
 python:
   install:
     - method: pip
       path: .
       extra_requirements:
-        - docs
+        - dev
 
 # Formats to build (PDF, ePub, HTML)
 formats:
   - pdf
   - epub
-
