@@ -69,6 +69,10 @@ acceptance criteria, dependencies, status, ownership and supporting references.
 - **Benefit:** Researchers can reproduce simulation-to-training experiments and
   quantify surrogate error.
   See [#164](https://github.com/Project-MONAI/monai-physio/issues/164).
+- **Progress:** `monai_physio.aorta` and Tutorials 19-21 simulate aortic blood
+  flow in Warp (1D, rigid 3D and fluid-structure) from an aorta labelmap
+  ([#194](https://github.com/Project-MONAI/monai-physio/pull/194)). The training
+  data sweep, the AI surrogate and its evaluation remain.
 
 ### MP-011: Characterize existing physiological motion models
 
