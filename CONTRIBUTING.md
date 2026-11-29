@@ -35,7 +35,7 @@ Thank you for your interest in contributing to MONAI Physio! This guide will hel
 4. **Install in development mode**:
 
    ```bash
-   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+   pip install torch==2.11.0 torchvision --index-url https://download.pytorch.org/whl/cu128
    pip install torch-scatter --only-binary torch-scatter -f https://data.pyg.org/whl/torch-2.11.0+cu128.html
    pip install nvidia-cudss-cu12
    pip install -e ".[dev]"

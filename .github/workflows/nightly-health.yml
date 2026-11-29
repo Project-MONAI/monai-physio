@@ -102,9 +102,8 @@ jobs:
       - name: Install uv and package
         # Invoke via python -m uv so uv targets the active venv interpreter.
         # The installation guide's sequence: CUDA PyTorch, then torch-scatter
-        # (MeshGraphNet, for --run-physicsnemo: Tutorial 9 and any tests marked
-        # requires_physicsnemo) and cuDSS (the Warp flow solvers), then the
-        # package with every extra.
+        # (MeshGraphNet, for --run-physicsnemo and the MeshGraphNet tutorials)
+        # and cuDSS (the Warp flow solvers), then the package with every extra.
         #
         # torch and torchvision both come from the pytorch-cu130 index, so
         # torchvision is not resolved from PyPI against a different CUDA
@@ -116,7 +115,9 @@ jobs:
         # build time, but declares neither torch nor setuptools as a build
         # dependency, so the build runs with isolation disabled and the venv,
         # with setuptools, wheel and torch already installed, is the build
-        # environment.
+        # environment. uv's cache is bypassed for it: a cached build does not
+        # record the torch it was compiled against and would be reused after
+        # the cu130 torch changes.
         #
         # PowerShell does not abort a multi-line run block when a native command
         # exits non-zero, so each install is checked explicitly. Otherwise a
@@ -136,7 +137,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -c "import torch; print(f'build-time torch {torch.__version__} (CUDA {torch.version.cuda})')"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -m uv pip install torch-scatter --no-build-isolation
+          python -m uv pip install torch-scatter --no-build-isolation --no-cache
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m uv pip install nvidia-cudss-cu13
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

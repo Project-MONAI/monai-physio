@@ -338,12 +338,14 @@ uv pip install -e ".[dev_cuda12]" --torch-backend=cu128 -f https://data.pyg.org/
 **After**
 
 ```bash
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+pip install torch==2.11.0 torchvision --index-url https://download.pytorch.org/whl/cu128
 pip install torch-scatter --only-binary torch-scatter -f https://data.pyg.org/whl/torch-2.11.0+cu128.html  # MeshGraphNet
 pip install nvidia-cudss-cu12  # Warp flow solvers
-pip install monai-physio       # or, from a source checkout: pip install -e ".[dev]"
+pip install --upgrade monai-physio  # or, from a source checkout: pip install -e ".[dev]"
 ```
 
+`dev` now includes `netgen-mesher`, which has no Linux aarch64 wheel; on
+that platform install `pip install -e .` plus the dev tools you need.
 Existing environments keep working: an installed `torch-scatter` stays
 installed, and CuPy can be removed with `pip uninstall cupy-cuda12x` (or
 `cupy-cuda13x`).

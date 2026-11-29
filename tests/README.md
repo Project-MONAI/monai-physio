@@ -173,7 +173,8 @@ tests.
   tetrahedral meshing). Opt in: `--run-simpleware`. (Combine with
   `--run-gpu`, and `--run-slow` for the segmentation tests.)
 - `@pytest.mark.requires_physicsnemo` - Tests needing PhysicsNeMo (a base
-  dependency, requires Python >= 3.11). Opt in: `--run-physicsnemo`.
+  dependency, requires Python >= 3.11); MeshGraphNet tests also need the
+  user-installed `torch-scatter`. Opt in: `--run-physicsnemo`.
 - `@pytest.mark.tutorial` - Tutorial scripts run end-to-end (SLOW, never in
   CI). Opt in: `--run-tutorials`.
 

@@ -25,7 +25,7 @@ example, with CUDA 12.8 PyTorch 2.11:
 
 .. code-block:: bash
 
-   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+   pip install torch==2.11.0 torchvision --index-url https://download.pytorch.org/whl/cu128
    # AI surrogates (MeshGraphNet): torch-scatter matching that PyTorch
    pip install torch-scatter --only-binary torch-scatter -f https://data.pyg.org/whl/torch-2.11.0+cu128.html
    # Fluid simulation: cuDSS for that CUDA major version

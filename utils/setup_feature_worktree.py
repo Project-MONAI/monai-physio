@@ -435,8 +435,13 @@ def install_dependencies(
         # The installation guide's sequence: CUDA torch, then torch-scatter
         # (MeshGraphNet) and cuDSS (the Warp flow solvers), then ".[dev]" with
         # every extra. torch-scatter has no CUDA 13 wheel on every platform; its
-        # source build needs torch and setuptools already installed and
-        # --no-build-isolation. This mirrors .github/workflows/nightly-health.yml.
+        # source build needs torch and setuptools already installed,
+        # --no-build-isolation, no cached build (the cache does not record the
+        # torch a build was compiled against) and, with MSVC, C++20 and the
+        # conforming preprocessor through CL, unless the caller set CL.
+        # This mirrors .github/workflows/nightly-health.yml.
+        if sys.platform == "win32":
+            os.environ.setdefault("CL", "/std:c++20 /Zc:preprocessor")
         print("    Installing build prerequisites (setuptools, wheel)...")
         run(
             uv_pip_install + ["setuptools", "wheel"],
@@ -458,7 +463,7 @@ def install_dependencies(
         )
         print("    Installing torch-scatter and cuDSS for that torch...")
         run(
-            uv_pip_install + ["torch-scatter", "--no-build-isolation"],
+            uv_pip_install + ["torch-scatter", "--no-build-isolation", "--no-cache"],
             cwd=worktree_path,
             description="uv pip install torch-scatter",
         )

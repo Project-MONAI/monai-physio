@@ -185,8 +185,8 @@ class ProcessPhysicsNemo:
             raise ImportError(
                 "MeshGraphNet requires torch-scatter built for the installed "
                 "torch. Install it from the PyTorch Geometric wheel index, e.g. "
-                "pip install torch-scatter -f "
-                "https://data.pyg.org/whl/torch-<torch version>+<cuda>.html, "
+                "pip install torch-scatter --only-binary torch-scatter -f "
+                "https://data.pyg.org/whl/torch-<major>.<minor>.0+<cuda>.html, "
                 "or build it as described under 'Building torch-scatter' in "
                 "the installation guide."
             )

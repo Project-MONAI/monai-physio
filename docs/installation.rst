@@ -45,17 +45,21 @@ for example:
 
 .. code-block:: bash
 
-   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+   pip install torch==2.11.0 torchvision --index-url https://download.pytorch.org/whl/cu128
 
 MONAI Physio uses whichever PyTorch is installed; installing it first is what
 gives you a CUDA build (``pip install monai-physio`` alone takes PyTorch from
 PyPI, which is CPU-only on Windows).
 
-**2. torch-scatter - for the AI surrogates** (PhysicsNeMo MeshGraphNet,
-Tutorial 9). It is a compiled extension that must match your PyTorch build.
-Prebuilt wheels are on the PyTorch Geometric index, one page per PyTorch
-version and CUDA build. Take both from ``torch.__version__`` (for example
-``2.11.0+cu128``):
+**2. torch-scatter - for the AI surrogates.** PhysicsNeMo's MeshGraphNet
+needs it for training and for every inference that uses a trained
+MeshGraphNet, including motion inference with
+:class:`~monai_physio.WorkflowInferMovement`: Tutorials 9 to 15, 17 and 18.
+It is a compiled extension that must match your PyTorch build. Prebuilt
+wheels are on the PyTorch Geometric index, one page per PyTorch minor version
+and CUDA build, named ``torch-<major>.<minor>.0+<cuda>.html``; take the
+version and CUDA build from ``torch.__version__`` (for ``2.11.0+cu128`` or
+``2.11.1+cu128``, the page is ``torch-2.11.0+cu128.html``):
 
 .. code-block:: bash
 
@@ -122,12 +126,15 @@ installed PyTorch. The build needs:
 * a CUDA toolkit whose ``nvcc`` is on ``PATH`` and matches the CUDA version
   of PyTorch (``torch.version.cuda``); see `CUDA Installation`_;
 * a C++ toolchain: MSVC Build Tools on Windows, gcc/g++ on Linux;
-* build isolation disabled, so the build sees the installed PyTorch.
+* build isolation disabled, so the build sees the installed PyTorch;
+* the wheel cache bypassed, because pip's cache does not record the PyTorch a
+  cached ``torch-scatter`` build was compiled against and would otherwise
+  reuse one built for a different PyTorch.
 
 .. code-block:: bash
 
    pip install setuptools wheel
-   pip install torch-scatter --no-build-isolation
+   pip install torch-scatter --no-build-isolation --no-cache-dir
 
 On Windows, run this from a plain shell rather than an MSVC developer prompt
 (or set ``DISTUTILS_USE_SDK=1`` in one), and first set
@@ -175,6 +182,10 @@ extra:
 
    pip install -e ".[dev]"
 
+``dev`` includes ``[aorta]`` and ``[netgen]``, so it cannot install on Linux
+aarch64, where ``netgen-mesher`` publishes no wheel. There, run
+``pip install -e .`` and install the tools listed under *Development Tools*
+below that you need; the netgen and aorta tests skip without ``netgen-mesher``.
 Development Tools
 ==================
 
@@ -294,7 +305,13 @@ To verify that the installed PyTorch is a CUDA build that runs on your GPU:
    print(f"CUDA available: {torch.cuda.is_available()}")
    print(f"CUDA version: {torch.version.cuda}")
    print(torch.ones(1, device="cuda") + 1)  # fails if the build lacks kernels for this GPU
-   import torch_scatter  # if installed: fails if torch-scatter does not match torch
+
+If you installed ``torch-scatter`` (step 2), also check that it matches the
+installed PyTorch:
+
+.. code-block:: python
+
+   import torch_scatter  # fails if torch-scatter was built for another PyTorch
 
 Troubleshooting
 ===============

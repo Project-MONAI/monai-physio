@@ -14,7 +14,8 @@ name: CI
 # - requires_simpleware  -> --run-simpleware  (also implies GPU; Simpleware
 #                           segmentation and tetrahedral-meshing tests)
 # - requires_physicsnemo -> --run-physicsnemo (nvidia-physicsnemo is a base
-#                            dependency; no extra needed)
+#                            dependency; MeshGraphNet also needs the
+#                            user-installed torch-scatter)
 # - tutorial             -> --run-tutorials
 # --run-all enables every bucket above at once.
 # Tests that need external data download it automatically via fixtures.
@@ -200,24 +201,24 @@ jobs:
 
     - name: Install package with test dependencies
       # The installation guide's sequence: CUDA PyTorch, then torch-scatter
-      # (MeshGraphNet, for Tutorial 9 and the requires_physicsnemo tests) and
-      # cuDSS (the Warp flow solvers), then the package with every extra.
+      # (MeshGraphNet, for the requires_physicsnemo tests) and cuDSS (the Warp
+      # flow solvers), then the package with every extra.
       # torch and torchvision come from the cu130 index together, so
       # torchvision is not resolved from PyPI against another CUDA runtime.
       # data.pyg.org publishes no Windows torch-scatter wheel for CUDA 13, so
       # it is built from source against the installed torch, with build
-      # isolation disabled so the build sees that torch. torch's headers
-      # require C++20 (std::strong_ordering, designated initializers, default
-      # bit-field member initializers); MSVC defaults to an older standard,
-      # and torch-scatter's setup.py does not add /std:c++20 itself, so
-      # cl.exe rejects the headers. cl.exe reads the CL env var as default
-      # flags for every invocation.
+      # isolation disabled so the build sees that torch, and without uv's
+      # cache, whose cached build does not record the torch it was compiled
+      # against and would be reused after torch changes. torch's headers
+      # require C++20 and CUDA 13's CCCL headers require the conforming
+      # preprocessor; torch-scatter's setup.py adds neither, and cl.exe reads
+      # the CL env var as default flags for every invocation.
       # Invoke via python -m uv so uv targets the active venv interpreter.
       run: |
         python -m uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-        $env:CL = "/std:c++20"
-        python -m uv pip install torch-scatter --no-build-isolation
+        $env:CL = "/std:c++20 /Zc:preprocessor"
+        python -m uv pip install torch-scatter --no-build-isolation --no-cache
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         python -m uv pip install nvidia-cudss-cu13
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

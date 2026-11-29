@@ -88,7 +88,7 @@ which runs on Turing (compute capability 7.5) through Blackwell GPUs:
 
 .. code-block:: bash
 
-   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+   pip install torch==2.11.0 torchvision --index-url https://download.pytorch.org/whl/cu128
    pip install torch-scatter --only-binary torch-scatter -f https://data.pyg.org/whl/torch-2.11.0+cu128.html
    pip install nvidia-cudss-cu12
    pip install monai-physio
@@ -101,7 +101,10 @@ To check the result:
 
 A version ending in ``+cpu``, ``False``, or an ``OSError`` from
 ``torch_scatter`` means PyTorch is not the intended CUDA build or
-``torch-scatter`` does not match it; reinstall both as above.
+``torch-scatter`` does not match it; reinstall both as above. If you built
+``torch-scatter`` from source, rebuild it with ``--no-cache-dir`` as in
+:ref:`building-torch-scatter`, so pip does not reuse a build made for a
+different PyTorch.
 
 Verify the active CUDA version before reinstalling:
 

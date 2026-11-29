@@ -56,11 +56,13 @@ jobs:
         sudo rm -rf /var/lib/apt/lists/*
         
     - name: Install dependencies
-      # PyTorch first, as the installation guide directs; the docs build needs
-      # neither torch-scatter nor cuDSS.
+      # PyTorch first, as the installation guide directs. The CPU build is
+      # enough for the docs (conf.py mocks torch) and avoids downloading the
+      # multi-GB CUDA build PyPI serves on Linux, as in .readthedocs.yaml. The
+      # docs build needs neither torch-scatter nor cuDSS.
       run: |
         python -m pip install --upgrade pip uv
-        uv pip install --system torch
+        uv pip install --system torch torchvision --index-url https://download.pytorch.org/whl/cpu
         uv pip install --system -e ".[dev]"
 
     - name: Clear pip cache
