@@ -15,7 +15,6 @@ from pathlib import Path
 import pytest
 from parameters_base import ParametersBase
 from parameters_chest_3d_ct import CHEST_3D_CT
-from parameters_dirlab_lung_4d_ct import DIRLAB_LUNG_4D_CT
 from parameters_duke_heart_4d_labelmaps import DUKE_HEART_4D_LABELMAPS
 from parameters_duke_heart_4d_labelmaps_physics import DUKE_HEART_4D_LABELMAPS_PHYSICS
 from parameters_kcl_heart_4d_meshes import KCL_HEART_4D_MESHES
@@ -36,14 +35,11 @@ _ROOTS = [
 ]
 
 # Every parameters module a tutorial imports, plus the bare base the tutorials
-# with no dataset-specific module use.  DIRLAB_LUNG_4D_CT is kept alongside
-# TCIA_LUNG_4D_CT even though no tutorial imports it anymore: the module, and the
-# DirLab-4DCT data it describes, are still kept for experiments/.
+# with no dataset-specific module use.
 _PARAMETERS = [
     ParametersBase(),
     DUKE_HEART_4D_LABELMAPS,
     DUKE_HEART_4D_LABELMAPS_PHYSICS,
-    DIRLAB_LUNG_4D_CT,
     TCIA_LUNG_4D_CT,
     KCL_HEART_4D_MESHES,
     SLICER_HEART_4D_CT,

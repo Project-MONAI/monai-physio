@@ -4,8 +4,7 @@ The dataset-specific parameter modules, each named after the data source its
 tutorials read (:mod:`parameters_slicer_heart_4d_ct`,
 :mod:`parameters_kcl_heart_4d_meshes`, :mod:`parameters_duke_heart_4d_labelmaps`,
 :mod:`parameters_duke_heart_4d_labelmaps_physics`,
-:mod:`parameters_tcia_lung_4d_ct`, :mod:`parameters_dirlab_lung_4d_ct`,
-:mod:`parameters_chest_3d_ct`), derive from :class:`ParametersBase`, so a
+:mod:`parameters_tcia_lung_4d_ct`, :mod:`parameters_chest_3d_ct`), derive from :class:`ParametersBase`, so a
 tutorial resolves every path through the same object it already imports for
 its label ids and iteration counts. A tutorial
 that needs only the roots -- one that reads a dataset no shape model is built
