@@ -35,6 +35,16 @@
        <h2>Predict Lung Motion From a Single Chest CT</h2>
        <p>A self-contained demo: fit the shape model and predict motion with a pretrained network, nothing else to run first.</p>
      </a>
+     <a class="mphysio-card" href="tutorials.html#tutorial-00-duke-heart-demo-predict-cardiac-motion-from-one-labelmap-frame">
+       <span class="mphysio-card__number">00</span>
+       <h2>Predict Cardiac Motion From One Labelmap Frame</h2>
+       <p>A self-contained demo: fit the heart shape model, predict a cardiac cycle with a pretrained network and score it against the acquired frames.</p>
+     </a>
+     <a class="mphysio-card" href="tutorials.html#tutorial-00-duke-heart-pinn-demo-physics-informed-cardiac-motion-and-stress">
+       <span class="mphysio-card__number">00</span>
+       <h2>Physics-Informed Cardiac Motion and Stress</h2>
+       <p>A self-contained demo: predict with pretrained physics-informed and ablation networks, compare them, and export the motion colored by von Mises stress.</p>
+     </a>
      <a class="mphysio-card" href="tutorials.html#tutorial-1-gated-4d-ct-to-animated-usd">
        <span class="mphysio-card__number">01</span>
        <h2>Gated 4D CT to Animated USD</h2>
@@ -100,6 +110,46 @@
        <h2>Breathe and Beat a Static Clinical CT</h2>
        <p>Animate one ungated breath-hold scan with both rhythms, from two networks at once.</p>
      </a>
+     <a class="mphysio-card" href="tutorials.html#tutorial-14-sweep-the-shape-parameters">
+       <span class="mphysio-card__number">14</span>
+       <h2>Sweep the Shape Parameters</h2>
+       <p>Re-infer and rescore over a grid of PCA coefficients, to see how far the motion moves with them.</p>
+     </a>
+     <a class="mphysio-card" href="tutorials.html#tutorial-15-leave-one-out-cross-validation">
+       <span class="mphysio-card__number">15</span>
+       <h2>Leave-One-Out Cross-Validation</h2>
+       <p>Rebuild the model, refit, retrain and rescore once per fold, for a spread rather than a number.</p>
+     </a>
+     <a class="mphysio-card" href="tutorials.html#tutorial-16-build-a-volumetric-shape-model-of-the-myocardium">
+       <span class="mphysio-card__number">16</span>
+       <h2>Build a Volumetric Shape Model of the Myocardium</h2>
+       <p>Fill the mean surface with tetrahedra so a strain energy has a deformation gradient to act on.</p>
+     </a>
+     <a class="mphysio-card" href="tutorials.html#tutorial-17-train-a-mechanics-aware-cardiac-motion-surrogate">
+       <span class="mphysio-card__number">17</span>
+       <h2>Train a Mechanics-Aware Cardiac Motion Surrogate</h2>
+       <p>Add a neo-Hookean strain energy to the displacement loss, and train an unweighted ablation to isolate it.</p>
+     </a>
+     <a class="mphysio-card" href="tutorials.html#tutorial-18-predict-myocardial-motion-and-the-stress-it-implies">
+       <span class="mphysio-card__number">18</span>
+       <h2>Predict Myocardial Motion and the Stress It Implies</h2>
+       <p>Score the physics-informed surrogate against its ablation and export the motion colored by von Mises stress.</p>
+     </a>
+     <a class="mphysio-card" href="tutorials.html#tutorial-19-1d-rigid-wall-blood-flow-in-the-tutorial-13-aorta">
+       <span class="mphysio-card__number">19</span>
+       <h2>1D Rigid-Wall Blood Flow in the Tutorial 13 Aorta</h2>
+       <p>Drive the aorta with the heart's own ejection and read out pressure, flow split and velocity along its centerline.</p>
+     </a>
+     <a class="mphysio-card" href="tutorials.html#tutorial-20-3d-rigid-wall-blood-flow-in-the-tutorial-13-aorta">
+       <span class="mphysio-card__number">20</span>
+       <h2>3D Rigid-Wall Blood Flow in the Tutorial 13 Aorta</h2>
+       <p>Solve the full 3D velocity and pressure fields of the same aorta on the GPU and compare them with the 1D model.</p>
+     </a>
+     <a class="mphysio-card" href="tutorials.html#tutorial-21-3d-blood-flow-with-a-moving-aortic-wall-in-the-tutorial-13-aorta">
+       <span class="mphysio-card__number">21</span>
+       <h2>3D Blood Flow With a Moving Aortic Wall in the Tutorial 13 Aorta</h2>
+       <p>Couple the 3D flow to an elastic aortic wall and measure its bulge, distensibility and pulse-wave speed.</p>
+     </a>
    </section>
 
    <section class="mphysio-topic-section" aria-label="Documentation topics">
@@ -118,7 +168,7 @@
        </a>
        <a class="mphysio-topic-card" href="tutorials.html">
          <h3>Tutorials &amp; Examples</h3>
-         <p>Runnable scripts covering cardiac, lung, segmentation, and USD tasks, with the inner workflow-class calls each one makes.</p>
+         <p>Runnable scripts covering cardiac, lung, segmentation, blood-flow and USD tasks, with the inner workflow-class calls each one makes.</p>
        </a>
        <a class="mphysio-topic-card" href="cli_scripts/overview.html">
          <h3>CLI Workflows</h3>

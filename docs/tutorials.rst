@@ -11,7 +11,7 @@ Tutorials
      <p class="mphysio-kicker">MONAI Physio tutorials</p>
      <h1>From a CT scan to an animated digital twin</h1>
      <p>
-       Eighteen numbered stages across 37 Python scripts.
+       Twenty-one numbered stages across 40 Python scripts.
        Each one drives the real workflow classes end-to-end on downloadable
        data, shows what it produced, and ends with the handful of constants
        to change so it runs on your own scans. New to the toolkit? Tutorial 00
