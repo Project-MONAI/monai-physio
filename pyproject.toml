@@ -316,7 +316,6 @@ module = [
   "parameters_chest_3d_ct",
   "parameters_duke_heart_4d_labelmaps",
   "parameters_duke_heart_4d_labelmaps_physics",
-  "parameters_dirlab_lung_4d_ct",
   "parameters_kcl_heart_4d_meshes",
   "parameters_slicer_heart_4d_ct",
   "parameters_tcia_lung_4d_ct",

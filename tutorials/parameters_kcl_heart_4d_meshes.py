@@ -4,12 +4,11 @@ Tutorial 6 builds the heart shape model from the KCL meshes and Tutorial 7 fits
 it to a DIR-Lab patient CT.  The Slicer-Heart-CT tutorials read
 :mod:`parameters_slicer_heart_4d_ct` instead.
 
-Mirrors :mod:`parameters_dirlab_lung_4d_ct` for the heart use cases, and carries
-different values: the heart is registered with a much tighter mask than the
-lungs, so its distance maps saturate over a correspondingly shorter radius.
-That is why the heart has its own distance-map finetuning tutorial rather than
-reusing the lung one's weights -- the two organs' distance maps do not share an
-intensity distribution.
+The heart is registered with a much tighter mask than the lungs, so its
+distance maps saturate over a correspondingly shorter radius. That is why the
+heart has its own distance-map finetuning tutorial rather than reusing lung
+weights -- the two organs' distance maps do not share an intensity
+distribution.
 
 The shape-model files the tutorials read and write live here too, so that
 Tutorial 6 writes the model where Tutorial 7 looks for it.  Every path hangs off
