@@ -1815,5 +1815,98 @@ def test_tutorial_4_frame_writes_every_output(tmp_path: Path) -> None:
     assert all(0.0 <= value < 1.0 for value in displacements)
 
 
+def test_tetrahedra_arrays_and_boundary_faces() -> None:
+    """Two tetrahedra sharing a face: six outward boundary faces, volume 1/2.
+
+    The second tetrahedron is given negatively oriented and comes back
+    positive; the unit corner tetrahedron and its neighbour enclose 1/6 and
+    2/6.
+    """
+    points = np.array(
+        [[0.0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 1]], dtype=np.float64
+    )
+    grid = pv.UnstructuredGrid(
+        {pv.CellType.TETRA: np.array([[0, 1, 2, 3], [2, 1, 3, 4]])}, points
+    )
+    array_points, tetrahedra = ProcessVolumetricMesh.tetrahedra_arrays(grid)
+    np.testing.assert_array_equal(tetrahedra, [[0, 1, 2, 3], [1, 2, 3, 4]])
+    corners = array_points[tetrahedra]
+    assert np.all(np.linalg.det(corners[:, 1:] - corners[:, :1]) > 0)
+
+    faces = ProcessVolumetricMesh.boundary_faces(tetrahedra)
+    assert len(faces) == 6
+    assert {1, 2, 3} not in [set(face) for face in faces.tolist()]
+    assert ProcessVolumetricMesh.enclosed_volume(points, faces) == pytest.approx(0.5)
+
+
+def test_shared_faces_match_coordinates_not_indices() -> None:
+    """Triangles are matched by vertex coordinates across differently numbered meshes."""
+    points = np.array([[0.0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]])
+    faces = ProcessVolumetricMesh.boundary_faces(np.array([[0, 1, 2, 3]]))
+    order = np.array([3, 1, 0, 2])
+    other_points = points[order]
+    renumber = np.argsort(order)
+    other_faces = renumber[faces[:2]][:, ::-1]
+    shared = ProcessVolumetricMesh.shared_faces(
+        points, faces, [(other_points, other_faces)]
+    )
+    np.testing.assert_array_equal(shared, [True, True, False, False])
+
+
+def test_face_keys_do_not_overflow_int32_ids() -> None:
+    """32-bit ids give the same keys as 64-bit ones, above 2**31."""
+    faces = np.array([[0, 1, 2]])
+    ids = np.array([2**21 - 1, 2**21 - 2, 2**21 - 3])
+    # The ids are sorted before packing, smallest in the high bits.
+    expected = ((2**21 - 3) << 42) | ((2**21 - 2) << 21) | (2**21 - 1)
+    keys32 = ProcessVolumetricMesh.face_keys(ids.astype(np.int32), faces)
+    np.testing.assert_array_equal(keys32, [expected])
+    with pytest.raises(ValueError, match=r"2\*\*21"):
+        ProcessVolumetricMesh.face_keys(np.array([0, 1, 2**21]), faces)
+
+
+def test_shared_faces_with_no_other_mesh_is_all_false() -> None:
+    """No other mesh holds any triangle."""
+    points = np.array([[0.0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]])
+    faces = ProcessVolumetricMesh.boundary_faces(np.array([[0, 1, 2, 3]]))
+    shared = ProcessVolumetricMesh.shared_faces(points, faces, [])
+    np.testing.assert_array_equal(shared, [False] * 4)
+
+
+def test_tetrahedra_arrays_rejects_flat_tetrahedra() -> None:
+    """A tetrahedron with four coplanar corners has no orientation."""
+    points = np.array([[0.0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]])
+    grid = pv.UnstructuredGrid({pv.CellType.TETRA: np.array([[0, 1, 2, 3]])}, points)
+    with pytest.raises(ValueError, match="zero volume"):
+        ProcessVolumetricMesh.tetrahedra_arrays(grid)
+
+
+def test_tetrahedron_edges_and_triangle_nodes() -> None:
+    """Two tetrahedra sharing a face have nine sorted edges; P2 face nodes."""
+    tetrahedra = np.array([[0, 1, 2, 3], [1, 2, 3, 4]])
+    edges = ProcessVolumetricMesh.tetrahedron_edges(tetrahedra)
+    np.testing.assert_array_equal(
+        edges,
+        [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [1, 4], [2, 3], [2, 4], [3, 4]],
+    )
+    nodes = ProcessVolumetricMesh.triangle_nodes(np.array([[3, 2, 4]]), edges, 5)
+    # Vertices, then the edge nodes of 3-2, 2-4 and 4-3, numbered 5 + edge.
+    np.testing.assert_array_equal(nodes, [[3, 2, 4, 5 + 6, 5 + 7, 5 + 8]])
+
+
+def test_triangle_nodes_with_int32_indices_of_a_large_mesh() -> None:
+    """int32 indices whose edge keys exceed int32 keep their P2 edge nodes."""
+    vertex_count = 50_000
+    tetrahedra = np.array([[0, 1, 49_998, 49_999]], dtype=np.int32)
+    edges = ProcessVolumetricMesh.tetrahedron_edges(tetrahedra)
+    faces = np.array([[1, 49_998, 49_999]], dtype=np.int32)
+    nodes = ProcessVolumetricMesh.triangle_nodes(faces, edges, vertex_count)
+    # Edges sorted: 0-1, 0-49998, 0-49999, 1-49998, 1-49999, 49998-49999.
+    np.testing.assert_array_equal(
+        nodes,
+        [[1, 49_998, 49_999, vertex_count + 3, vertex_count + 5, vertex_count + 4]],
+    )
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v", "-s"])

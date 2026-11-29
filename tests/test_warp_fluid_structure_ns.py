@@ -1,4 +1,4 @@
-"""Quasi-Newton update and analytic straight-tube checks of the Warp FSI classes."""
+"""Quasi-Newton update and coupled straight-tube checks of WarpFluidStructureNS."""
 
 from types import SimpleNamespace
 from typing import Any
@@ -7,19 +7,23 @@ import numpy as np
 import pytest
 import torch
 import warp as wp
-from scipy.spatial import Delaunay
 from scipy.special import jv
 
-from monai_physio.warp_fluid_structure import (
-    WarpFluidStructure,
-    WarpHyperelasticWall,
-    quasi_newton_update,
-)
-from monai_physio.warp_navier_stokes import WarpNavierStokes, Windkessel
-from tests.test_warp_navier_stokes import disk, extrude, outer_faces, require_cudss
+from monai_physio.process_flow_boundaries import Windkessel
+from monai_physio.warp_flow_ns import WarpFlowNS
+from monai_physio.warp_fluid_structure_ns import WarpFluidStructureNS
 
-RADIUS, THICKNESS, LENGTH = 0.005, 0.001, 0.1
-YOUNG, POISSON, DENSITY, VISCOSITY = 1e5, 0.45, 1060.0, 0.004
+from .test_warp_flow_ns import outer_faces, require_cudss
+from .test_warp_hyperelastic_wall import (
+    DENSITY,
+    LENGTH,
+    RADIUS,
+    VISCOSITY,
+    compact,
+    lame_compliance,
+    tube_mesh,
+    tube_wall,
+)
 
 
 def solve_linear_fixed_point(
@@ -28,7 +32,7 @@ def solve_linear_fixed_point(
     columns: list[tuple[torch.Tensor, torch.Tensor, int]],
     step: int,
 ) -> int:
-    """Iterations to solve x = offset - matrix x as WarpFluidStructure.step does.
+    """Iterations to solve x = offset - matrix x as WarpFluidStructureNS.step does.
 
     The response ``offset - matrix x`` stands in for the fluid and wall
     solves. Returns the number of response evaluations needed to reach a
@@ -46,7 +50,9 @@ def solve_linear_fixed_point(
         if last is not None:
             columns.insert(0, (residual - last[0], response - last[1], step))
         last = residual, response
-        guess = guess + quasi_newton_update(residual, columns, 0.1, 1e-2)
+        guess = guess + WarpFluidStructureNS.quasi_newton_update(
+            residual, columns, 0.1, 1e-2
+        )
     return 200
 
 
@@ -77,7 +83,7 @@ def test_quasi_newton_filters_dependent_columns() -> None:
     generator = torch.Generator().manual_seed(1)
     v, w, residual = torch.randn(3, 5, generator=generator, dtype=torch.float64)
     columns = [(v, w, 0), (v.clone(), w.clone(), 0), (torch.zeros_like(v), w, 0)]
-    update = quasi_newton_update(residual, columns, 0.1, 1e-2)
+    update = WarpFluidStructureNS.quasi_newton_update(residual, columns, 0.1, 1e-2)
     assert len(columns) == 1
     c = -(v @ residual) / (v @ v)
     expected = 0.1 * residual + (w - 0.9 * v) * c
@@ -90,7 +96,7 @@ def test_quasi_newton_keeps_at_most_residual_length_columns() -> None:
     v, w = torch.randn(2, 2, 3, generator=generator, dtype=torch.float64)
     residual = torch.randn(2, generator=generator, dtype=torch.float64)
     columns = [(v[:, k], w[:, k], 0) for k in range(3)]
-    update = quasi_newton_update(residual, columns, 0.1, 1e-2)
+    update = WarpFluidStructureNS.quasi_newton_update(residual, columns, 0.1, 1e-2)
     assert len(columns) == 2
     c = torch.linalg.solve(v[:, :2], -residual)
     torch.testing.assert_close(update, 0.1 * residual + (w - 0.9 * v)[:, :2] @ c)
@@ -153,7 +159,7 @@ def test_capped_step_keeps_best_iterate_and_drops_all_columns(
     so the next step starts without reused columns.
     """
     solvers = ScriptedSolvers([1e-3, 1e-5, 1e-2, 1e-4])
-    coupled = WarpFluidStructure.__new__(WarpFluidStructure)
+    coupled = WarpFluidStructureNS.__new__(WarpFluidStructureNS)
     coupled.fluid = coupled.wall = solvers  # type: ignore[assignment]
     coupled.relaxation, coupled.filter_tolerance, coupled.reuse = 0.1, 1e-2, 2
     coupled.tolerance = coupled.absolute_tolerance = 0.0
@@ -179,58 +185,6 @@ def test_capped_step_keeps_best_iterate_and_drops_all_columns(
     assert coupled.columns == []
 
 
-def compact(tets: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Return the used vertex ids and the tetrahedra renumbered over them."""
-    ids, inverse = np.unique(tets, return_inverse=True)
-    return ids, inverse.reshape(tets.shape)
-
-
-def tube_mesh(
-    rings: int = 4, wall_rings: int = 2, layers: int = 25
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Structured blood core and wall annulus extruded along z.
-
-    Returns the shared points and the fluid and wall tetrahedra (about 10k
-    each with the defaults).
-    """
-    core = disk(RADIUS, rings)
-    rim = core[-8 * rings :]
-    xy = np.concatenate(
-        [core]
-        + [
-            rim * (1 + THICKNESS / RADIUS * k / wall_rings)
-            for k in range(1, wall_rings + 1)
-        ]
-    )
-    triangles = np.sort(Delaunay(xy).simplices, axis=1)
-    radial = np.linalg.norm(xy, axis=1)[triangles]
-    fluid = np.all(radial < RADIUS * (1 + 1e-9), axis=1)
-    assert np.all(fluid ^ np.all(radial > RADIUS * (1 - 1e-9), axis=1))
-    points, fluid_tets = extrude(xy, triangles[fluid], LENGTH, layers)
-    return points, fluid_tets, extrude(xy, triangles[~fluid], LENGTH, layers)[1]
-
-
-def tube_wall(points: np.ndarray, tets: np.ndarray) -> WarpHyperelasticWall:
-    """Wall with clamped end annuli and no tether."""
-    ids, local = compact(tets)
-    z = points[ids, 2]
-    return WarpHyperelasticWall(
-        points[ids],
-        local,
-        (z < 1e-12) | (z > LENGTH - 1e-12),
-        young_modulus=YOUNG,
-        poisson_ratio=POISSON,
-    )
-
-
-def lame_compliance() -> float:
-    """Plane-strain thick-wall inner radius change per pressure (m/Pa)."""
-    a, b = RADIUS, RADIUS + THICKNESS
-    return (
-        a * (1 + POISSON) * ((1 - 2 * POISSON) * a**2 + b**2) / (YOUNG * (b**2 - a**2))
-    )
-
-
 def expected_wave_speed(steps_per_period: int) -> tuple[float, float]:
     """Bramwell-Hill speed, and that speed as this discrete tube should show it.
 
@@ -245,40 +199,6 @@ def expected_wave_speed(steps_per_period: int) -> tuple[float, float]:
     step = 2 * np.pi / steps_per_period
     viscous = speed / np.real(1 / np.sqrt(1 - womersley))
     return float(speed), float(viscous * np.arctan(step) / step)
-
-
-@pytest.mark.requires_gpu
-def test_wall_matches_lame_thick_wall() -> None:
-    """Inner radius change under 100 Pa matches the Lame solution within 5%.
-
-    Prestressed by the same load, the undeformed tube is then in equilibrium.
-    """
-    require_cudss()
-    points, _, solid = tube_mesh()
-    wall = tube_wall(points, solid)
-    try:
-        faces = outer_faces(wall.tetrahedra)
-        radial = np.linalg.norm(wall.points[:, :2], axis=1)
-        inner = faces[np.all(radial[faces] < RADIUS * (1 + 1e-9), axis=1)]
-        # Solid faces point into the lumen; the blood pressure pushes outward.
-        load = wall.pressure_load(inner[:, [0, 2, 1]], 100.0)
-        result = wall.solve(load)
-        assert result["residual"] <= 1e-6
-        nodes = np.flatnonzero(
-            (radial < RADIUS * (1 + 1e-9))
-            & (np.abs(wall.points[:, 2] - LENGTH / 2) < LENGTH / 6)
-        )
-        displacement = wall.displacement()[nodes]
-        outward = np.sum(displacement[:, :2] * wall.points[nodes, :2], axis=1)
-        measured = float(np.mean(outward / radial[nodes]))
-        expected = 100.0 * lame_compliance()
-        print(f"Lame: measured {measured:.4e} m, expected {expected:.4e} m")
-        assert abs(measured / expected - 1) < 0.05
-        wall.prestress(load)
-        wall.solve(load)
-        assert np.abs(wall.displacement()).max() < 1e-3 * measured
-    finally:
-        wall.close()
 
 
 @pytest.mark.requires_gpu
@@ -302,7 +222,7 @@ def test_pulse_wave_speed_in_closed_tube() -> None:
     regions[np.all(z > LENGTH - 1e-12, axis=1)] = 2
     bramwell_hill, expected = expected_wave_speed(20)
     dt = 4 * LENGTH / bramwell_hill / 20
-    fluid = WarpNavierStokes(
+    fluid = WarpFlowNS(
         points[ids],
         local,
         faces,
@@ -313,7 +233,7 @@ def test_pulse_wave_speed_in_closed_tube() -> None:
         density=DENSITY,
         viscosity=VISCOSITY,
     )
-    coupled = WarpFluidStructure(
+    coupled = WarpFluidStructureNS(
         fluid, tube_wall(points, solid_tets), regions, reference_pressure=0.0
     )
     closed = np.flatnonzero(fluid.points[:, 2] < 1e-12)

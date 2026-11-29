@@ -1,12 +1,15 @@
-"""Interactive browser views and off-screen movies of saved P2/P1 flow fields.
+"""Interactive browser views and off-screen movies of saved flow fields.
 
-A results folder written by a :class:`WarpNavierStokes` run holds
-``mesh.npz`` (``points_m``, ``tetrahedra``, ``edges``), ``time.npz``
-(``frame_times_s``, ``frame_inlet_flow_m3_s``), ``velocity_m_s.npy`` (frames x
-canonical P2 nodes x 3) and ``pressure_pa.npy`` (frames x vertices). A moving
-wall adds ``displacement_m.npy`` (frames x vertices x 3), which moves the mesh
-and is offered as a third field. Fields are shown on genuine ten-node
-quadratic tetrahedra over optional fixed source anatomy.
+:class:`VisualizeFlowFieldsBase` loads a results folder written by a flow
+run: ``time.npz`` (``frame_times_s``, ``frame_inlet_flow_m3_s``),
+``velocity_m_s.npy`` (frames x velocity points x 3) and ``pressure_pa.npy``
+(frames x vertices). A moving wall adds ``displacement_m.npy`` (frames x
+vertices x 3), which moves the grid and is offered as a third field. The
+fields are shown on a PyVista grid, over optional fixed source anatomy, with
+time, field, slice and color controls and a local Trame browser interface
+(:meth:`VisualizeFlowFieldsBase.create_app`). Subclasses build the grid from
+the solver's own result layout, such as :class:`VisualizeFlowFieldsNS` for
+the Navier-Stokes (NS) P2/P1 fields.
 """
 
 from __future__ import annotations
@@ -21,16 +24,16 @@ import pyvista as pv
 from numpy.typing import NDArray
 
 from .monai_physio_base import MONAIPhysioBase
-
-MMHG = 133.322
-VTK_TET_EDGES = [[0, 1], [1, 2], [0, 2], [0, 3], [1, 3], [2, 3]]
+from .process_flow_boundaries import ProcessFlowBoundaries
 
 
-class VisualizeFlowFields(MONAIPhysioBase):
+class VisualizeFlowFieldsBase(MONAIPhysioBase):
     """Render saved velocity and pressure frames with time and slice controls.
 
     Automatic speed ranges stop at the 99.5th percentile of the shown values,
     so a few fast nodes at small outlets do not hide the interior flow.
+    Subclasses implement :meth:`_load_grid` and :meth:`_to_grid_points` for
+    their solver's result layout.
     """
 
     SPEED_PERCENTILE = 99.5
@@ -62,17 +65,8 @@ class VisualizeFlowFields(MONAIPhysioBase):
             off_screen: Render without a desktop window.
         """
         super().__init__(class_name=self.__class__.__name__)
-        mesh = np.load(results / "mesh.npz")
-        points, tets, self.edges = mesh["points_m"], mesh["tetrahedra"], mesh["edges"]
-        self.nodes = np.concatenate([points, points[self.edges].mean(axis=1)])
-        keys = self.edges[:, 0] * len(points) + self.edges[:, 1]
-        local = np.sort(tets[:, VTK_TET_EDGES], axis=2)
-        edge_ids = np.searchsorted(keys, local[:, :, 0] * len(points) + local[:, :, 1])
-        self.grid: Any = pv.UnstructuredGrid(
-            np.c_[np.full(len(tets), 10), tets, len(points) + edge_ids].ravel(),
-            np.full(len(tets), pv.CellType.QUADRATIC_TETRA, dtype=np.uint8),
-            self.nodes.copy(),
-        )
+        self.grid: Any = self._load_grid(results)
+        self.nodes = np.array(self.grid.points)
         self.velocity = np.load(results / "velocity_m_s.npy", mmap_mode="r")
         self.pressure = np.load(results / "pressure_pa.npy", mmap_mode="r")
         moving = results / "displacement_m.npy"
@@ -146,6 +140,23 @@ class VisualizeFlowFields(MONAIPhysioBase):
         self.reset_camera()
         self.update()
 
+    def _load_grid(self, results: Path) -> pv.UnstructuredGrid:
+        """Return the grid of the results folder, with points in metres.
+
+        Its points are where ``velocity_m_s.npy`` holds the velocity.
+        ``__init__`` calls it first, before any other hook, so it may also
+        keep what :meth:`_to_grid_points` needs.
+        """
+        raise NotImplementedError
+
+    def _to_grid_points(self, vertex_values: np.ndarray) -> np.ndarray:
+        """Return per-vertex values at every grid point.
+
+        Here the grid points are the vertices, so the values are returned as
+        given.
+        """
+        return vertex_values
+
     def field_limits(
         self, field: str, frames: NDArray[np.int64]
     ) -> tuple[float, float]:
@@ -154,7 +165,7 @@ class VisualizeFlowFields(MONAIPhysioBase):
         Speed and wall displacement start at 0; pressure spans its range.
         """
         if field == "pressure":
-            pressure = np.asarray(self.pressure[frames]) / MMHG
+            pressure = np.asarray(self.pressure[frames]) / ProcessFlowBoundaries.MMHG_PA
             return float(pressure.min()), float(pressure.max())
         if field == "velocity":
             speed = np.linalg.norm(self.velocity[frames], axis=2)
@@ -166,19 +177,17 @@ class VisualizeFlowFields(MONAIPhysioBase):
     def update(self) -> None:
         """Show the current frame on the lumen surface and the slice."""
         velocity = np.array(self.velocity[self.index])
-        corner = np.asarray(self.pressure[self.index]) / MMHG
+        corner = np.asarray(self.pressure[self.index]) / ProcessFlowBoundaries.MMHG_PA
         if self.displacement is not None:
             moved = np.asarray(self.displacement[self.index])
-            self.grid.points = self.nodes + np.concatenate(
-                [moved, moved[self.edges].mean(axis=1)]
-            )
+            self.grid.points = self.nodes + self._to_grid_points(moved)
             if self.field == "displacement":
                 corner = 1e3 * np.linalg.norm(moved, axis=1)
         self.grid["velocity_m_s"] = velocity
         self.grid["display"] = (
             np.linalg.norm(velocity, axis=1)
             if self.field == "velocity"
-            else np.r_[corner, corner[self.edges].mean(axis=1)]
+            else self._to_grid_points(corner)
         )
         self.surface = self.grid.extract_surface(
             nonlinear_subdivision=2, algorithm="dataset_surface"
@@ -191,6 +200,8 @@ class VisualizeFlowFields(MONAIPhysioBase):
         self.field_actor.mapper.dataset = self.surface
         self.field_actor.mapper.lookup_table.cmap = self.fields[self.field][1]
         self.scalar_bar.SetTitle(self.fields[self.field][0])
+        # Fixed decimals keep the ticks of a narrow pressure range distinct.
+        self.scalar_bar.SetLabelFormat("%.1f" if self.field == "pressure" else "%.2f")
         self.update_slice()
         self.plotter.add_text(
             f"t = {self.times[self.index]:.3f} s\n"
@@ -396,168 +407,166 @@ class VisualizeFlowFields(MONAIPhysioBase):
             "color_limits": self.limits[self.field],
         }
 
+    def create_app(self, title: str, notes: list[str]) -> Any:
+        """Build the local Trame browser interface around this viewer.
 
-def create_app(viewer: VisualizeFlowFields, title: str, notes: list[str]) -> Any:
-    """Build the local Trame browser interface around a viewer.
+        Args:
+            title: Toolbar title.
+            notes: Short paragraphs describing the model and its limitations.
 
-    Args:
-        viewer: Scene to control.
-        title: Toolbar title.
-        notes: Short paragraphs describing the model and its limitations.
+        Returns:
+            The Trame server; call ``start(port=...)`` to serve it.
+        """
+        from trame.app import get_server  # type: ignore[import-untyped]
+        from trame.ui.vuetify3 import SinglePageLayout  # type: ignore[import-untyped]
+        from trame.widgets import html, vuetify3  # type: ignore[import-untyped]
+        from trame_pyvista import plotter_ui
 
-    Returns:
-        The Trame server; call ``start(port=...)`` to serve it.
-    """
-    from trame.app import get_server  # type: ignore[import-untyped]
-    from trame.ui.vuetify3 import SinglePageLayout  # type: ignore[import-untyped]
-    from trame.widgets import html, vuetify3  # type: ignore[import-untyped]
-    from trame_pyvista import plotter_ui
+        server = get_server("flow-fields", client_type="vue3")
+        state, controller = server.state, server.controller
+        state.time_label = f"{self.times[self.index]:.3f} s"
+        task: Optional[asyncio.Task[None]] = None
 
-    server = get_server("flow-fields", client_type="vue3")
-    state, controller = server.state, server.controller
-    state.time_label = f"{viewer.times[viewer.index]:.3f} s"
-    task: Optional[asyncio.Task[None]] = None
+        def refresh() -> None:
+            state.time_label = f"{self.times[self.index]:.3f} s"
+            controller.view_update()
 
-    def refresh() -> None:
-        state.time_label = f"{viewer.times[viewer.index]:.3f} s"
-        controller.view_update()
+        def bind(name: str, action: Any) -> None:
+            def changed(**values: Any) -> None:
+                action(values[name])
+                refresh()
 
-    def bind(name: str, action: Any) -> None:
-        def changed(**values: Any) -> None:
-            action(values[name])
+            state.change(name)(changed)
+
+        bind("time_index", lambda v: self.set_time(int(v)))
+        bind("field", self.set_field)
+        bind("color_mode", self.set_color_mode)
+        bind("opacity", lambda v: self.set_opacity(float(v)))
+        bind("slice_axis", lambda v: self.set_slice(v, self.slice_position))
+        bind("slice_position", lambda v: self.set_slice(self.slice_axis, float(v)))
+        bind("vectors", self.set_vectors)
+
+        async def animate() -> None:
+            origin = time.perf_counter() - float(self.times[self.index])
+            while state.playing:
+                self.advance(time.perf_counter() - origin)
+                with state:
+                    state.time_index = self.index
+                refresh()
+                await asyncio.sleep(0.1)
+
+        def toggle() -> None:
+            nonlocal task
+            state.playing = not state.playing
+            self.playing = state.playing
+            if state.playing:
+                task = asyncio.create_task(animate())
+            elif task is not None:
+                task.cancel()
+                task = None
+
+        def reset() -> None:
+            self.reset_camera()
             refresh()
 
-        state.change(name)(changed)
-
-    bind("time_index", lambda v: viewer.set_time(int(v)))
-    bind("field", viewer.set_field)
-    bind("color_mode", viewer.set_color_mode)
-    bind("opacity", lambda v: viewer.set_opacity(float(v)))
-    bind("slice_axis", lambda v: viewer.set_slice(v, viewer.slice_position))
-    bind("slice_position", lambda v: viewer.set_slice(viewer.slice_axis, float(v)))
-    bind("vectors", viewer.set_vectors)
-
-    async def animate() -> None:
-        origin = time.perf_counter() - float(viewer.times[viewer.index])
-        while state.playing:
-            viewer.advance(time.perf_counter() - origin)
-            with state:
-                state.time_index = viewer.index
-            refresh()
-            await asyncio.sleep(0.1)
-
-    def toggle() -> None:
-        nonlocal task
-        state.playing = not state.playing
-        viewer.playing = state.playing
-        if state.playing:
-            task = asyncio.create_task(animate())
-        elif task is not None:
-            task.cancel()
-            task = None
-
-    def reset() -> None:
-        viewer.reset_camera()
-        refresh()
-
-    controller.toggle_play, controller.reset_view = toggle, reset
-    with SinglePageLayout(server) as layout:
-        layout.title.set_text(title)
-        with (
-            layout.content,
-            vuetify3.VContainer(fluid=True, classes="pa-0 fill-height"),
-            vuetify3.VRow(no_gutters=True, classes="fill-height"),
-        ):
-            with vuetify3.VCol(cols=9, classes="fill-height"):
-                view = cast(Any, plotter_ui)(
-                    viewer.plotter, server=server, mode="server", add_menu=False
-                )
-                controller.view_update = view.update
-            with vuetify3.VCol(cols=3, classes="pa-5 bg-grey-darken-4"):
-                vuetify3.VSelect(
-                    label="Displayed field",
-                    v_model=("field", viewer.field),
-                    items=(
-                        "field_items",
-                        [
-                            {"title": label, "value": name}
-                            for name, (label, _) in viewer.fields.items()
-                        ],
-                    ),
-                    density="compact",
-                )
-                html.P("Time: {{ time_label }}", id="visible-time")
-                vuetify3.VSelect(
-                    label="Color range",
-                    v_model=("color_mode", viewer.color_mode),
-                    items=(
-                        "color_mode_items",
-                        [
-                            {"title": text, "value": mode}
-                            for mode, text in viewer.COLOR_MODES.items()
-                        ],
-                    ),
-                    density="compact",
-                )
-                vuetify3.VSlider(
-                    id="time-slider",
-                    label="Time",
-                    v_model=("time_index", viewer.index),
-                    min=0,
-                    max=len(viewer.times) - 1,
-                    step=1,
-                    hide_details=True,
-                )
-                vuetify3.VBtn(
-                    "{{ playing ? 'Pause' : 'Play' }}",
-                    id="play-toggle",
-                    click=controller.toggle_play,
-                    color="teal-lighten-2",
-                    classes="mb-4",
-                )
-                vuetify3.VSlider(
-                    label="Anatomy opacity",
-                    v_model=("opacity", viewer.opacity),
-                    min=0,
-                    max=1,
-                    step=0.01,
-                    hide_details=True,
-                )
-                vuetify3.VSelect(
-                    label="Slice axis",
-                    v_model=("slice_axis", viewer.slice_axis),
-                    items=(
-                        "axis_items",
-                        [{"title": a.upper(), "value": a} for a in "xyz"],
-                    ),
-                    density="compact",
-                )
-                vuetify3.VSlider(
-                    label="Slice position",
-                    v_model=("slice_position", viewer.slice_position),
-                    min=0.01,
-                    max=0.99,
-                    step=0.01,
-                    hide_details=True,
-                )
-                vuetify3.VSwitch(
-                    label="Velocity vectors",
-                    v_model=("vectors", viewer.vectors_visible),
-                    color="teal-lighten-2",
-                    hide_details=True,
-                )
-                vuetify3.VBtn(
-                    "Reset camera",
-                    click=controller.reset_view,
-                    variant="outlined",
-                    classes="my-4",
-                )
-                html.P(
-                    "Drag to rotate; scroll to zoom. Arrow length = velocity "
-                    f"x {viewer.vector_scale} s.",
-                    classes="text-caption mb-3",
-                )
-                for note in notes:
-                    html.P(note, classes="text-caption mb-3")
-    state.playing = False
-    return server
+        controller.toggle_play, controller.reset_view = toggle, reset
+        with SinglePageLayout(server) as layout:
+            layout.title.set_text(title)
+            with (
+                layout.content,
+                vuetify3.VContainer(fluid=True, classes="pa-0 fill-height"),
+                vuetify3.VRow(no_gutters=True, classes="fill-height"),
+            ):
+                with vuetify3.VCol(cols=9, classes="fill-height"):
+                    view = cast(Any, plotter_ui)(
+                        self.plotter, server=server, mode="server", add_menu=False
+                    )
+                    controller.view_update = view.update
+                with vuetify3.VCol(cols=3, classes="pa-5 bg-grey-darken-4"):
+                    vuetify3.VSelect(
+                        label="Displayed field",
+                        v_model=("field", self.field),
+                        items=(
+                            "field_items",
+                            [
+                                {"title": label, "value": name}
+                                for name, (label, _) in self.fields.items()
+                            ],
+                        ),
+                        density="compact",
+                    )
+                    html.P("Time: {{ time_label }}", id="visible-time")
+                    vuetify3.VSelect(
+                        label="Color range",
+                        v_model=("color_mode", self.color_mode),
+                        items=(
+                            "color_mode_items",
+                            [
+                                {"title": text, "value": mode}
+                                for mode, text in self.COLOR_MODES.items()
+                            ],
+                        ),
+                        density="compact",
+                    )
+                    vuetify3.VSlider(
+                        id="time-slider",
+                        label="Time",
+                        v_model=("time_index", self.index),
+                        min=0,
+                        max=len(self.times) - 1,
+                        step=1,
+                        hide_details=True,
+                    )
+                    vuetify3.VBtn(
+                        "{{ playing ? 'Pause' : 'Play' }}",
+                        id="play-toggle",
+                        click=controller.toggle_play,
+                        color="teal-lighten-2",
+                        classes="mb-4",
+                    )
+                    vuetify3.VSlider(
+                        label="Anatomy opacity",
+                        v_model=("opacity", self.opacity),
+                        min=0,
+                        max=1,
+                        step=0.01,
+                        hide_details=True,
+                    )
+                    vuetify3.VSelect(
+                        label="Slice axis",
+                        v_model=("slice_axis", self.slice_axis),
+                        items=(
+                            "axis_items",
+                            [{"title": a.upper(), "value": a} for a in "xyz"],
+                        ),
+                        density="compact",
+                    )
+                    vuetify3.VSlider(
+                        label="Slice position",
+                        v_model=("slice_position", self.slice_position),
+                        min=0.01,
+                        max=0.99,
+                        step=0.01,
+                        hide_details=True,
+                    )
+                    vuetify3.VSwitch(
+                        label="Velocity vectors",
+                        v_model=("vectors", self.vectors_visible),
+                        color="teal-lighten-2",
+                        hide_details=True,
+                    )
+                    vuetify3.VBtn(
+                        "Reset camera",
+                        click=controller.reset_view,
+                        variant="outlined",
+                        classes="my-4",
+                    )
+                    html.P(
+                        "Drag to rotate; scroll to zoom. Arrow length = velocity "
+                        f"x {self.vector_scale} s.",
+                        classes="text-caption mb-3",
+                    )
+                    for note in notes:
+                        html.P(note, classes="text-caption mb-3")
+        state.playing = False
+        return server

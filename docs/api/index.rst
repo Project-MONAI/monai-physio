@@ -72,11 +72,27 @@ By Category
    * :class:`~monai_physio.RegisterModelsPCA` - PCA-based registration
 
 **Blood Flow (Warp)**
-   * :class:`~monai_physio.WarpNavierStokes` - GPU incompressible Navier-Stokes on tetrahedra
+   * :class:`~monai_physio.ProcessFlowBoundaries` - Smoothed periodic inlet flow and the mmHg unit
    * :class:`~monai_physio.Windkessel` - Three-element (RCR) outlet model
+   * :class:`~monai_physio.WarpFlowBase` - Interface of the Warp flow solvers
+   * :class:`~monai_physio.WarpFlowNS` - GPU incompressible Navier-Stokes (NS) on tetrahedra
+   * :class:`~monai_physio.WarpCuDssFactor` - GPU sparse direct factorization with cuDSS
    * :class:`~monai_physio.WarpHyperelasticWall` - Prestressed Neo-Hookean vessel wall
-   * :class:`~monai_physio.WarpFluidStructure` - Two-way fluid-structure coupling
-   * :class:`~monai_physio.VisualizeFlowFields` - Flow-field viewer and movie export
+   * :class:`~monai_physio.WarpFluidStructureNS` - Two-way fluid-structure coupling
+   * :class:`~monai_physio.VisualizeFlowFieldsBase` and
+     :class:`~monai_physio.VisualizeFlowFieldsNS` - Flow-field viewer and movie export
+   * ``monai_physio.aorta`` (needs the ``[aorta]`` extra):
+     :class:`~monai_physio.aorta.AortaProcessGeometry`,
+     :class:`~monai_physio.aorta.AortaFlowParameters`,
+     :class:`~monai_physio.aorta.AortaProcessFlow`,
+     :class:`~monai_physio.aorta.AortaWorkflowSimulateFlowBase`,
+     :class:`~monai_physio.aorta.AortaWorkflowSimulateFlow1DNS`,
+     :class:`~monai_physio.aorta.AortaWorkflowSimulateFlow3DBase`,
+     :class:`~monai_physio.aorta.AortaWorkflowSimulateFlow3DNS`,
+     :class:`~monai_physio.aorta.AortaWorkflowSimulateFlowFSINS`,
+     :class:`~monai_physio.aorta.AortaVisualizeFlow` and
+     :class:`~monai_physio.aorta.AortaVisualizeFlowNS` - aortic blood
+     flow from an aorta labelmap
 
 **USD Tools**
    * :mod:`~monai_physio.process_usd` - USD file utilities

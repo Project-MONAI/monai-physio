@@ -136,6 +136,23 @@ class AnatomyTaxonomy:
                 return anatomy_group.name
         return self.OTHER_GROUP
 
+    def label_id(self, organ_name: str) -> int:
+        """Return the label id of the organ named *organ_name*.
+
+        Raises:
+            ValueError: If no organ or more than one organ has this name.
+        """
+        ids = [
+            label_id
+            for anatomy_group in self._groups.values()
+            for label_id, name in anatomy_group.organs.items()
+            if name == organ_name
+        ]
+        if len(ids) != 1:
+            found = "no label" if not ids else f"labels {sorted(ids)}"
+            raise ValueError(f"Organ name {organ_name!r} has {found}; need one")
+        return ids[0]
+
     def fill_other_group(
         self,
         id_range: range = range(1, 256),

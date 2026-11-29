@@ -69,6 +69,7 @@ from .infer_physicsnemo_mlp import InferPhysicsNeMoMLP
 from .monai_physio_base import MONAIPhysioBase, ProgressCallback
 
 # Utility classes
+from .process_flow_boundaries import ProcessFlowBoundaries, Windkessel
 from .process_images import ProcessImages
 from .process_labelmaps import ProcessLabelmaps
 from .process_landmarks import ProcessLandmarks
@@ -118,9 +119,13 @@ from .train_physicsnemo_mlp import TrainPhysicsNeMoMLP
 from .train_physicsnemo_physics_informed_motion import (
     TrainPhysicsNeMoPhysicsInformedMotion,
 )
-from .visualize_flow_fields import VisualizeFlowFields
-from .warp_fluid_structure import WarpFluidStructure, WarpHyperelasticWall
-from .warp_navier_stokes import WarpNavierStokes, Windkessel
+from .visualize_flow_fields_base import VisualizeFlowFieldsBase
+from .visualize_flow_fields_ns import VisualizeFlowFieldsNS
+from .warp_cudss_factor import WarpCuDssFactor
+from .warp_flow_base import WarpFlowBase
+from .warp_flow_ns import WarpFlowNS
+from .warp_fluid_structure_ns import WarpFluidStructureNS
+from .warp_hyperelastic_wall import WarpHyperelasticWall
 from .workflow_convert_image_to_usd import WorkflowConvertImageToUSD
 
 # Core workflow processor
@@ -153,6 +158,7 @@ __all__ = [
     "InferPhysicsNeMoMLP",
     "MONAIPhysioBase",
     "MovementGroundTruth",
+    "ProcessFlowBoundaries",
     "ProcessImages",
     "ProcessLabelmaps",
     "ProcessLandmarks",
@@ -189,10 +195,13 @@ __all__ = [
     "TrainPhysicsNeMoMGN",
     "TrainPhysicsNeMoMLP",
     "TrainPhysicsNeMoPhysicsInformedMotion",
-    "VisualizeFlowFields",
-    "WarpFluidStructure",
+    "VisualizeFlowFieldsBase",
+    "VisualizeFlowFieldsNS",
+    "WarpCuDssFactor",
+    "WarpFlowBase",
+    "WarpFlowNS",
+    "WarpFluidStructureNS",
     "WarpHyperelasticWall",
-    "WarpNavierStokes",
     "Windkessel",
     "WorkflowConvertImageToUSD",
     "WorkflowConvertImageToVTK",

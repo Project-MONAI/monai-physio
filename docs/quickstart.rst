@@ -145,7 +145,7 @@ as a plain script:
 
    python tutorials/tutorial_01_convert_to_usd_slicer_heart_4d_ct.py
 
-:doc:`tutorials` is the full guide - eighteen numbered stages with previews of
+:doc:`tutorials` is the full guide - twenty-one numbered stages with previews of
 what each one produces, the run order, and per-tutorial notes on pointing them
 at your own data. The rest of this page is the same functionality as a CLI call and as
 a Python API call, for when you would rather not start from a script.

@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 from parameters_base import ParametersBase
+from parameters_chest_3d_ct import CHEST_3D_CT
 from parameters_dirlab_lung_4d_ct import DIRLAB_LUNG_4D_CT
 from parameters_duke_heart_4d_labelmaps import DUKE_HEART_4D_LABELMAPS
 from parameters_duke_heart_4d_labelmaps_physics import DUKE_HEART_4D_LABELMAPS_PHYSICS
@@ -46,6 +47,7 @@ _PARAMETERS = [
     TCIA_LUNG_4D_CT,
     KCL_HEART_4D_MESHES,
     SLICER_HEART_4D_CT,
+    CHEST_3D_CT,
 ]
 
 

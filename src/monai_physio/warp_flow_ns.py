@@ -1,13 +1,14 @@
-"""Incompressible Navier-Stokes flow on tetrahedral meshes with Warp FEM.
+"""Incompressible Navier-Stokes (NS) flow on tetrahedral meshes with Warp FEM.
 
 Velocity is quadratic and pressure linear (Taylor-Hood P2/P1). Each time step
 uses backward Euler, the symmetric viscous stress and a single-step
 semi-Lagrangian backtrace of the previous velocity. Walls and the inlet are
-Dirichlet boundaries; :func:`inlet_flow` builds a smooth periodic inlet flow
-from interval fluxes. Every outlet carries a three-element Windkessel (RCR)
-traction, coupled implicitly, plus backflow stabilization. GMRES solves the
-saddle-point system with a block-triangular Schur-complement preconditioner
-whose pressure block is factored once on the GPU by NVIDIA cuDSS.
+Dirichlet boundaries; :meth:`ProcessFlowBoundaries.inlet_flow` builds a smooth
+periodic inlet flow from interval fluxes. Every outlet carries a
+three-element Windkessel (RCR) traction, coupled implicitly, plus backflow
+stabilization. GMRES solves the saddle-point system with a block-triangular
+Schur-complement preconditioner whose pressure block is factored once on the
+GPU by NVIDIA cuDSS (:class:`WarpCuDssFactor`).
 
 Internally lengths are scaled by 0.1 m, velocities by 0.1 m/s and pressure by
 rho (0.1 m/s)^2. All inputs and outputs are SI. The FEM operators and the
@@ -16,21 +17,13 @@ linear solve run in float32 (default) or float64; returned arrays are float64.
 
 from __future__ import annotations
 
-import ctypes
-import ctypes.util
-import os
-import site
-import sys
 import time
-from dataclasses import dataclass
-from pathlib import Path
 from typing import Any, ClassVar, Optional
 
 import numpy as np
 import warp as wp
 from scipy import sparse
 from scipy.spatial import cKDTree
-from scipy.special import ndtr
 from warp import fem
 from warp.optim.linear import LinearOperator, gmres
 from warp.sparse import (
@@ -42,340 +35,10 @@ from warp.sparse import (
     bsr_transposed,
 )
 
-from .monai_physio_base import MONAIPhysioBase
-
-LENGTH = 0.1
-SPEED = 0.1
-# Scalar, velocity and 3 x 3 block types of each supported precision, and its
-# default relative GMRES tolerance. Float32 residuals of the aorta stagnate
-# near 1e-6, so float32 stops at 1e-5.
-PRECISIONS: dict[str, tuple[Any, Any, Any, float]] = {
-    "float32": (wp.float32, wp.vec3f, wp.mat33f, 1e-5),
-    "float64": (wp.float64, wp.vec3d, wp.mat33d, 1e-6),
-}
-# Warp 1.17 bilinear assembly overflows 32-bit offsets into its 3 x 3 block
-# triplets beyond about 298,000 quadratic tetrahedra, so the velocity operator
-# is assembled over chunks of at most this many cells and summed.
-CELL_CHUNK = 200_000
-
-
-def tetrahedron_edges(tetrahedra: np.ndarray) -> np.ndarray:
-    """Return the sorted unique edges of tetrahedra (the P2 edge node order)."""
-    pairs = [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]]
-    return np.unique(np.sort(tetrahedra[:, pairs].reshape(-1, 2), axis=1), axis=0)
-
-
-def triangle_nodes(
-    faces: np.ndarray, edges: np.ndarray, vertex_count: int
-) -> np.ndarray:
-    """Return the six P2 nodes (v0, v1, v2, e01, e12, e20) of each triangle."""
-    keys = edges[:, 0] * vertex_count + edges[:, 1]
-    pairs = np.sort(faces[:, [[0, 1], [1, 2], [2, 0]]], axis=2)
-    edge_ids = np.searchsorted(keys, pairs[:, :, 0] * vertex_count + pairs[:, :, 1])
-    return np.asarray(np.c_[faces, vertex_count + edge_ids])
-
-
-@dataclass
-class Windkessel:
-    """Three-element Windkessel (RCR) outlet.
-
-    The outlet pressure is ``P = R_p Q + P_c``, where the distal capacitor
-    pressure obeys ``C dP_c/dt = Q - P_c / R_d``. A zero distal resistance
-    gives a pure resistance ``R_p``; zero resistances give zero traction.
-
-    Attributes:
-        proximal_resistance: R_p in Pa s/m^3.
-        distal_resistance: R_d in Pa s/m^3.
-        compliance: C in m^3/Pa.
-        pressure: Capacitor pressure P_c in Pa.
-    """
-
-    proximal_resistance: float
-    distal_resistance: float
-    compliance: float
-    pressure: float
-
-    @classmethod
-    def from_total(
-        cls,
-        fraction: float,
-        total_resistance: float,
-        total_compliance: float,
-        proximal_fraction: float,
-        pressure: float,
-    ) -> Windkessel:
-        """Split whole-body values to an outlet receiving ``fraction`` of flow.
-
-        Resistances scale with ``1 / fraction`` and compliance with
-        ``fraction``, so every outlet has the same time constant.
-        """
-        resistance = total_resistance / fraction
-        return cls(
-            proximal_fraction * resistance,
-            (1 - proximal_fraction) * resistance,
-            total_compliance * fraction,
-            pressure,
-        )
-
-    def _decay(self, dt: float) -> float:
-        rc = self.distal_resistance * self.compliance
-        return rc / (rc + dt)
-
-    def implicit(self, dt: float) -> tuple[float, float]:
-        """Return ``(R, P0)`` with backward-Euler pressure ``R Q^{n+1} + P0``."""
-        decay = self._decay(dt)
-        return (
-            self.proximal_resistance + decay * dt / self.compliance,
-            decay * self.pressure,
-        )
-
-    def advance(self, flow: float, dt: float) -> float:
-        """Advance ``P_c`` with the new outlet flow and return the outlet pressure."""
-        resistance, offset = self.implicit(dt)
-        self.pressure = self._decay(dt) * (self.pressure + dt * flow / self.compliance)
-        return resistance * flow + offset
-
-
-def inlet_flow(
-    times: np.ndarray,
-    interval_flux: np.ndarray,
-    interval_s: float,
-    sigma_s: float,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Return a smoothed periodic inlet flow Q(t) and dQ/dt.
-
-    ``interval_flux`` holds the mean flux of consecutive source intervals of
-    ``interval_s`` seconds (for example the left-ventricle volume loss between
-    frames of a cardiac image series) and repeats with period
-    ``len(interval_flux) * interval_s``. This staircase has unphysical jumps,
-    so it is convolved with a periodic Gaussian of standard deviation
-    ``sigma_s``, evaluated exactly with the normal CDF. A nonnegative kernel
-    of unit integral keeps Q >= 0 and preserves the volume of every beat whose
-    window boundaries lie in diastole, many ``sigma_s`` from ejection.
-
-    Args:
-        times: Evaluation times in seconds.
-        interval_flux: Flux of each source interval in m^3/s.
-        interval_s: Duration of each source interval in seconds.
-        sigma_s: Gaussian standard deviation in seconds, much less than one
-            period (three periodic images are summed).
-
-    Returns:
-        Flow in m^3/s and its derivative in m^3/s^2 at ``times``.
-    """
-    flux = np.asarray(interval_flux, dtype=np.float64)
-    period = len(flux) * interval_s
-    edges = np.arange(len(flux) + 1) * interval_s
-    t = np.mod(np.asarray(times, dtype=np.float64), period)[:, None]
-    flow = np.zeros(len(t))
-    derivative = np.zeros(len(t))
-    for shift in (-period, 0.0, period):
-        start = (t - edges[:-1] - shift) / sigma_s
-        end = (t - edges[1:] - shift) / sigma_s
-        flow += (ndtr(start) - ndtr(end)) @ flux
-        density = np.exp(-0.5 * start**2) - np.exp(-0.5 * end**2)
-        derivative += density @ flux / (sigma_s * np.sqrt(2 * np.pi))
-    return flow, derivative
-
-
-def find_cudss_library() -> Path:
-    """Locate the NVIDIA cuDSS shared library.
-
-    ``CUDSS_LIBRARY`` names the library file explicitly. Otherwise the NVIDIA
-    cuDSS Python wheels in site-packages and then the system library search
-    path are used.
-
-    Raises:
-        RuntimeError: If cuDSS cannot be found.
-    """
-    explicit = os.environ.get("CUDSS_LIBRARY")
-    if explicit:
-        if not Path(explicit).is_file():
-            raise RuntimeError(f"CUDSS_LIBRARY is not a file: {explicit}")
-        return Path(explicit)
-    pattern = "cudss64_*.dll" if os.name == "nt" else "libcudss.so*"
-    for root in [*site.getsitepackages(), site.getusersitepackages()]:
-        matches = sorted(Path(root, "nvidia").glob(f"**/{pattern}"))
-        if matches:
-            return matches[-1]
-    found = ctypes.util.find_library("cudss64_1" if os.name == "nt" else "cudss")
-    if found:
-        return Path(found)
-    raise RuntimeError(
-        "NVIDIA cuDSS was not found. Install the cuDSS wheel for your CUDA "
-        "version (for example nvidia-cudss-cu13) or set CUDSS_LIBRARY to the "
-        "cuDSS shared library."
-    )
-
-
-class CuDssFactor:
-    """Sparse direct factorization on the GPU with NVIDIA cuDSS.
-
-    The CSR matrix is analyzed and factored once on the current Warp stream.
-    Each :meth:`solve` overwrites the persistent ``solution`` array from the
-    persistent ``rhs`` array, so callers can fill and read them in place.
-    Values, ``rhs`` and ``solution`` use ``dtype`` (Warp float32 or float64).
-    """
-
-    MATRIX_TYPES: ClassVar[dict[str, int]] = {"general": 0, "symmetric": 1, "spd": 3}
-    ANALYSIS, FACTORIZATION, SOLVE = 3, 4, 1008
-    VALUE_TYPES: ClassVar[dict[Any, int]] = {wp.float32: 0, wp.float64: 1}
-
-    def __init__(
-        self,
-        matrix: sparse.csr_matrix,
-        matrix_type: str = "spd",
-        dtype: Any = wp.float64,
-    ) -> None:
-        """Upload ``matrix`` and factor it.
-
-        Args:
-            matrix: Square CSR matrix with 32-bit indices.
-            matrix_type: "general", "symmetric" or "spd".
-            dtype: Value type, ``wp.float32`` or ``wp.float64``.
-        """
-        library = find_cudss_library()
-        self._directories: list[Any] = []
-        if sys.platform == "win32":
-            folders = [library.parent]
-            cuda = os.environ.get("CUDA_PATH")
-            if cuda:
-                folders += [Path(cuda, "bin"), Path(cuda, "bin", "x64")]
-            for root in site.getsitepackages():
-                folders += [
-                    p.parent for p in Path(root, "nvidia").glob("*/bin/**/*.dll")
-                ]
-            self._directories = [
-                os.add_dll_directory(str(folder))
-                for folder in dict.fromkeys(folders)
-                if folder.is_dir()
-            ]
-        self.lib: Any = ctypes.CDLL(str(library))
-        p, i, q, z = ctypes.c_void_p, ctypes.c_int, ctypes.c_int64, ctypes.c_size_t
-        signatures = {
-            "cudssCreate": [ctypes.POINTER(p)],
-            "cudssDestroy": [p],
-            "cudssConfigCreate": [ctypes.POINTER(p)],
-            "cudssConfigDestroy": [p],
-            "cudssDataCreate": [p, ctypes.POINTER(p)],
-            "cudssDataDestroy": [p, p],
-            "cudssSetStream": [p, p],
-            "cudssMatrixCreateCsr": [ctypes.POINTER(p), q, q, q, p, p, p, p]
-            + [i] * 6,  # offset/index/value types, matrix type, view, base
-            "cudssMatrixCreateDn": [ctypes.POINTER(p), q, q, q, p, i, i],
-            "cudssMatrixDestroy": [p],
-            "cudssExecute": [p, i, p, p, p, p, p],
-            "cudssDataGet": [p, p, i, p, z, ctypes.POINTER(z)],
-        }
-        for name, arguments in signatures.items():
-            getattr(self.lib, name).argtypes = arguments
-            getattr(self.lib, name).restype = i
-        self.handle, self.config, self.data = p(), p(), p()
-        self.a, self.b, self.x = p(), p(), p()
-        matrix = matrix.tocsr()
-        self.n = int(matrix.shape[0])
-        self.offsets: Any = wp.array(matrix.indptr.astype(np.int32), dtype=wp.int32)
-        self.columns: Any = wp.array(matrix.indices.astype(np.int32), dtype=wp.int32)
-        self.values: Any = wp.array(matrix.data, dtype=dtype)
-        self.rhs = wp.zeros(self.n, dtype=dtype)
-        self.solution = wp.zeros(self.n, dtype=dtype)
-        try:
-            self._check("cudssCreate", ctypes.byref(self.handle))
-            self._check("cudssSetStream", self.handle, p(wp.get_stream().cuda_stream))
-            self._check("cudssConfigCreate", ctypes.byref(self.config))
-            self._check("cudssDataCreate", self.handle, ctypes.byref(self.data))
-            # Offsets and columns CUDA_R_32I=10, values CUDA_R_32F=0 or
-            # CUDA_R_64F=1, full (not triangular) view, zero index base.
-            self._check(
-                "cudssMatrixCreateCsr",
-                ctypes.byref(self.a),
-                self.n,
-                self.n,
-                int(matrix.nnz),
-                p(self.offsets.ptr),
-                None,
-                p(self.columns.ptr),
-                p(self.values.ptr),
-                10,
-                10,
-                self.VALUE_TYPES[dtype],
-                self.MATRIX_TYPES[matrix_type],
-                0,
-                0,
-            )
-            for handle, array in ((self.b, self.rhs), (self.x, self.solution)):
-                self._check(
-                    "cudssMatrixCreateDn",
-                    ctypes.byref(handle),
-                    self.n,
-                    1,
-                    self.n,
-                    p(array.ptr),
-                    self.VALUE_TYPES[dtype],
-                    0,
-                )
-            self._execute(self.ANALYSIS)
-            self._execute(self.FACTORIZATION)
-            wp.synchronize_device()
-            self.check_info()
-        except BaseException:
-            self.close()
-            raise
-
-    def _check(self, name: str, *arguments: Any) -> None:
-        status = int(getattr(self.lib, name)(*arguments))
-        if status:
-            raise RuntimeError(f"{name} failed with cuDSS status {status}")
-
-    def _execute(self, phase: int) -> None:
-        self._check(
-            "cudssExecute",
-            self.handle,
-            phase,
-            self.config,
-            self.data,
-            self.a,
-            self.x,
-            self.b,
-        )
-
-    def solve(self) -> None:
-        """Enqueue ``solution = A^-1 rhs`` on the current Warp stream."""
-        self._execute(self.SOLVE)
-
-    def check_info(self) -> None:
-        """Raise if cuDSS reported a numerical error (call after synchronizing)."""
-        info, written = ctypes.c_int(), ctypes.c_size_t()
-        self._check(
-            "cudssDataGet",
-            self.handle,
-            self.data,
-            0,
-            ctypes.byref(info),
-            ctypes.sizeof(info),
-            ctypes.byref(written),
-        )
-        if info.value:
-            raise RuntimeError(f"cuDSS numerical info={info.value}")
-
-    def close(self) -> None:
-        """Release native objects before their GPU buffers."""
-        for matrix in (self.x, self.b, self.a):
-            if matrix.value:
-                self.lib.cudssMatrixDestroy(matrix)
-                matrix.value = None
-        if self.data.value:
-            self.lib.cudssDataDestroy(self.handle, self.data)
-            self.data.value = None
-        if self.config.value:
-            self.lib.cudssConfigDestroy(self.config)
-            self.config.value = None
-        if self.handle.value:
-            self.lib.cudssDestroy(self.handle)
-            self.handle.value = None
-        for directory in self._directories:
-            directory.close()
-        self._directories = []
+from .process_flow_boundaries import Windkessel
+from .process_volumetric_mesh import ProcessVolumetricMesh
+from .warp_cudss_factor import WarpCuDssFactor
+from .warp_flow_base import WarpFlowBase
 
 
 # Warp 1.17 FEM treats every annotation, including return, as an input. The
@@ -527,7 +190,7 @@ def pressure_finish(
     z[i] = value
 
 
-class WarpNavierStokes(MONAIPhysioBase):
+class WarpFlowNS(WarpFlowBase):
     """P2/P1 incompressible flow with a Dirichlet inlet and RCR outlets.
 
     The mesh is given by vertex positions, linear tetrahedra and outward
@@ -544,6 +207,21 @@ class WarpNavierStokes(MONAIPhysioBase):
     :meth:`update_preconditioner` refactors the Schur block if GMRES
     iterations grow.
     """
+
+    # Internal length (m) and speed (m/s) units.
+    LENGTH: ClassVar[float] = 0.1
+    SPEED: ClassVar[float] = 0.1
+    # Scalar, velocity and 3 x 3 block types of each supported precision, and
+    # its default relative GMRES tolerance. Float32 residuals of the aorta
+    # stagnate near 1e-6, so float32 stops at 1e-5.
+    PRECISIONS: ClassVar[dict[str, tuple[Any, Any, Any, float]]] = {
+        "float32": (wp.float32, wp.vec3f, wp.mat33f, 1e-5),
+        "float64": (wp.float64, wp.vec3d, wp.mat33d, 1e-6),
+    }
+    # Warp 1.17 bilinear assembly overflows 32-bit offsets into its 3 x 3 block
+    # triplets beyond about 298,000 quadratic tetrahedra, so the velocity
+    # operator is assembled over chunks of at most this many cells and summed.
+    CELL_CHUNK: ClassVar[int] = 200_000
 
     def __init__(
         self,
@@ -591,9 +269,9 @@ class WarpNavierStokes(MONAIPhysioBase):
         ports = {inlet_region, *outlets}
         if set(np.unique(regions)) != {0} | ports or not outlets:
             raise ValueError("Every port must be the inlet or an outlet")
-        if precision not in PRECISIONS:
-            raise ValueError(f"precision must be one of {sorted(PRECISIONS)}")
-        self.scalar, self.vector, self.block, default = PRECISIONS[precision]
+        if precision not in self.PRECISIONS:
+            raise ValueError(f"precision must be one of {sorted(self.PRECISIONS)}")
+        self.scalar, self.vector, self.block, default = self.PRECISIONS[precision]
         self.tolerance = float(default if tolerance is None else tolerance)
         self.dt, self.density = float(dt), float(density)
         self.viscosity, self.outlets = float(viscosity), outlets
@@ -602,8 +280,8 @@ class WarpNavierStokes(MONAIPhysioBase):
         self.points = np.asarray(points, dtype=np.float64)
         self.tetrahedra = np.asarray(tetrahedra, dtype=np.int64)
         self.center = self.points.mean(axis=0)
-        scaled = (self.points - self.center) / LENGTH
-        self.edges = tetrahedron_edges(self.tetrahedra)
+        scaled = (self.points - self.center) / self.LENGTH
+        self.edges = ProcessVolumetricMesh.tetrahedron_edges(self.tetrahedra)
         self.geometry: Any = fem.Tetmesh(
             tet_vertex_indices=wp.array(self.tetrahedra, dtype=wp.int32),
             positions=wp.array(scaled, dtype=self.vector),
@@ -615,16 +293,18 @@ class WarpNavierStokes(MONAIPhysioBase):
         self.p_space: Any = fem.make_polynomial_space(
             self.geometry, degree=1, dtype=self.scalar
         )
-        self.dof_points = np.concatenate(
+        self.dof_points: np.ndarray = np.concatenate(
             [self.points, self.points[self.edges].mean(axis=1)]
         )
         self.u_index = self._match(
-            (self.dof_points - self.center) / LENGTH, self.u_space
+            (self.dof_points - self.center) / self.LENGTH, self.u_space
         )
         self.p_index = self._match(scaled, self.p_space)
 
         faces = np.asarray(boundary_faces, dtype=np.int64)
-        self.face_dofs = triangle_nodes(faces, self.edges, len(self.points))
+        self.face_dofs = ProcessVolumetricMesh.triangle_nodes(
+            faces, self.edges, len(self.points)
+        )
         corners = self.points[faces]
         self.area_vectors = (
             np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]) / 2
@@ -663,7 +343,7 @@ class WarpNavierStokes(MONAIPhysioBase):
         self.u_trial = fem.make_trial(space=self.u_space, domain=domain)
         self.u_chunks: list[tuple[Any, Any]] = []
         for indices in np.array_split(
-            np.arange(len(self.tetrahedra)), -(-len(self.tetrahedra) // CELL_CHUNK)
+            np.arange(len(self.tetrahedra)), -(-len(self.tetrahedra) // self.CELL_CHUNK)
         ):
             chunk = fem.Subdomain(domain, element_indices=wp.array(indices, dtype=int))
             self.u_chunks.append(
@@ -688,7 +368,7 @@ class WarpNavierStokes(MONAIPhysioBase):
             device=wp.get_device(),
             matvec=self._saddle_matvec,
         )
-        self.factor: Optional[CuDssFactor] = None
+        self.factor: Optional[WarpCuDssFactor] = None
         self.update_preconditioner()
         self.log_info(
             "%d P2 velocity nodes, %d pressure nodes, setup %.1f s",
@@ -740,9 +420,9 @@ class WarpNavierStokes(MONAIPhysioBase):
             resistance = windkessel.implicit(self.dt)[0]
             if resistance == 0:
                 continue
-            scaled = resistance * LENGTH**2 / (self.density * SPEED)
+            scaled = resistance * self.LENGTH**2 / (self.density * self.SPEED)
             ids = np.flatnonzero(np.any(self.port_flux[region] != 0, axis=1))
-            vector = self.port_flux[region][ids] / LENGTH**2
+            vector = self.port_flux[region][ids] / self.LENGTH**2
             nodes = self.u_index[ids]
             rows.append(np.repeat(nodes, len(nodes)))
             columns.append(np.tile(nodes, len(nodes)))
@@ -763,8 +443,8 @@ class WarpNavierStokes(MONAIPhysioBase):
 
     def assemble(self) -> None:
         """Assemble mass, viscous, outlet and divergence operators."""
-        dt = self.dt * SPEED / LENGTH
-        nu = self.viscosity / self.density / (LENGTH * SPEED)
+        dt = self.dt * self.SPEED / self.LENGTH
+        nu = self.viscosity / self.density / (self.LENGTH * self.SPEED)
         for index, (trial, test) in enumerate(self.u_chunks):
             part = fem.integrate(
                 velocity_form,
@@ -826,7 +506,7 @@ class WarpNavierStokes(MONAIPhysioBase):
         schur = (divergence @ block_inverse @ divergence.T).tocsr()
         schur.eliminate_zeros()
         schur.sort_indices()
-        self.factor = CuDssFactor(schur, "spd", self.scalar)
+        self.factor = WarpCuDssFactor(schur, "spd", self.scalar)
         self.inverse_diagonal: Any = wp.array(inverse, dtype=self.block)
         self.provisional = wp.zeros(self.n_u, dtype=self.vector)
         self.gradient = wp.zeros(self.n_u, dtype=self.vector)
@@ -924,7 +604,9 @@ class WarpNavierStokes(MONAIPhysioBase):
         lifting_values = self.inlet_shape * inlet_flow
         if wall_velocity is not None:
             lifting_values[self.wall_dofs] = wall_velocity[self.wall_dofs]
-        lifting: Any = wp.array(self._to_fem(lifting_values) / SPEED, dtype=self.vector)
+        lifting: Any = wp.array(
+            self._to_fem(lifting_values) / self.SPEED, dtype=self.vector
+        )
         self.a_full = bsr_copy(self.a_static)
         if self.backflow > 0:
             stabilization = fem.integrate(
@@ -943,13 +625,13 @@ class WarpNavierStokes(MONAIPhysioBase):
         rhs_u = fem.integrate(
             transported_form,
             fields={"u": self.u_field, "w": self.w_field, "v": self.u_test},
-            values={"dt": wp.float64(self.dt * SPEED / LENGTH)},
+            values={"dt": wp.float64(self.dt * self.SPEED / self.LENGTH)},
             output_dtype=self.vector,
         )
         load = np.zeros_like(lifting_values)
         for region, windkessel in self.outlets.items():
             load -= windkessel.implicit(self.dt)[1] * self.port_flux[region]
-        newton = self.density * SPEED**2 * LENGTH**2
+        newton = self.density * self.SPEED**2 * self.LENGTH**2
         fem.linalg.array_axpy(
             x=wp.array(self._to_fem(load) / newton, dtype=self.vector), y=rhs_u
         )
@@ -993,7 +675,7 @@ class WarpNavierStokes(MONAIPhysioBase):
         velocity = self._velocity(x).numpy() + lifting.numpy()
         self.u_field.dof_values.assign(velocity)
         wp.copy(dest=self.pressure_dofs, src=self._pressure(x))
-        physical = velocity[self.u_index] * SPEED
+        physical = velocity[self.u_index] * self.SPEED
         flows = {
             region: float(np.einsum("ij,ij->", vector, physical))
             for region, vector in self.port_flux.items()
@@ -1012,11 +694,11 @@ class WarpNavierStokes(MONAIPhysioBase):
     def velocity(self) -> np.ndarray:
         """Return the current velocity in m/s at the canonical P2 nodes."""
         velocity = self.u_field.dof_values.numpy()[self.u_index]
-        return np.asarray(velocity, dtype=np.float64) * SPEED
+        return np.asarray(velocity, dtype=np.float64) * self.SPEED
 
     def pressure(self) -> np.ndarray:
         """Return the current pressure in Pa at the vertices."""
-        scale = self.density * SPEED**2
+        scale = self.density * self.SPEED**2
         pressure = self.pressure_dofs.numpy()[self.p_index]
         return np.asarray(pressure, dtype=np.float64) * scale
 
@@ -1030,7 +712,7 @@ class WarpNavierStokes(MONAIPhysioBase):
         reaction = wp.zeros(self.n_u, dtype=self.vector)
         bsr_mv(self.a_full, self.u_field.dof_values, reaction, alpha=1.0, beta=0.0)
         bsr_mv(self.bt_raw, self.pressure_dofs, reaction, alpha=1.0, beta=1.0)
-        newton = self.density * SPEED**2 * LENGTH**2
+        newton = self.density * self.SPEED**2 * self.LENGTH**2
         force = (self.rhs_full.numpy() - reaction.numpy())[self.u_index]
         force = np.asarray(force, dtype=np.float64) * newton
         result = np.zeros_like(force)
@@ -1046,9 +728,9 @@ class WarpNavierStokes(MONAIPhysioBase):
                 ``u - w``; edge nodes take the mean of their two vertices.
         """
         moved = self.points + displacement
-        self.geometry.positions.assign((moved - self.center) / LENGTH)
+        self.geometry.positions.assign((moved - self.center) / self.LENGTH)
         mesh_velocity = np.concatenate([velocity, velocity[self.edges].mean(axis=1)])
-        self.w_field.dof_values.assign(self._to_fem(mesh_velocity) / SPEED)
+        self.w_field.dof_values.assign(self._to_fem(mesh_velocity) / self.SPEED)
         self.geometry.update_bvh()
         self.assemble()
 

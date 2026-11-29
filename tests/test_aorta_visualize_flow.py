@@ -1,0 +1,95 @@
+"""Tests for AortaVisualizeFlow plots of a synthetic flow result."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+
+from monai_physio.aorta import AortaVisualizeFlow, AortaVisualizeFlowNS
+from monai_physio.process_flow_boundaries import ProcessFlowBoundaries
+from monai_physio.process_tests import ProcessTests
+from monai_physio.visualize_flow_fields_ns import VisualizeFlowFieldsNS
+
+# Agg renders with matplotlib's own fonts; the tolerance covers antialiasing
+# differences between platforms, far below a missing curve or panel.
+PX_TOL = 10.0
+MAX_PX = 2000
+
+
+def synthetic_result(wall: bool) -> dict[str, Any]:
+    """Three beats at 60 bpm sampled every 10 ms, with a wall if *wall*."""
+    times = (np.arange(300) + 0.5) * 0.01
+    phase = times % 1.0
+    inflow = np.where(phase < 0.3, 4e-4 * np.sin(np.pi * phase / 0.3), 0.0)
+    root = (80 + 40 * np.exp(-(((phase - 0.25) / 0.1) ** 2))) * (
+        ProcessFlowBoundaries.MMHG_PA
+    )
+    series: dict[str, Any] = {
+        "times_s": times,
+        "inlet_flow_m3_s": inflow,
+        "root_pressure_pa": root,
+        "outlet_pressure_pa": {"distal": 0.95 * root, "bct": 0.97 * root},
+        "outlet_flow_m3_s": {"distal": 0.7 * inflow, "bct": 0.3 * inflow},
+    }
+    if wall:
+        series["volume_m3"] = 1e-4 + 2e-6 * np.sin(2 * np.pi * phase)
+        series["max_displacement_m"] = 5e-4 * (1 + np.sin(2 * np.pi * phase))
+    return {"series": series, "summary": {"heart_rate_bpm": 60.0}}
+
+
+@pytest.mark.parametrize("wall", [False, True], ids=["rigid", "wall"])
+def test_save_plots_matches_the_baseline(wall: bool, tmp_path: Path) -> None:
+    """The pressure and flow plot, with a wall panel for a moving wall."""
+    plot = Path(AortaVisualizeFlow().save_plots(synthetic_result(wall), str(tmp_path)))
+    name = f"pressure_flow_{'wall' if wall else 'rigid'}.png"
+    plot.rename(tmp_path / name)
+    checks = ProcessTests(class_name="aorta_visualize_flow", results_dir=tmp_path)
+    assert checks.compare_result_to_baseline_image(
+        name,
+        per_pixel_absolute_error_tol=PX_TOL,
+        max_number_of_pixels_above_tol=MAX_PX,
+        total_absolute_error_tol=float("inf"),
+    )
+
+
+def test_int32_mesh_above_46340_vertices_reopens_in_the_viewer(tmp_path: Path) -> None:
+    """Edge keys of a large int32 mesh do not overflow when saved and reopened."""
+    rng = np.random.default_rng(0)
+    vertex_count = 50_000
+    points_mm = rng.random((vertex_count, 3)) * 100.0
+    tetrahedra = np.array([[49_996, 49_997, 49_998, 49_999]], dtype=np.int32)
+    result = synthetic_result(wall=False)
+    result["mesh"] = {
+        "points_mm": points_mm,
+        "tetrahedra": tetrahedra,
+        "boundary_faces": tetrahedra[:, :3],
+        "boundary_regions": np.zeros(1, dtype=np.int32),
+    }
+    result["frames"] = {
+        "times_s": np.zeros(1),
+        "inlet_flow_m3_s": np.zeros(1),
+        "velocity_m_s": np.zeros((1, vertex_count + 6, 3)),
+        "pressure_pa": np.zeros((1, vertex_count)),
+    }
+    AortaVisualizeFlowNS().save_results_3d(result, str(tmp_path))
+    mesh = np.load(tmp_path / "mesh.npz")
+    assert mesh["tetrahedra"].dtype == np.int64
+    assert mesh["edges"].dtype == np.int64
+    # The viewer also promotes a mesh.npz saved with int32 connectivity.
+    np.savez(
+        tmp_path / "mesh.npz",
+        **{key: mesh[key] for key in mesh.files if key not in ("tetrahedra", "edges")},
+        tetrahedra=tetrahedra,
+        edges=mesh["edges"].astype(np.int32),
+    )
+    viewer = VisualizeFlowFieldsNS.__new__(VisualizeFlowFieldsNS)
+    grid = viewer._load_grid(tmp_path)
+    cell = grid.cells.reshape(-1, 11)[0]
+    assert cell[0] == 10
+    nodes = np.asarray(grid.points)
+    vertices = nodes[cell[1:5]]
+    for edge_node, (a, b) in zip(cell[5:], VisualizeFlowFieldsNS.VTK_TET_EDGES):
+        np.testing.assert_allclose(nodes[edge_node], vertices[[a, b]].mean(axis=0))

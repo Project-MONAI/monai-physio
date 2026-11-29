@@ -102,8 +102,8 @@ dependencies = [
   "nvidia-physicsnemo>=2.0.0",
   "torch-geometric>=2.5.0",
   "torch-scatter>=2.1.0",
-  # 1.17 is the oldest release tested with WarpNavierStokes and
-  # WarpFluidStructure (warp.sparse.bsr_from_triplets, warp.fem).
+  # 1.17 is the oldest release tested with WarpFlowNS and
+  # WarpFluidStructureNS (warp.sparse.bsr_from_triplets, warp.fem).
   "warp-lang>=1.17.0",
 
   # Registration
@@ -120,7 +120,7 @@ dependencies = [
 
   # Visualization and USD
   "pyvista[all]>=0.47.0",
-  # plotter_ui of the VisualizeFlowFields web viewer; PyVista 0.47 does not
+  # plotter_ui of the VisualizeFlowFieldsBase web viewer; PyVista 0.47 does not
   # install it.
   "trame-pyvista>=0.1.7",
   "usd-core>=24.5",
@@ -228,6 +228,14 @@ netgen = [
   # needs Mesh.RestrictLocalH.
   "netgen-mesher>=6.2.2608",
 ]
+# Aortic blood-flow simulation (the monai_physio.aorta subpackage, Tutorials
+# 19-21). scikit-image traces the aorta centerline
+# (skimage.graph.MCP_Geometric in AortaProcessGeometry); the netgen extra is
+# included because the aorta's lumen and wall are meshed with netgen.
+aorta = [
+  "scikit-image>=0.19.0",
+  "monai-physio[netgen]",
+]
 # Development, testing, and documentation tooling -- no CUDA/cupy component,
 # for pairing with `uv pip install --torch-backend=auto -e ".[dev]"`.
 dev = [
@@ -264,18 +272,20 @@ dev = [
   "imageio-ffmpeg>=0.5.0",
 ]
 # Full source/dev installs: CUDA-matched acceleration plus dev/test/docs
-# tooling, plus every optional Python backend (netgen) so the full test suite
+# tooling, plus every optional extra (netgen, aorta) so the full test suite
 # can run. Recommended for anyone building from source, per the assumption
 # that a source install implies wanting to run tests and build docs too.
 dev_cuda13 = [
   "monai-physio[cuda13]",
   "monai-physio[dev]",
   "monai-physio[netgen]",
+  "monai-physio[aorta]",
 ]
 dev_cuda12 = [
   "monai-physio[cuda12]",
   "monai-physio[dev]",
   "monai-physio[netgen]",
+  "monai-physio[aorta]",
 ]
 
 [project.urls]
@@ -402,6 +412,7 @@ module = [
   # mypy per-module patterns match whole components only, so each tutorial is
   # listed by name; add a line here when adding or renaming a tutorial.
   "parameters_base",
+  "parameters_chest_3d_ct",
   "parameters_duke_heart_4d_labelmaps",
   "parameters_duke_heart_4d_labelmaps_physics",
   "parameters_dirlab_lung_4d_ct",
@@ -445,6 +456,9 @@ module = [
   "tutorial_16_physics_informed_motion_prep_duke_heart_4d_labelmaps",
   "tutorial_17_physics_informed_motion_train_duke_heart_4d_labelmaps",
   "tutorial_18_physics_informed_motion_infer_duke_heart_4d_labelmaps",
+  "tutorial_19_simulate_aorta_flow_1d_ns_chest_3d_ct",
+  "tutorial_20_simulate_aorta_flow_3d_ns_chest_3d_ct",
+  "tutorial_21_simulate_aorta_flow_fsi_ns_chest_3d_ct",
 ]
 disable_error_code = ["import-not-found", "import-untyped"]
 

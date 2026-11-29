@@ -1,4 +1,4 @@
-"""Windkessel, inlet-flow and analytic pipe checks of the Warp Navier-Stokes solver."""
+"""Analytic pipe checks of the Warp Navier-Stokes solver WarpFlowNS."""
 
 import inspect
 from typing import Any
@@ -10,14 +10,9 @@ from scipy.spatial import Delaunay
 from scipy.special import jv
 from warp import fem
 
-from monai_physio.warp_navier_stokes import (
-    SPEED,
-    WarpNavierStokes,
-    Windkessel,
-    backflow_form,
-    find_cudss_library,
-    inlet_flow,
-)
+from monai_physio.process_flow_boundaries import Windkessel
+from monai_physio.warp_cudss_factor import WarpCuDssFactor
+from monai_physio.warp_flow_ns import WarpFlowNS, backflow_form
 
 RADIUS, LENGTH, VISCOSITY = 0.002, 0.024, 0.04
 # This viscous pipe's float32 residual stagnates near 2e-5, above the default.
@@ -27,7 +22,7 @@ TOLERANCES = {"float64": 1e-6, "float32": 1e-4}
 def require_cudss() -> None:
     """Skip when the external cuDSS library is not installed."""
     try:
-        find_cudss_library()
+        WarpCuDssFactor.find_library()
     except RuntimeError as error:
         pytest.skip(str(error))
 
@@ -95,11 +90,11 @@ def pipe_mesh() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
 
 def steady_pipe(
     precision: str = "float64", moving: bool = False
-) -> tuple[WarpNavierStokes, float, list[dict[str, Any]]]:
+) -> tuple[WarpFlowNS, float, list[dict[str, Any]]]:
     """Run 25 steps of viscous pipe flow (Re about 1) against a resistance."""
     points, tets, faces, regions = pipe_mesh()
     flow = 0.01 * np.pi * RADIUS**2
-    solver = WarpNavierStokes(
+    solver = WarpFlowNS(
         points,
         tets,
         faces,
@@ -117,7 +112,7 @@ def steady_pipe(
     return solver, flow, [solver.step(flow) for _ in range(25)]
 
 
-def poiseuille_errors(solver: WarpNavierStokes, flow: float) -> tuple[float, float]:
+def poiseuille_errors(solver: WarpFlowNS, flow: float) -> tuple[float, float]:
     """Relative errors of the mid-pipe velocity profile and the pressure gradient."""
     velocity, pressure, points = solver.velocity(), solver.pressure(), solver.points
     area = -solver.port_flux[1][:, 2].sum()
@@ -133,45 +128,8 @@ def poiseuille_errors(solver: WarpNavierStokes, flow: float) -> tuple[float, flo
 
 def test_default_precision_is_float32() -> None:
     """The solver runs in float32 unless float64 is requested."""
-    parameters = inspect.signature(WarpNavierStokes.__init__).parameters
+    parameters = inspect.signature(WarpFlowNS.__init__).parameters
     assert parameters["precision"].default == "float32"
-
-
-def test_windkessel_steady_state_and_split() -> None:
-    """Constant flow relaxes to (R_p + R_d) Q; split outlets recover the totals."""
-    windkessel = Windkessel(1e7, 9e7, 1e-8, 0.0)
-    flow, dt, tau = 5e-5, 1e-3, 9e7 * 1e-8
-    pressures = [windkessel.advance(flow, dt) for _ in range(20000)]
-    assert abs(pressures[-1] / (1e8 * flow) - 1) < 1e-6
-    expected = 1e7 * flow + 9e7 * flow * (1 - np.exp(-0.5))
-    assert abs(pressures[round(0.5 * tau / dt) - 1] / expected - 1) < 2e-3
-    outlets = [
-        Windkessel.from_total(f, 3.33e8, 6.8e-9, 0.06, 1e4)
-        for f in (0.70, 0.17, 0.08, 0.05)
-    ]
-    resistances = [w.proximal_resistance + w.distal_resistance for w in outlets]
-    assert abs(1 / sum(1 / r for r in resistances) / 3.33e8 - 1) < 1e-12
-    assert abs(sum(w.compliance for w in outlets) / 6.8e-9 - 1) < 1e-12
-    for windkessel, resistance in zip(outlets, resistances):
-        assert abs(windkessel.proximal_resistance / resistance - 0.06) < 1e-12
-
-
-def test_inlet_flow_preserves_volume_and_sign() -> None:
-    """Gaussian smoothing keeps Q >= 0, every beat volume and a consistent dQ/dt."""
-    flux = np.zeros(100)
-    for start in (0, 34, 67):
-        flux[start : start + 12] = np.repeat([20e-6, 120e-6, 180e-6, 60e-6], 3)
-    times = (np.arange(30000) + 0.5) * 1e-4
-    flow, derivative = inlet_flow(times, flux, 0.03, 0.03)
-    assert np.all(flow >= 0)
-    assert flow.max() < flux.max()
-    for start, low, high in ((0, -0.2, 0.82), (34, 0.82, 1.81), (67, 1.81, 2.8)):
-        window = np.mod(times - low, 3.0) < high - low
-        beat = flow[window].sum() * 1e-4
-        assert abs(beat / (flux[start : start + 12].sum() * 0.03) - 1) <= 1e-6
-    numerical = np.gradient(flow, times)
-    scale = np.abs(derivative).max()
-    np.testing.assert_allclose(derivative[1:-1], numerical[1:-1], atol=1e-5 * scale)
 
 
 @pytest.mark.requires_gpu
@@ -225,7 +183,7 @@ def test_solver_at_rest_stays_at_rest() -> None:
     """No inflow, a still wall and an empty Windkessel give zero, not an error."""
     require_cudss()
     points, tets, faces, regions = pipe_mesh()
-    solver = WarpNavierStokes(
+    solver = WarpFlowNS(
         points,
         tets,
         faces,
@@ -265,7 +223,7 @@ def test_backflow_uses_flux_relative_to_mesh() -> None:
     """Backflow stabilization acts on ``u - w``: none when the fluid moves with the mesh."""
     require_cudss()
     points, tets, faces, regions = pipe_mesh()
-    solver = WarpNavierStokes(
+    solver = WarpFlowNS(
         points,
         tets,
         faces,
@@ -280,7 +238,7 @@ def test_backflow_uses_flux_relative_to_mesh() -> None:
         # Uniform fields need no reordering into Warp's node order.
         fluid = np.array([0.003, -0.002, 0.01])
         solver.u_field.dof_values.assign(
-            np.tile(fluid / SPEED, (len(solver.dof_points), 1))
+            np.tile(fluid / WarpFlowNS.SPEED, (len(solver.dof_points), 1))
         )
 
         def stabilization(mesh_velocity: np.ndarray) -> float:
@@ -325,7 +283,7 @@ def test_solver_womersley_pipe() -> None:
         / (1j * omega * density)
         * (1 - 2 * jv(1, argument) / (argument * jv(0, argument)))
     )
-    solver = WarpNavierStokes(
+    solver = WarpFlowNS(
         points,
         tets,
         faces,

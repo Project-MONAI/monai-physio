@@ -4,7 +4,7 @@ The rigid-flow setup of experiment 2 (P2/P1 Warp FEM, smoothed LV inflow with
 a blunt root profile, RCR outlets with backflow stabilization) runs on the
 candidate-20 lumen, now bounded by a Neo-Hookean wall that is prestressed to
 the initial outlet pressure, clamped at the port collars and tethered on its
-outer surface. ``WarpFluidStructure`` couples them each step. Fields are saved
+outer surface. ``WarpFluidStructureNS`` couples them each step. Fields are saved
 every ``frame_interval_s``; ``run.json`` summarizes the reported beat.
 """
 
@@ -19,8 +19,10 @@ from typing import Any, Optional
 import numpy as np
 import warp as wp
 
-from monai_physio.warp_fluid_structure import WarpFluidStructure, WarpHyperelasticWall
-from monai_physio.warp_navier_stokes import WarpNavierStokes, Windkessel, inlet_flow
+from monai_physio.process_flow_boundaries import ProcessFlowBoundaries, Windkessel
+from monai_physio.warp_flow_ns import WarpFlowNS
+from monai_physio.warp_fluid_structure_ns import WarpFluidStructureNS
+from monai_physio.warp_hyperelastic_wall import WarpHyperelasticWall
 
 ROOT = Path(__file__).resolve().parent
 REPOSITORY = ROOT.parents[1]
@@ -110,7 +112,7 @@ def run(
         raise FileExistsError(f"Delete {output} or choose another --output")
     started = time.perf_counter()
     faces, regions = mesh["fluid_boundary_faces"], mesh["fluid_boundary_regions"]
-    fluid = WarpNavierStokes(
+    fluid = WarpFlowNS(
         mesh["fluid_points_m"],
         mesh["fluid_tetrahedra"],
         faces,
@@ -134,7 +136,7 @@ def run(
         tether_faces=mesh["solid_outer_faces"],
         tether_stiffness=config["wall"]["tether_stiffness_pa_m"],
     )
-    coupled = WarpFluidStructure(
+    coupled = WarpFluidStructureNS(
         fluid,
         wall,
         regions,
@@ -155,7 +157,7 @@ def run(
     count = count or round(config["duration_s"] / dt)
     stride = max(1, round(config["frame_interval_s"] / dt))
     times = np.arange(1, count + 1) * dt
-    inflow = inlet_flow(
+    inflow = ProcessFlowBoundaries.inlet_flow(
         times, flux, config["waveform_interval_s"], config["waveform_smoothing_s"]
     )[0]
     frames = count // stride

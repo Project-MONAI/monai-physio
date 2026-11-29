@@ -20,7 +20,8 @@ import numpy as np
 import warp as wp
 from scipy.spatial import cKDTree
 
-from monai_physio.warp_navier_stokes import WarpNavierStokes, Windkessel, inlet_flow
+from monai_physio.process_flow_boundaries import ProcessFlowBoundaries, Windkessel
+from monai_physio.warp_flow_ns import WarpFlowNS
 
 ROOT = Path(__file__).resolve().parent
 REPOSITORY = ROOT.parents[1]
@@ -102,7 +103,7 @@ def run(
     if output.exists() and any(output.iterdir()):
         raise FileExistsError(f"Delete {output} or choose another --output")
     started = time.perf_counter()
-    solver = WarpNavierStokes(
+    solver = WarpFlowNS(
         geometry["points_m"],
         geometry["tetrahedra"],
         geometry["boundary_faces"],
@@ -129,7 +130,7 @@ def run(
     count = round(config["duration_s"] / dt)
     stride = max(1, round(config["frame_interval_s"] / dt))
     times = np.arange(1, count + 1) * dt
-    inflow = inlet_flow(
+    inflow = ProcessFlowBoundaries.inlet_flow(
         times, flux, config["waveform_interval_s"], config["waveform_smoothing_s"]
     )[0]
     frames = count // stride

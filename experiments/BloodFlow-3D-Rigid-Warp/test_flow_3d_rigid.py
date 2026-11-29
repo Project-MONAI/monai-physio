@@ -2,7 +2,7 @@
 
 Output checks use ``output/prepared`` and ``output/flow`` (or the folders in
 AORTA_3D_PREPARED and AORTA_3D_RESULTS) and skip when they are missing. The
-solver itself is tested on analytic pipes in tests/test_warp_navier_stokes.py.
+solver itself is tested on analytic pipes in tests/test_warp_flow_ns.py.
 """
 
 from __future__ import annotations
@@ -15,12 +15,10 @@ import numpy as np
 import pytest
 import pyvista as pv
 
-from monai_physio.visualize_flow_fields import MMHG, VisualizeFlowFields
-from monai_physio.warp_navier_stokes import (
-    WarpNavierStokes,
-    Windkessel,
-    find_cudss_library,
-)
+from monai_physio.process_flow_boundaries import ProcessFlowBoundaries, Windkessel
+from monai_physio.visualize_flow_fields_ns import VisualizeFlowFieldsNS
+from monai_physio.warp_cudss_factor import WarpCuDssFactor
+from monai_physio.warp_flow_ns import WarpFlowNS
 
 ROOT = Path(__file__).resolve().parent
 PREPARED = Path(os.environ.get("AORTA_3D_PREPARED", ROOT / "output" / "prepared"))
@@ -109,7 +107,7 @@ def test_saved_flow() -> None:
 def test_viewer_controls(tmp_path: Path) -> None:
     """Quadratic cells, the controls and a fixed-range movie render."""
     require(RESULTS / "mesh.npz")
-    viewer = VisualizeFlowFields(RESULTS, PREPARED / "source.vtp")
+    viewer = VisualizeFlowFieldsNS(RESULTS, PREPARED / "source.vtp")
     try:
         assert np.all(viewer.grid.celltypes == pv.CellType.QUADRATIC_TETRA)
         cells = viewer.grid.cells.reshape(-1, 11)[:10, 1:]
@@ -144,7 +142,7 @@ def test_viewer_controls(tmp_path: Path) -> None:
         assert viewer.index == len(viewer.times) - 1
         movie = viewer.record_movie(tmp_path / "movie.mp4", float(viewer.times[-2]))
         assert movie["frames"] == 2 and (tmp_path / "movie.mp4").stat().st_size
-        shown = np.asarray(viewer.pressure[-2:]) / MMHG
+        shown = np.asarray(viewer.pressure[-2:]) / ProcessFlowBoundaries.MMHG_PA
         assert movie["color_limits"] == pytest.approx((shown.min(), shown.max()))
     finally:
         viewer.plotter.close()
@@ -155,13 +153,13 @@ def test_float32_steps() -> None:
     """A few float32 steps on the prepared lumen converge to finite fields."""
     require(PREPARED / "geometry.npz")
     try:
-        find_cudss_library()
+        WarpCuDssFactor.find_library()
     except RuntimeError as error:
         pytest.skip(str(error))
     geometry = np.load(PREPARED / "geometry.npz")
     ports = json.loads((PREPARED / "ports.json").read_text(encoding="utf-8"))
     settings = CONFIG["windkessel"]
-    solver = WarpNavierStokes(
+    solver = WarpFlowNS(
         geometry["points_m"],
         geometry["tetrahedra"],
         geometry["boundary_faces"],

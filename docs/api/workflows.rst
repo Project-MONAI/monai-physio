@@ -46,6 +46,18 @@ Available Workflows
      - Finetune uniGradICON on your own cohort and return the weights
        :class:`RegisterImagesICON` can load.
 
+The blood-flow workflows
+:class:`~monai_physio.aorta.AortaWorkflowSimulateFlow1DNS`,
+:class:`~monai_physio.aorta.AortaWorkflowSimulateFlow3DNS` and
+:class:`~monai_physio.aorta.AortaWorkflowSimulateFlowFSINS`, and their bases
+:class:`~monai_physio.aorta.AortaWorkflowSimulateFlowBase` and
+:class:`~monai_physio.aorta.AortaWorkflowSimulateFlow3DBase`, are in the
+optional ``monai_physio.aorta`` subpackage, which needs the ``[aorta]`` extra
+(``monai-physio[aorta]``). They write no files;
+:class:`~monai_physio.aorta.AortaVisualizeFlow` and
+:class:`~monai_physio.aorta.AortaVisualizeFlowNS` write their results. They
+are listed with the Warp solvers in :doc:`blood_flow`.
+
 The PhysicsNeMo AI-surrogate workflows - :class:`WorkflowTrainPhysicsNeMo`,
 :class:`WorkflowInferPhysicsNeMo`, :class:`WorkflowInferMovement` and
 :class:`WorkflowEvaluateMovement` - have their own section. See
