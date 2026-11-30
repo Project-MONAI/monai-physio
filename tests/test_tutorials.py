@@ -465,7 +465,7 @@ class TestTutorial02FinetuneICONTCIALung4DCT:
 
 
 # -----------------------------------------------------------------------------
-# Tutorial 3 - Reconstruct High-Resolution 4D CT
+# Tutorial 3 - Reconstruct 4D CT
 # -----------------------------------------------------------------------------
 
 

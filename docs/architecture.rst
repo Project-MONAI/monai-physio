@@ -74,8 +74,8 @@ Primary Workflows
    labelmap-to-image refinement.
 
 ``WorkflowReconstruct4D``
-   Reconstructs higher-resolution 4D CT frames from a time series and a fixed
-   high-resolution reference image.
+   Reconstructs 4D CT frames by registering a time series to a fixed
+   reference image.
 
 ``WorkflowFinetuneICONRegistration``
    Finetunes a uniGradICON checkpoint on subject-specific image/labelmap/

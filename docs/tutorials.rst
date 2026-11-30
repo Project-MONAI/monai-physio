@@ -129,9 +129,9 @@ second run is cheap and later tutorials pick up earlier results automatically.
        <p>Adapt uniGradICON to your own cohort and measure what the finetuning bought you.</p>
        <span class="mphysio-card__meta">TCIA-4DLung</span>
      </a>
-     <a class="mphysio-card" href="#tutorial-3-reconstruct-high-resolution-4d-ct">
+     <a class="mphysio-card" href="#tutorial-3-reconstruct-4d-ct">
        <span class="mphysio-card__number">03</span>
-       <h2>Reconstruct High-Resolution 4D CT</h2>
+       <h2>Reconstruct 4D CT</h2>
        <p>Register every phase to one reference and reconstruct the series at its resolution.</p>
        <span class="mphysio-card__meta">Slicer-Heart-CT &middot; TCIA-4DLung</span>
      </a>
@@ -712,8 +712,8 @@ Adapt to your data
    have labelmaps to supervise with. Load the resulting weights anywhere by
    passing them to :class:`~monai_physio.RegisterImagesICON`.
 
-Tutorial 3: Reconstruct High-Resolution 4D CT
-=============================================
+Tutorial 3: Reconstruct 4D CT
+=============================
 
 Script
    ``tutorials/tutorial_03_reconstruct_slicer_heart_4d_ct.py``

@@ -50,8 +50,8 @@ Workflow Classes
    stages.
 
 ``WorkflowReconstruct4D``
-   Reconstructs high-resolution 4D CT frames using time-series registration to
-   a fixed high-resolution reference.
+   Reconstructs 4D CT frames using time-series registration to a fixed
+   reference image.
 
 ``WorkflowConvertVTKToUSD``
    Wraps VTK-to-USD conversion for repository workflows and CLI use.

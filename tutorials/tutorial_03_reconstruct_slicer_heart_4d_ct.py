@@ -1,5 +1,5 @@
 """
-Tutorial 3 (Slicer Heart): Reconstruct High-Resolution 4D CT
+Tutorial 3 (Slicer Heart): Reconstruct 4D CT
 
 Purpose
 -------

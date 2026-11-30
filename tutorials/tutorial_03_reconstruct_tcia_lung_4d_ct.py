@@ -1,5 +1,5 @@
 """
-Tutorial 3 (Lung): Reconstruct High-Resolution 4D CT
+Tutorial 3 (Lung): Reconstruct 4D CT
 
 Purpose
 -------

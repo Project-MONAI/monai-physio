@@ -1,8 +1,8 @@
-"""High-resolution 4D CT reconstruction workflow.
+"""4D CT reconstruction workflow.
 
 This module provides the WorkflowReconstruct4D class for reconstructing
-a high-resolution 4D CT time series from lower-resolution time-series images and
-a single high-resolution reference image.
+a 4D CT time series by registering its time-series images to a single
+reference image, typically a higher-resolution scan.
 
 The workflow uses a caller-supplied RegisterImagesBase backend to:
 1. Register each time-series image to the high-resolution reference
@@ -34,7 +34,7 @@ from .register_time_series_images import RegisterTimeSeriesImages
 
 
 class WorkflowReconstruct4D(MONAIPhysioBase):
-    """Reconstruct high-resolution 4D CT from time series and reference image.
+    """Reconstruct 4D CT from time series and reference image.
 
     This class implements a workflow for reconstructing high-resolution dynamic
     CT images by registering low-resolution time-series images to a high-resolution
@@ -100,7 +100,7 @@ class WorkflowReconstruct4D(MONAIPhysioBase):
         registration_method: Optional[RegisterImagesBase] = None,
         log_level: int | str = logging.INFO,
     ):
-        """Initialize the high-resolution 4D CT reconstruction workflow.
+        """Initialize the 4D CT reconstruction workflow.
 
         Args:
             time_series_images (list[itk.Image]): Ordered list of 3D time-series images
@@ -413,7 +413,7 @@ class WorkflowReconstruct4D(MONAIPhysioBase):
         return {"reconstructed_images": self.reconstructed_images}
 
     def process(self) -> dict:
-        """Execute the complete high-resolution 4D CT reconstruction workflow.
+        """Execute the complete 4D CT reconstruction workflow.
 
         Runs the full pipeline:
         1. Register time series to high-resolution reference
@@ -429,9 +429,7 @@ class WorkflowReconstruct4D(MONAIPhysioBase):
         Raises:
             RuntimeError: If any stage of the workflow fails
         """
-        self.log_section(
-            "STARTING HIGH-RESOLUTION 4D CT RECONSTRUCTION WORKFLOW", width=70
-        )
+        self.log_section("STARTING 4D CT RECONSTRUCTION WORKFLOW", width=70)
 
         self.log_info("Input configuration:")
         self.log_info(f"  Number of time points: {len(self.time_series_images)}")

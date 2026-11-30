@@ -1,10 +1,10 @@
-====================================
-High-Resolution 4D CT Reconstruction
-====================================
+====================
+4D CT Reconstruction
+====================
 
 The ``monai-physio-reconstruct-4d`` command reconstructs a
-high-resolution 4D CT time series from ordered phase images and a
-high-resolution reference image.
+4D CT time series from ordered phase images and a reference image,
+typically a higher-resolution scan.
 
 Input Requirements
 ==================

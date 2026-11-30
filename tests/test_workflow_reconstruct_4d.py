@@ -1,4 +1,4 @@
-"""Tests for high-resolution 4D CT reconstruction configuration and composites."""
+"""Tests for 4D CT reconstruction configuration and composites."""
 
 from __future__ import annotations
 

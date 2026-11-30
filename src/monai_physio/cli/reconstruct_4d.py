@@ -1,9 +1,9 @@
 """
-Command-line interface for high-resolution 4D CT reconstruction workflow.
+Command-line interface for the 4D CT reconstruction workflow.
 
-This script provides a CLI to reconstruct high-resolution 4D CT time series from
-lower-resolution time-series images and a single high-resolution reference image
-using combined Greedy+ICON registration.
+This script provides a CLI to reconstruct a 4D CT time series by registering
+its time-series images to a single reference image, typically a
+higher-resolution scan, using Greedy, ICON, or combined Greedy+ICON registration.
 """
 
 import argparse
@@ -19,9 +19,9 @@ from ._method_factories import build_registration_method
 
 
 def main() -> int:
-    """Command-line interface for high-resolution 4D CT reconstruction."""
+    """Command-line interface for 4D CT reconstruction."""
     parser = argparse.ArgumentParser(
-        description="Reconstruct high-resolution 4D CT from time series and reference image",
+        description="Reconstruct 4D CT from time series and reference image",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
@@ -283,7 +283,7 @@ Examples:
         return 1
 
     # Initialize workflow
-    print("\nInitializing high-resolution 4D CT reconstruction workflow...")
+    print("\nInitializing 4D CT reconstruction workflow...")
     try:
         from .. import WorkflowReconstruct4D
 

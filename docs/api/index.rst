@@ -34,7 +34,7 @@ By Category
    * :class:`~monai_physio.WorkflowConvertImageToUSD` - CT time series to animated USD
    * :class:`~monai_physio.WorkflowConvertImageToVTK` - Segmentation to VTK surfaces
    * :class:`~monai_physio.WorkflowConvertVTKToUSD` - Meshes to USD
-   * :class:`~monai_physio.WorkflowReconstruct4D` - High-resolution 4D reconstruction
+   * :class:`~monai_physio.WorkflowReconstruct4D` - 4D reconstruction
    * :class:`~monai_physio.WorkflowFinetuneICONRegistration` - Finetune ICON on your cohort
    * :class:`~monai_physio.WorkflowCreateMeanSurface` - Unbiased mean surface / atlas
    * :class:`~monai_physio.WorkflowCreateStatisticalModel` - Create PCA statistical shape model

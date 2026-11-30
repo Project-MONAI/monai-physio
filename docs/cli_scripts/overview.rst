@@ -62,7 +62,7 @@ Current Scripts
    * - :doc:`fit_statistical_model_to_patient`
      - Register generic heart models to patient-specific imaging data and surface models
    * - :doc:`4dct_reconstruction`
-     - Reconstruct high-resolution 4D CT from time-series images and a reference
+     - Reconstruct 4D CT from time-series images and a reference
    * - :doc:`vtk_to_usd`
      - Convert VTK anatomical models to USD format with material painting
    * - :doc:`train_physicsnemo`
