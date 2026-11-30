@@ -8,6 +8,24 @@ personalized physiological digital twins from 3D medical images. Runtime
 workflow classes inherit from :class:`MONAIPhysioBase` for logging and common
 runtime configuration.
 
+Assembly Map
+============
+
+The interactive assembly map shows how the building-block classes, grouped by
+function, feed the workflows, which workflows call each other, and which
+workflows each tutorial combines. `Open the interactive assembly map
+<MONAIPhysioAssemblyMap.html>`_, then hover, tap or tab to any box to trace its
+connections.
+
+.. figure:: assets/monai_physio_assembly_map.png
+   :alt: MONAI Physio assembly map linking functional groups to workflows and
+         tutorials
+   :width: 100%
+   :target: MONAIPhysioAssemblyMap.html
+
+   Static view of the assembly map. Select the image to open the interactive
+   version.
+
 Data Flow
 =========
 

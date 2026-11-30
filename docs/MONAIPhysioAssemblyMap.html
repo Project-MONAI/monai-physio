@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MONAI Physio Assembly Map</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700;900&family=Roboto+Slab:wght@400;700&display=swap">
+<style>
+/* Layout: a three-column assembly line read left to right
+   (functional groups -> workflows -> tutorials), with a live detail strip above it
+   and the findings below. Colors and fonts follow docs/_static/custom.css and the
+   sphinx_rtd_theme used by the MONAI Physio documentation. */
+:root {
+  color-scheme: light;
+  --bg: #f4f6f8;
+  --panel: #ffffff;
+  --ink: #111111;
+  --muted: #5f6670;
+  --rule: #d9dee6;
+  --link: #a9b2bd;
+  --accent: #76b900;
+  --hero: #111111;
+  --hero-ink: #d8dde6;
+  --g-segmentation: #2f9e44;
+  --g-mesh: #1971c2;
+  --g-usd: #e67700;
+  --g-image: #9c6644;
+  --g-imreg: #0c8599;
+  --g-modelreg: #6741d9;
+  --g-ai: #ae3ec9;
+  --g-eval: #5c677d;
+  --g-flow: #c92a2a;
+  --f-display: "Roboto Slab", "ff-tisa-web-pro", Georgia, serif;
+  --f-body: "Lato", "proxima-nova", "Helvetica Neue", Arial, sans-serif;
+  --f-mono: SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+}
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.6; }
+[hidden] { display: none !important; }
+.wrap {
+  max-width: 1320px; margin: 0 auto; padding-block: 32px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 24px;
+}
+.hero { background: var(--hero); border-bottom: 6px solid var(--accent); color: #ffffff; }
+.hero .wrap { padding-block: 48px 52px; }
+header { display: grid; gap: 12px; max-width: 78ch; }
+.eyebrow { font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+h1 { font-family: var(--f-display); font-weight: 700; font-size: clamp(28px, 4.5vw, 41px); line-height: 1.08; margin: 0; color: #ffffff; text-wrap: balance; }
+.lede { font-size: 17.5px; margin: 0; color: var(--hero-ink); }
+
+.strip {
+  background: var(--panel); border: 1px solid var(--rule); border-left: 4px solid var(--accent); border-radius: 8px;
+  box-shadow: 0 8px 20px rgba(17, 17, 17, 0.08);
+  padding: 12px 16px; min-height: 92px; display: grid; gap: 4px; align-content: start;
+}
+.strip .k { font-size: 12px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+.strip .k i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.strip h2 { margin: 0; font-family: var(--f-mono); font-weight: 600; font-size: 17px; overflow-wrap: anywhere; }
+.strip p { margin: 0; font-size: 14px; color: var(--ink); overflow-wrap: anywhere; }
+.strip p.sub { color: var(--muted); font-size: 13px; }
+
+.chart { overflow-x: auto; min-width: 0; }
+.chart svg { display: block; width: 100%; min-width: 980px; height: auto; }
+.colhead { font-family: var(--f-body); font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; fill: var(--muted); }
+.box { fill: var(--panel); stroke: var(--rule); stroke-width: 1; transition: opacity .15s; }
+.node { cursor: pointer; transition: opacity .15s; }
+.node:focus { outline: none; }
+.node:focus-visible .box { stroke: var(--ink); stroke-width: 2.5; }
+.gname { font-family: var(--f-body); font-weight: 600; font-size: 14px; fill: var(--ink); }
+.gsub { font-family: var(--f-mono); font-size: 11px; fill: var(--muted); }
+.wname { font-family: var(--f-mono); font-weight: 500; font-size: 12.5px; fill: var(--ink); }
+.tnum { font-family: var(--f-mono); font-weight: 600; font-size: 13px; fill: var(--ink); }
+.ttopic { font-family: var(--f-body); font-size: 13px; fill: var(--ink); }
+.tds { font-family: var(--f-mono); font-size: 10.5px; fill: var(--muted); }
+.lnk { fill: none; transition: opacity .15s, stroke .15s; }
+.lnk.g2w { opacity: .55; }
+.lnk.w2t { stroke: var(--link); stroke-width: 1.3; opacity: .9; }
+.lnk.comp { stroke: var(--ink); stroke-width: 1.4; stroke-dasharray: 4 3; opacity: .8; }
+.lnk.ext { stroke-dasharray: 2 4; stroke-width: 2; opacity: .7; }
+.badge { font-family: var(--f-mono); font-size: 10.5px; fill: var(--muted); }
+svg.focusing .node:not(.on) { opacity: .2; }
+svg.focusing .lnk:not(.on) { opacity: .05; }
+svg.focusing .lnk.on.g2w { opacity: .95; }
+svg.focusing .lnk.on.w2t { stroke: var(--ink); stroke-width: 2; opacity: 1; }
+svg.focusing .lnk.on.comp { opacity: 1; stroke-width: 2.2; }
+
+.findings { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.finding {
+  background: var(--panel); border: 1px solid var(--rule); border-top: 4px solid var(--accent); border-radius: 8px;
+  box-shadow: 0 8px 20px rgba(17, 17, 17, 0.08);
+  padding: 14px 16px; display: grid; gap: 6px; align-content: start;
+}
+.finding b { font-family: var(--f-display); font-weight: 700; font-size: 22px; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.finding p { margin: 0; font-size: 14px; }
+.finding code, .method code { font-family: var(--f-mono); font-size: .92em; }
+.method { font-size: 13px; color: var(--muted); max-width: 90ch; display: grid; gap: 6px; }
+.method p { margin: 0; }
+.method h3 { margin: 0; font-family: var(--f-display); font-size: 15px; font-weight: 700; color: var(--ink); }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+
+<div class="hero">
+  <div class="wrap">
+    <header>
+      <div class="eyebrow">MONAI Physio architecture · graphify + source trace · 2026-11-29</div>
+      <h1>How MONAI Physio is assembled</h1>
+      <p class="lede" id="lede"></p>
+    </header>
+  </div>
+</div>
+
+<div class="wrap">
+  <div class="strip" id="strip" aria-live="polite">
+    <span class="k" id="sK"><i></i><span></span></span>
+    <h2 id="sT"></h2>
+    <p id="sP"></p>
+    <p class="sub" id="sS"></p>
+  </div>
+
+  <figure class="chart" style="margin:0">
+    <svg id="map" viewBox="0 0 1240 960" role="img" aria-labelledby="mapTitle">
+      <title id="mapTitle">Functional groups of classes feed workflows, workflows call each other, and tutorials combine workflows.</title>
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0 0 L10 5 L0 10 z" fill="context-stroke"></path>
+        </marker>
+      </defs>
+    </svg>
+  </figure>
+
+  <section class="findings" id="findings" aria-label="Findings"></section>
+
+  <section class="method">
+    <h3>How this was built</h3>
+    <p>Workflow-to-class links come from graphify's graph and were checked against each workflow module's source with Python's <code>ast</code>: the source found nothing the graph missed. The one link the graph inferred that the code does not make is drawn dashed: <code>WorkflowFinetuneICONRegistration</code> runs uniGradICON as a subprocess and produces weights for <code>RegisterImagesICON</code>. Tutorial links are names the tutorial code actually references (all 43 <code>.py</code> and <code>.ipynb</code> tutorials, merged by tutorial number; <code>ProcessTests</code> baseline checks are left out). Groups follow class families; graphify's communities agree for model fitting, motion inference and blood flow, and leave most other classes as single-class communities. Aorta base classes are folded into the three concrete aorta workflows.</p>
+  </section>
+</div>
+
+<script>
+const DATA = {"groups":[{"k":"image","label":"Image & transform processing","classes":["ProcessImages","ProcessLabelmaps","ProcessLandmarks","ProcessTransforms","ConvertImage4DTo3D"]},{"k":"mesh","label":"Mesh processing","classes":["ProcessSurfaceMesh","ProcessVolumetricMesh","ProcessMeshKernels"]},{"k":"segmentation","label":"Segmentation","classes":["SegmentAnatomyBase","SegmentChestTotalSegmentator","SegmentChestTotalSegmentatorWithContrast","SegmentHeartSimpleware","SegmentHeartSimplewareTrimmedBranches","SegmentNVSegmentCT","SegmentNVSegmentCTMRI"]},{"k":"imreg","label":"Image registration","classes":["RegisterImagesANTS","RegisterImagesBase","RegisterImagesChain","RegisterImagesFireants","RegisterImagesGreedy","RegisterImagesGreedyICON","RegisterImagesICON","RegisterTimeSeriesImages"]},{"k":"modelreg","label":"Shape-model registration","classes":["RegisterModelsDistanceMaps","RegisterModelsICP","RegisterModelsICPITK","RegisterModelsPCA"]},{"k":"ai","label":"PhysicsNeMo networks","classes":["InferPhysicsNeMoBase","InferPhysicsNeMoMGN","InferPhysicsNeMoMLP","TrainPhysicsNeMoBase","TrainPhysicsNeMoMGN","TrainPhysicsNeMoMLP","TrainPhysicsNeMoPhysicsInformedMotion","PhysicsInformedMotion","NeoHookeanResidual"]},{"k":"flow","label":"Blood-flow physics (Warp)","classes":["AortaProcessFlow","AortaProcessGeometry","ProcessFlowBoundaries","WarpFlowBase","WarpFlowNS","WarpFluidStructureNS","WarpHyperelasticWall","VisualizeFlowFieldsBase","VisualizeFlowFieldsNS","AortaVisualizeFlow","AortaVisualizeFlowNS"]},{"k":"usd","label":"USD export","classes":["ConvertVTKToUSD","ProcessUSD","ProcessUSDAnatomy"]},{"k":"eval","label":"Evaluation","classes":["EvaluateMovementBase","EvaluateMovementDukeHeart","EvaluateMovementLung","ReportEvaluateMovement"]}],"workflows":[{"n":"WorkflowConvertImageToVTK","blocks":["ProcessSurfaceMesh","ProcessUSDAnatomy","ProcessVolumetricMesh","SegmentAnatomyBase","SegmentChestTotalSegmentatorWithContrast"],"uses":[],"doc":"Turn a CT image or a labelmap into per-group and per-label VTK surfaces.","file":"src/monai_physio/workflow_convert_image_to_vtk.py","lines":376},{"n":"WorkflowConvertVTKToUSD","blocks":["ConvertVTKToUSD","ProcessUSD","ProcessUSDAnatomy","SegmentAnatomyBase"],"uses":[],"doc":"Workflow to convert one or more meshes to USD with configurable","file":"src/monai_physio/workflow_convert_vtk_to_usd.py","lines":434},{"n":"WorkflowConvertImageToUSD","blocks":["ConvertVTKToUSD","ProcessImages","ProcessSurfaceMesh","ProcessTransforms","ProcessUSDAnatomy","RegisterImagesBase","RegisterImagesGreedy","SegmentAnatomyBase","SegmentChestTotalSegmentatorWithContrast"],"uses":[],"doc":"Complete workflow for converting 4D CT images to dynamic USD models.","file":"src/monai_physio/workflow_convert_image_to_usd.py","lines":445},{"n":"WorkflowReconstruct4D","blocks":["RegisterImagesBase","RegisterTimeSeriesImages"],"uses":[],"doc":"Reconstruct high-resolution 4D CT from time series and reference image.","file":"src/monai_physio/workflow_reconstruct_4d.py","lines":428},{"n":"WorkflowFinetuneICONRegistration","blocks":[],"uses":[],"doc":"Finetune uniGradICON on paired 3D images.","file":"src/monai_physio/workflow_finetune_icon_registration.py","lines":478},{"n":"WorkflowCreateMeanSurface","blocks":["ProcessSurfaceMesh","RegisterModelsDistanceMaps","RegisterModelsICP"],"uses":[],"doc":"Compute the mean shape of N surfaces with differing point counts.","file":"src/monai_physio/workflow_create_mean_surface.py","lines":338},{"n":"WorkflowCreateStatisticalModel","blocks":["ProcessSurfaceMesh","ProcessTransforms","RegisterModelsDistanceMaps","RegisterModelsICP"],"uses":[],"doc":"Create a PCA statistical shape model from a sample of meshes aligned to a reference.","file":"src/monai_physio/workflow_create_statistical_model.py","lines":466},{"n":"WorkflowFitStatisticalModelToPatient","blocks":["ProcessImages","ProcessLabelmaps","ProcessSurfaceMesh","ProcessTransforms","RegisterImagesGreedy","RegisterImagesICON","RegisterModelsDistanceMaps","RegisterModelsICPITK","RegisterModelsPCA","SegmentAnatomyBase","SegmentHeartSimplewareTrimmedBranches"],"uses":["WorkflowConvertImageToVTK"],"doc":"Register anatomical models using multi-stage ICP, labelmap-based, and image-based","file":"src/monai_physio/workflow_fit_statistical_model_to_patient.py","lines":1229},{"n":"WorkflowTrainPhysicsNeMo","blocks":["TrainPhysicsNeMoBase","TrainPhysicsNeMoMGN"],"uses":[],"doc":"Train a PhysicsNeMo mesh-stage model from per-subject manifests.","file":"src/monai_physio/workflow_train_physicsnemo.py","lines":488},{"n":"WorkflowInferPhysicsNeMo","blocks":["InferPhysicsNeMoBase","InferPhysicsNeMoMGN"],"uses":[],"doc":"Predict per-point targets for a subject at requested stages.","file":"src/monai_physio/workflow_infer_physicsnemo.py","lines":215},{"n":"WorkflowInferMovement","blocks":["ProcessTransforms"],"uses":["WorkflowConvertVTKToUSD","WorkflowInferPhysicsNeMo"],"doc":"Reconstruct geometry from displacement predictions.","file":"src/monai_physio/workflow_infer_movement.py","lines":555},{"n":"WorkflowEvaluateMovement","blocks":["EvaluateMovementBase","ProcessMeshKernels","ProcessSurfaceMesh","ReportEvaluateMovement"],"uses":["WorkflowInferMovement"],"doc":"Score inferred motion per anatomical structure against acquired frames.","file":"src/monai_physio/workflow_evaluate_movement.py","lines":824},{"n":"AortaWorkflowSimulateFlow1DNS","blocks":["AortaProcessFlow","AortaProcessGeometry","ProcessFlowBoundaries"],"uses":[],"doc":"Simulate rigid-wall 1D blood flow along an aorta's centerline.","file":"src/monai_physio/aorta/workflow_simulate_flow_1d_ns.py","lines":225},{"n":"AortaWorkflowSimulateFlow3DNS","blocks":["AortaProcessFlow","AortaProcessGeometry","ProcessFlowBoundaries","WarpFlowBase","WarpFlowNS"],"uses":[],"doc":"Simulate rigid-wall 3D Navier-Stokes blood flow in an aorta.","file":"src/monai_physio/aorta/workflow_simulate_flow_3d_ns.py","lines":317},{"n":"AortaWorkflowSimulateFlowFSINS","blocks":["AortaProcessFlow","AortaProcessGeometry","ProcessFlowBoundaries","ProcessVolumetricMesh","WarpFlowBase","WarpFlowNS","WarpFluidStructureNS","WarpHyperelasticWall"],"uses":[],"doc":"Simulate 3D blood flow in an aorta whose wall moves with the blood.","file":"src/monai_physio/aorta/workflow_simulate_flow_fsi_ns.py","lines":483}],"tutorials":[{"num":"00","topic":"Demos: predict motion from one scan","files":["tutorial_00_infer_cardiac_motion_duke_heart_4d_labelmaps","tutorial_00_infer_physics_informed_cardiac_motion_duke_heart_4d_labelmaps","tutorial_00_infer_respiratory_motion_tcia_lung_3d_ct"],"datasets":["Duke heart","Chest CT lung"],"workflows":["WorkflowConvertImageToVTK","WorkflowFitStatisticalModelToPatient","WorkflowInferPhysicsNeMo","WorkflowInferMovement"],"direct":["ai","eval","mesh","usd"]},{"num":"01","topic":"Convert a 4D CT to animated USD","files":["tutorial_01_convert_to_usd_slicer_heart_4d_ct","tutorial_01_convert_to_usd_tcia_lung_4d_ct","tutorial_01_convert_to_usd_tetmesh_slicer_heart_4d_ct"],"datasets":["Slicer heart","TCIA lung"],"workflows":["WorkflowConvertImageToVTK","WorkflowConvertImageToUSD","WorkflowReconstruct4D"],"direct":["image","imreg","mesh","usd"]},{"num":"02","topic":"Fine-tune ICON registration","files":["tutorial_02_finetune_icon_distancemap_duke_heart_4d_labelmaps","tutorial_02_finetune_icon_distancemap_tcia_lung_4d_ct","tutorial_02_finetune_icon_tcia_lung_4d_ct"],"datasets":["Duke heart","TCIA lung"],"workflows":["WorkflowConvertImageToVTK","WorkflowFinetuneICONRegistration"],"direct":["image","imreg","mesh"]},{"num":"03","topic":"Reconstruct a 4D series","files":["tutorial_03_reconstruct_slicer_heart_4d_ct","tutorial_03_reconstruct_tcia_lung_4d_ct"],"datasets":["Slicer heart","TCIA lung"],"workflows":["WorkflowReconstruct4D"],"direct":[]},{"num":"04","topic":"Segment and extract surfaces","files":["tutorial_04_convert_to_vtk_duke_heart_4d_labelmaps","tutorial_04_convert_to_vtk_slicer_heart_4d_ct","tutorial_04_convert_to_vtk_tcia_lung_4d_ct"],"datasets":["Duke heart","Slicer heart","TCIA lung"],"workflows":["WorkflowConvertImageToVTK"],"direct":["mesh"]},{"num":"05","topic":"Convert surfaces to USD","files":["tutorial_05_convert_vtk_to_usd_duke_heart_4d_labelmaps","tutorial_05_convert_vtk_to_usd_slicer_heart_4d_ct"],"datasets":["Duke heart","Slicer heart"],"workflows":["WorkflowConvertVTKToUSD"],"direct":["segmentation"]},{"num":"06","topic":"Build a statistical shape model","files":["tutorial_06_create_statistical_model_duke_heart_4d_labelmaps","tutorial_06_create_statistical_model_kcl_heart_4d_meshes","tutorial_06_create_statistical_model_tcia_lung_4d_ct"],"datasets":["Duke heart","KCL heart","TCIA lung"],"workflows":["WorkflowConvertImageToVTK","WorkflowCreateMeanSurface","WorkflowCreateStatisticalModel"],"direct":["image","mesh"]},{"num":"07","topic":"Fit the shape model to a patient","files":["tutorial_07_fit_statistical_model_to_patient_duke_heart_4d_labelmaps","tutorial_07_fit_statistical_model_to_patient_kcl_heart_4d_meshes","tutorial_07_fit_statistical_model_to_patient_tcia_lung_4d_ct"],"datasets":["Duke heart","KCL heart","TCIA lung"],"workflows":["WorkflowConvertImageToVTK","WorkflowFitStatisticalModelToPatient"],"direct":["mesh"]},{"num":"08","topic":"Fit the model across 4D phases","files":["tutorial_08_fit_model_to_4d_patients_duke_heart_4d_labelmaps","tutorial_08_fit_model_to_4d_patients_tcia_lung_4d_ct"],"datasets":["Duke heart","TCIA lung"],"workflows":["WorkflowConvertImageToVTK","WorkflowReconstruct4D","WorkflowFitStatisticalModelToPatient"],"direct":["image","mesh"]},{"num":"09","topic":"Train a MeshGraphNet","files":["tutorial_09_train_physicsnemo_mgn_duke_heart_4d_labelmaps","tutorial_09_train_physicsnemo_mgn_tcia_lung_4d_ct"],"datasets":["Duke heart","TCIA lung"],"workflows":["WorkflowTrainPhysicsNeMo","WorkflowInferPhysicsNeMo","WorkflowInferMovement"],"direct":["ai","eval"]},{"num":"10","topic":"Infer motion with the MeshGraphNet","files":["tutorial_10_infer_physicsnemo_mgn_duke_heart_4d_labelmaps","tutorial_10_infer_physicsnemo_mgn_tcia_lung_4d_ct"],"datasets":["Duke heart","TCIA lung"],"workflows":["WorkflowInferPhysicsNeMo","WorkflowInferMovement"],"direct":["eval"]},{"num":"11","topic":"Evaluate predicted motion","files":["tutorial_11_evaluate_physicsnemo_duke_heart_4d_labelmaps","tutorial_11_evaluate_physicsnemo_tcia_lung_4d_ct"],"datasets":["Duke heart","TCIA lung"],"workflows":["WorkflowInferPhysicsNeMo","WorkflowInferMovement","WorkflowEvaluateMovement"],"direct":["eval"]},{"num":"12","topic":"Infer cardiac / respiratory motion","files":["tutorial_12_infer_cardiac_motion_duke_heart_4d_labelmaps","tutorial_12_infer_respiratory_motion_tcia_lung_4d_ct"],"datasets":["Duke heart","TCIA lung"],"workflows":["WorkflowConvertImageToVTK","WorkflowFitStatisticalModelToPatient","WorkflowInferPhysicsNeMo","WorkflowInferMovement"],"direct":["eval","mesh"]},{"num":"13","topic":"Combine heart and lung motion","files":["tutorial_13_combine_heart_and_lung_motion_chest_3d_ct"],"datasets":["Chest CT"],"workflows":["WorkflowConvertVTKToUSD","WorkflowFitStatisticalModelToPatient","WorkflowInferPhysicsNeMo","WorkflowInferMovement"],"direct":["image","mesh","usd"]},{"num":"14","topic":"Sweep shape parameters","files":["tutorial_14_shape_parameter_sweep_duke_heart_4d_labelmaps","tutorial_14_shape_parameter_sweep_tcia_lung_4d_ct"],"datasets":["Duke heart","TCIA lung"],"workflows":["WorkflowInferPhysicsNeMo","WorkflowInferMovement","WorkflowEvaluateMovement"],"direct":["eval"]},{"num":"15","topic":"Leave-one-out validation","files":["tutorial_15_leave_one_out_duke_heart_4d_labelmaps","tutorial_15_leave_one_out_tcia_lung_4d_ct"],"datasets":["Duke heart","TCIA lung"],"workflows":["WorkflowConvertImageToVTK","WorkflowReconstruct4D","WorkflowCreateMeanSurface","WorkflowCreateStatisticalModel","WorkflowFitStatisticalModelToPatient","WorkflowTrainPhysicsNeMo","WorkflowInferPhysicsNeMo","WorkflowInferMovement","WorkflowEvaluateMovement"],"direct":["ai","eval","image","mesh"]},{"num":"16","topic":"Physics-informed motion: prepare","files":["tutorial_16_physics_informed_motion_prep_duke_heart_4d_labelmaps"],"datasets":["Duke heart"],"workflows":["WorkflowCreateMeanSurface","WorkflowCreateStatisticalModel","WorkflowFitStatisticalModelToPatient"],"direct":["eval","mesh"]},{"num":"17","topic":"Physics-informed motion: train","files":["tutorial_17_physics_informed_motion_train_duke_heart_4d_labelmaps"],"datasets":["Duke heart"],"workflows":["WorkflowTrainPhysicsNeMo"],"direct":["ai"]},{"num":"18","topic":"Physics-informed motion: infer","files":["tutorial_18_physics_informed_motion_infer_duke_heart_4d_labelmaps"],"datasets":["Duke heart"],"workflows":["WorkflowInferPhysicsNeMo","WorkflowInferMovement","WorkflowEvaluateMovement"],"direct":["ai","eval","usd"]},{"num":"19","topic":"Aorta blood flow, 1D","files":["tutorial_19_simulate_aorta_flow_1d_ns_chest_3d_ct"],"datasets":["Chest CT"],"workflows":["AortaWorkflowSimulateFlow1DNS"],"direct":["flow"]},{"num":"20","topic":"Aorta blood flow, 3D","files":["tutorial_20_simulate_aorta_flow_3d_ns_chest_3d_ct"],"datasets":["Chest CT"],"workflows":["AortaWorkflowSimulateFlow3DNS"],"direct":["flow"]},{"num":"21","topic":"Aorta blood flow, FSI","files":["tutorial_21_simulate_aorta_flow_fsi_ns_chest_3d_ct"],"datasets":["Chest CT"],"workflows":["AortaWorkflowSimulateFlowFSINS"],"direct":["flow"]}],"nTutorialFiles":43};
+
+const GROUP_ORDER = ["segmentation", "mesh", "usd", "image", "imreg", "modelreg", "ai", "eval", "flow"];
+const groups = GROUP_ORDER.map((k) => DATA.groups.find((g) => g.k === k));
+const gByK = Object.fromEntries(groups.map((g) => [g.k, g]));
+const groupOf = {};
+groups.forEach((g) => g.classes.forEach((c) => (groupOf[c] = g.k)));
+const wfs = DATA.workflows;
+const wByN = Object.fromEntries(wfs.map((w) => [w.n, w]));
+const tuts = DATA.tutorials;
+const gcol = (k) => `var(--g-${k})`;
+
+// group -> workflow edge weights
+const g2w = [];
+wfs.forEach((w) => {
+  const cnt = {};
+  w.blocks.forEach((b) => { const k = groupOf[b]; if (k) cnt[k] = (cnt[k] || []).concat(b); });
+  Object.entries(cnt).forEach(([k, cls]) => g2w.push({ g: k, w: w.n, cls }));
+});
+g2w.push({ g: "imreg", w: "WorkflowFinetuneICONRegistration", cls: ["RegisterImagesICON"], ext: true });
+const w2t = [];
+tuts.forEach((t) => t.workflows.forEach((w) => w2t.push({ w, t: t.num })));
+const comp = [];
+wfs.forEach((w) => w.uses.forEach((u) => comp.push({ from: w.n, to: u })));
+
+// ---- header + findings ----
+const wfUse = {};
+w2t.forEach((l) => (wfUse[l.w] = (wfUse[l.w] || 0) + 1));
+const backbone = Object.entries(wfUse).filter(([, n]) => n === Math.max(...Object.values(wfUse))).map(([w]) => w);
+const biggest = tuts.reduce((a, b) => (b.workflows.length > a.workflows.length ? b : a));
+const direct = tuts.filter((t) => t.direct.length).length;
+const nClasses = groups.reduce((a, g) => a + g.classes.length, 0);
+document.getElementById("lede").textContent =
+  `${nClasses} building-block classes fall into ${groups.length} functional groups. ${wfs.length} workflows combine them, and ${tuts.length} tutorial topics (${DATA.nTutorialFiles} tutorial files across datasets) chain the workflows into end-to-end studies. Hover, tap or tab to any box to trace what it feeds and what feeds it.`;
+
+const findings = [
+  [`${backbone.length} workflows`, `form the backbone. ${backbone.map((w) => `<code>${w}</code>`).join(", ")} each appear in ${wfUse[backbone[0]]} of ${tuts.length} tutorial topics.`],
+  ["Workflows nest", "<code>WorkflowEvaluateMovement</code> runs <code>WorkflowInferMovement</code>, which runs <code>WorkflowInferPhysicsNeMo</code> and <code>WorkflowConvertVTKToUSD</code>. <code>WorkflowFitStatisticalModelToPatient</code> runs <code>WorkflowConvertImageToVTK</code>. Dashed arrows show these calls."],
+  [`Tutorial ${biggest.num}`, `${biggest.topic} uses ${biggest.workflows.length} of the ${wfs.length} workflows, nearly the whole motion pipeline in one study.`],
+  ["Blood flow stands apart", `The ${gByK.flow.classes.length} Warp blood-flow classes feed only the three aorta workflows, and those workflows feed only Tutorials 19 to 21. Mesh processing is the one group they share with the motion pipeline.`],
+  [`${direct} of ${tuts.length} topics`, "also call building blocks directly rather than only through workflows, mostly mesh and evaluation helpers for plotting and scoring. Only Tutorial 03 stays inside its workflow."],
+];
+const fEl = document.getElementById("findings");
+findings.forEach(([h, p]) => {
+  const d = document.createElement("div"); d.className = "finding";
+  const b = document.createElement("b"); b.textContent = h;
+  const q = document.createElement("p"); q.innerHTML = p;
+  d.append(b, q); fEl.append(d);
+});
+
+// ---- layout ----
+const NS = "http://www.w3.org/2000/svg";
+const svg = document.getElementById("map");
+const mk = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); (parent || svg).append(e); return e; };
+const TOP = 46, BOTTOM = 950;
+const COL = { g: { x: 0, w: 250 }, w: { x: 470, w: 318 }, t: { x: 902, w: 338 } };
+const span = BOTTOM - TOP;
+const gH = 74, wH = 40, tH = 34;
+const gPos = {}, wPos = {}, tPos = {};
+groups.forEach((g, i) => { const step = span / groups.length; gPos[g.k] = { y: TOP + i * step + (step - gH) / 2, h: gH }; });
+wfs.forEach((w, i) => { const step = span / wfs.length; wPos[w.n] = { y: TOP + i * step + (step - wH) / 2, h: wH }; });
+tuts.forEach((t, i) => { const step = span / tuts.length; tPos[t.num] = { y: TOP + i * step + (step - tH) / 2, h: tH }; });
+
+[["Functional groups", COL.g.x], ["Workflows", COL.w.x], ["Tutorials", COL.t.x]].forEach(([t, x]) => {
+  mk("text", { x, y: 22, class: "colhead" }).textContent = t;
+});
+
+// port allocation: spread link ends along each box edge, sorted by the other end's y
+function ports(list, key, otherY, pos, pad = 8) {
+  const by = {};
+  list.forEach((l) => (by[l[key]] = by[l[key]] || []).push(l));
+  const out = new Map();
+  Object.entries(by).forEach(([n, ls]) => {
+    ls.sort((a, b) => otherY(a) - otherY(b));
+    const p = pos[n];
+    ls.forEach((l, i) => out.set(l, p.y + pad + ((p.h - 2 * pad) * (i + 0.5)) / ls.length));
+  });
+  return out;
+}
+const mid = (p) => p.y + p.h / 2;
+const gOut = ports(g2w, "g", (l) => mid(wPos[l.w]), gPos, 12);
+const wIn = ports(g2w, "w", (l) => mid(gPos[l.g]), wPos, 6);
+const wOut = ports(w2t, "w", (l) => mid(tPos[l.t]), wPos, 6);
+const tIn = ports(w2t, "t", (l) => mid(wPos[l.w]), tPos, 6);
+
+const gLinks = mk("g", {}), gComp = mk("g", {}), gNodes = mk("g", {});
+const curve = (x1, y1, x2, y2) => { const dx = (x2 - x1) * 0.5; return `M${x1} ${y1.toFixed(1)} C${x1 + dx} ${y1.toFixed(1)} ${x2 - dx} ${y2.toFixed(1)} ${x2} ${y2.toFixed(1)}`; };
+
+g2w.forEach((l) => {
+  l.e = mk("path", {
+    d: curve(COL.g.x + COL.g.w, gOut.get(l), COL.w.x, wIn.get(l)),
+    stroke: gcol(l.g), "stroke-width": (1.2 + 1.6 * l.cls.length).toFixed(1),
+    class: "lnk g2w" + (l.ext ? " ext" : ""),
+  }, gLinks);
+});
+w2t.forEach((l) => {
+  l.e = mk("path", { d: curve(COL.w.x + COL.w.w, wOut.get(l), COL.t.x, tIn.get(l)), class: "lnk w2t" }, gLinks);
+});
+comp.forEach((l, i) => {
+  const a = wPos[l.from], b = wPos[l.to];
+  const x = COL.w.x + COL.w.w - 60 + i * 0;
+  const y1 = a.y + (b.y < a.y ? 0 : a.h), y2 = b.y + (b.y < a.y ? b.h : 0);
+  const bend = 54 + 14 * i;
+  l.e = mk("path", {
+    d: `M${x} ${y1} C${x + bend} ${y1} ${x + bend} ${y2} ${x} ${y2 + (b.y < a.y ? 2 : -2)}`,
+    class: "lnk comp", "marker-end": "url(#arrow)",
+  }, gComp);
+});
+
+// nodes
+const nodeEls = { g: {}, w: {}, t: {} };
+function nodeGroup(kind, id, label) {
+  const e = mk("g", { class: "node", tabindex: "0", role: "button", "aria-label": label }, gNodes);
+  nodeEls[kind][id] = e;
+  const on = () => focus(kind, id);
+  e.addEventListener("mouseenter", on); e.addEventListener("focus", on); e.addEventListener("click", on);
+  e.addEventListener("mouseleave", reset); e.addEventListener("blur", reset);
+  return e;
+}
+groups.forEach((g) => {
+  const p = gPos[g.k];
+  const e = nodeGroup("g", g.k, `${g.label}, ${g.classes.length} classes`);
+  mk("rect", { x: COL.g.x, y: p.y, width: COL.g.w, height: p.h, rx: 8, class: "box" }, e);
+  mk("rect", { x: COL.g.x, y: p.y, width: 6, height: p.h, rx: 3, fill: gcol(g.k) }, e);
+  mk("text", { x: COL.g.x + 18, y: p.y + 26, class: "gname" }, e).textContent = g.label;
+  mk("text", { x: COL.g.x + 18, y: p.y + 46, class: "gsub" }, e).textContent = `${g.classes.length} classes`;
+  // class pips
+  g.classes.forEach((c, i) => mk("circle", { cx: COL.g.x + 18 + i * 11, cy: p.y + 60, r: 3.6, fill: gcol(g.k) }, e));
+});
+wfs.forEach((w) => {
+  const p = wPos[w.n];
+  const e = nodeGroup("w", w.n, w.n);
+  mk("rect", { x: COL.w.x, y: p.y, width: COL.w.w, height: p.h, rx: 7, class: "box" }, e);
+  mk("text", { x: COL.w.x + 12, y: p.y + p.h / 2 + 4.5, class: "wname" }, e).textContent = w.n;
+  const n = wfUse[w.n] || 0;
+  mk("text", { x: COL.w.x + COL.w.w - 10, y: p.y + p.h / 2 + 4, class: "badge", "text-anchor": "end" }, e).textContent = `×${n}`;
+});
+tuts.forEach((t) => {
+  const p = tPos[t.num];
+  const e = nodeGroup("t", t.num, `Tutorial ${t.num}: ${t.topic}`);
+  mk("rect", { x: COL.t.x, y: p.y, width: COL.t.w, height: p.h, rx: 7, class: "box" }, e);
+  mk("text", { x: COL.t.x + 10, y: p.y + 15, class: "tnum" }, e).textContent = t.num;
+  mk("text", { x: COL.t.x + 36, y: p.y + 15, class: "ttopic" }, e).textContent = t.topic;
+  mk("text", { x: COL.t.x + 36, y: p.y + 28, class: "tds" }, e).textContent = t.datasets.join(" · ");
+  t.direct.slice().sort((a, b) => GROUP_ORDER.indexOf(a) - GROUP_ORDER.indexOf(b)).forEach((k, i, arr) => {
+    mk("circle", { cx: COL.t.x + COL.t.w - 12 - (arr.length - 1 - i) * 10, cy: p.y + 24, r: 3.4, fill: gcol(k) }, e);
+  });
+});
+
+// ---- focus ----
+const closureDown = (w, acc = new Set()) => { if (acc.has(w)) return acc; acc.add(w); (wByN[w].uses || []).forEach((u) => closureDown(u, acc)); return acc; };
+const closureUp = (w, acc = new Set()) => { if (acc.has(w)) return acc; acc.add(w); comp.filter((c) => c.to === w).forEach((c) => closureUp(c.from, acc)); return acc; };
+
+function apply(on) {
+  svg.classList.add("focusing");
+  Object.entries(nodeEls).forEach(([kind, m]) => Object.entries(m).forEach(([id, e]) => e.classList.toggle("on", on[kind].has(id))));
+  g2w.forEach((l) => l.e.classList.toggle("on", on.g.has(l.g) && on.w.has(l.w) && (!on.gw || on.gw(l))));
+  w2t.forEach((l) => l.e.classList.toggle("on", on.w.has(l.w) && on.t.has(l.t)));
+  comp.forEach((l) => l.e.classList.toggle("on", on.w.has(l.from) && on.w.has(l.to)));
+}
+function focus(kind, id) {
+  const on = { g: new Set(), w: new Set(), t: new Set() };
+  if (kind === "g") {
+    on.g.add(id);
+    const direct = g2w.filter((l) => l.g === id).map((l) => l.w);
+    direct.forEach((w) => closureUp(w).forEach((x) => on.w.add(x)));
+    w2t.filter((l) => on.w.has(l.w)).forEach((l) => on.t.add(l.t));
+    tuts.filter((t) => t.direct.includes(id)).forEach((t) => on.t.add(t.num));
+    on.gw = (l) => l.g === id;
+    const g = gByK[id];
+    show(id, "Functional group", g.label,
+      g.classes.join(", "),
+      `Used by ${direct.length} workflow${direct.length === 1 ? "" : "s"} and reached by ${on.t.size} of ${tuts.length} tutorial topics (directly or through a workflow).`);
+  } else if (kind === "w") {
+    closureDown(id).forEach((x) => on.w.add(x));
+    closureUp(id).forEach((x) => on.w.add(x));
+    g2w.filter((l) => closureDown(id).has(l.w)).forEach((l) => on.g.add(l.g));
+    w2t.filter((l) => l.w === id).forEach((l) => on.t.add(l.t));
+    on.gw = (l) => closureDown(id).has(l.w);
+    const w = wByN[id];
+    const blocks = w.blocks.length ? w.blocks.join(", ") : "No toolkit classes: it runs uniGradICON in a subprocess and writes weights for RegisterImagesICON.";
+    const calls = w.uses.length ? ` Calls ${w.uses.join(" and ")}.` : "";
+    show(null, "Workflow", id, `${w.doc || ""}`, `Building blocks: ${blocks}.${calls} Used in ${wfUse[id] || 0} tutorial topic${wfUse[id] === 1 ? "" : "s"}. ${w.file}, ${w.lines} lines.`);
+  } else {
+    const t = tuts.find((x) => x.num === id);
+    on.t.add(id);
+    t.workflows.forEach((w) => closureDown(w).forEach((x) => on.w.add(x)));
+    g2w.filter((l) => on.w.has(l.w)).forEach((l) => on.g.add(l.g));
+    t.direct.forEach((k) => on.g.add(k));
+    show(null, `Tutorial ${t.num} · ${t.datasets.join(", ")}`, t.topic,
+      `Workflows: ${t.workflows.join(", ") || "none"}.`,
+      `${t.direct.length ? `Also calls classes directly from: ${t.direct.map((k) => gByK[k].label).join(", ")}.` : "Works only through its workflow."} Files: ${t.files.join(", ")}.`);
+  }
+  apply(on);
+}
+function reset() {
+  svg.classList.remove("focusing");
+  Object.values(nodeEls).forEach((m) => Object.values(m).forEach((e) => e.classList.remove("on")));
+  [...g2w, ...w2t, ...comp].forEach((l) => l.e.classList.remove("on"));
+  showDefault();
+}
+const $ = (id) => document.getElementById(id);
+function show(gk, kicker, title, p, sub) {
+  const i = $("sK").querySelector("i");
+  i.style.background = gk ? gcol(gk) : "var(--ink)";
+  i.hidden = false;
+  $("sK").querySelector("span").textContent = kicker;
+  $("sT").textContent = title;
+  $("sP").textContent = p;
+  $("sS").textContent = sub;
+}
+function showDefault() {
+  $("sK").querySelector("i").hidden = true;
+  $("sK").querySelector("span").textContent = "Reading the map";
+  $("sT").textContent = "Groups → workflows → tutorials";
+  $("sP").textContent = "Line width from a group shows how many of its classes a workflow uses. Dashed arrows are workflows calling other workflows. ×n is the number of tutorial topics that use a workflow, and the dots at the end of a tutorial row show groups it calls directly.";
+  $("sS").textContent = "Hover, tap or tab to any box to trace its connections.";
+}
+showDefault();
+</script>
+
+</body></html>
