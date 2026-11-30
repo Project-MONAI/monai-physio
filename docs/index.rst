@@ -55,9 +55,9 @@
        <h2>Finetune ICON Registration</h2>
        <p>Adapt uniGradICON to your own cohort and measure what the finetuning bought you.</p>
      </a>
-     <a class="mphysio-card" href="tutorials.html#tutorial-3-reconstruct-high-resolution-4d-ct">
+     <a class="mphysio-card" href="tutorials.html#tutorial-3-reconstruct-4d-ct">
        <span class="mphysio-card__number">03</span>
-       <h2>Reconstruct High-Resolution 4D CT</h2>
+       <h2>Reconstruct 4D CT</h2>
        <p>Register every phase to one reference and reconstruct the series at its resolution.</p>
      </a>
      <a class="mphysio-card" href="tutorials.html#tutorial-4-ct-segmentation-to-vtk-surfaces">

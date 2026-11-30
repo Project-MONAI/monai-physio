@@ -126,7 +126,7 @@ from monai_physio import (
     WorkflowFitStatisticalModelToPatient,
     WorkflowInferMovement,
     WorkflowInferPhysicsNeMo,
-    WorkflowReconstructHighres4DCT,
+    WorkflowReconstruct4D,
     WorkflowTrainPhysicsNeMo,
 )
 
@@ -519,7 +519,7 @@ if __name__ == "__main__":
                 logger.log_info(
                     "Registering %d phases of %s", len(phase_files), case_id
                 )
-                reg_workflow = WorkflowReconstructHighres4DCT(
+                reg_workflow = WorkflowReconstruct4D(
                     time_series_images=[itk.imread(str(path)) for path in phase_files],
                     reference_image=itk.imread(
                         str(case_phase_file(case_id, reference_phase))

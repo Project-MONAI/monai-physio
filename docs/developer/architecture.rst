@@ -49,9 +49,9 @@ Workflow Classes
    Applies a template or PCA model to patient surfaces with model-registration
    stages.
 
-``WorkflowReconstructHighres4DCT``
-   Reconstructs high-resolution 4D CT frames using time-series registration to
-   a fixed high-resolution reference.
+``WorkflowReconstruct4D``
+   Reconstructs 4D CT or MRI frames using time-series registration to a
+   fixed reference image.
 
 ``WorkflowConvertVTKToUSD``
    Wraps VTK-to-USD conversion for repository workflows and CLI use.

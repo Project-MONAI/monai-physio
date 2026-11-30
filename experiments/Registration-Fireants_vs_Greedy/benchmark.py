@@ -1,7 +1,7 @@
 """Benchmark RegisterImagesFireants against RegisterImagesGreedy.
 
 Rebuilds the tutorial_03 (heart and lung) workflow: same data, same reference
-frame, ``WorkflowReconstructHighres4DCT`` with an injected registrar. Every
+frame, ``WorkflowReconstruct4D`` with an injected registrar. Every
 non-reference frame is registered to the reference frame; speed and proxy
 accuracy metrics are written to one result JSON (schema: VERIFY.md).
 
@@ -55,7 +55,7 @@ from monai_physio import (
     ProcessTransforms,
     RegisterImagesBase,
     RegisterImagesFireants,
-    WorkflowReconstructHighres4DCT,
+    WorkflowReconstruct4D,
 )
 
 LOGGER = logging.getLogger("benchmark")
@@ -503,7 +503,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         for phase in phases:
             registrar.register(images[phase])
     else:
-        workflow = WorkflowReconstructHighres4DCT(
+        workflow = WorkflowReconstruct4D(
             time_series_images=images,
             reference_image=reference,
             reference_time_frame=reference_index,

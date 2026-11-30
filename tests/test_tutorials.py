@@ -465,26 +465,22 @@ class TestTutorial02FinetuneICONTCIALung4DCT:
 
 
 # -----------------------------------------------------------------------------
-# Tutorial 3 - Reconstruct High-Resolution 4D CT
+# Tutorial 3 - Reconstruct 4D CT
 # -----------------------------------------------------------------------------
 
 
 @pytest.mark.tutorial
 @pytest.mark.slow
-class TestTutorial03ReconstructHighresSlicerHeart4DCT:
-    """End-to-end test for tutorial_03_reconstruct_highres_slicer_heart_4d_ct.py."""
+class TestTutorial03ReconstructSlicerHeart4DCT:
+    """End-to-end test for tutorial_03_reconstruct_slicer_heart_4d_ct.py."""
 
-    _class_name = "tutorial_03_reconstruct_highres_slicer_heart_4d_ct"
+    _class_name = "tutorial_03_reconstruct_slicer_heart_4d_ct"
 
     def test_run(
         self, test_directories: dict[str, Path], test_images: list[Any]
     ) -> None:
-        out_dir = (
-            _TUTORIAL_OUTPUT / "tutorial_03_reconstruct_highres_slicer_heart_4d_ct"
-        )
-        results = _run_tutorial_script(
-            "tutorial_03_reconstruct_highres_slicer_heart_4d_ct.py"
-        )
+        out_dir = _TUTORIAL_OUTPUT / "tutorial_03_reconstruct_slicer_heart_4d_ct"
+        results = _run_tutorial_script("tutorial_03_reconstruct_slicer_heart_4d_ct.py")
         assert results["reconstructed_files"], (
             "At least one reconstructed frame expected"
         )
@@ -501,10 +497,10 @@ class TestTutorial03ReconstructHighresSlicerHeart4DCT:
 
 @pytest.mark.tutorial
 @pytest.mark.slow
-class TestTutorial03ReconstructHighresTCIALung4DCT:
-    """End-to-end test for tutorial_03_reconstruct_highres_tcia_lung_4d_ct.py."""
+class TestTutorial03ReconstructTCIALung4DCT:
+    """End-to-end test for tutorial_03_reconstruct_tcia_lung_4d_ct.py."""
 
-    _class_name = "tutorial_03_reconstruct_highres_tcia_lung_4d_ct"
+    _class_name = "tutorial_03_reconstruct_tcia_lung_4d_ct"
 
     def test_run(
         self,
@@ -520,10 +516,8 @@ class TestTutorial03ReconstructHighresTCIALung4DCT:
                 "for instructions."
             )
 
-        out_dir = _TUTORIAL_OUTPUT / "tutorial_03_reconstruct_highres_tcia_lung_4d_ct"
-        results = _run_tutorial_script(
-            "tutorial_03_reconstruct_highres_tcia_lung_4d_ct.py"
-        )
+        out_dir = _TUTORIAL_OUTPUT / "tutorial_03_reconstruct_tcia_lung_4d_ct"
+        results = _run_tutorial_script("tutorial_03_reconstruct_tcia_lung_4d_ct.py")
         assert results["reconstructed_files"], (
             "At least one reconstructed frame expected"
         )

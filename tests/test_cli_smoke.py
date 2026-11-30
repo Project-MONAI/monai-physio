@@ -17,7 +17,7 @@ CLI_MODULES = [
     "monai_physio.cli.create_statistical_model",
     "monai_physio.cli.download_data",
     "monai_physio.cli.fit_statistical_model_to_patient",
-    "monai_physio.cli.reconstruct_highres_4d_ct",
+    "monai_physio.cli.reconstruct_4d",
     "monai_physio.cli.visualize_pca_modes",
 ]
 
@@ -64,22 +64,22 @@ def test_reconstruction_cli_percentile(
     import itk
     import numpy as np
 
-    from monai_physio import WorkflowReconstructHighres4DCT
+    from monai_physio import WorkflowReconstruct4D
 
-    module = importlib.import_module("monai_physio.cli.reconstruct_highres_4d_ct")
+    module = importlib.import_module("monai_physio.cli.reconstruct_4d")
     input_file = tmp_path / "input.mha"
     input_file.touch()
     image = itk.image_from_array(np.zeros((3, 3, 3), np.float32))
     monkeypatch.setattr(itk, "imread", lambda *args, **kwargs: image)
 
-    def process(workflow: WorkflowReconstructHighres4DCT) -> dict[str, Any]:
+    def process(workflow: WorkflowReconstruct4D) -> dict[str, Any]:
         assert workflow.composite_mode == "percentile"
         assert workflow.composite_percentile == float(percentile or 95)
         return {"reconstructed_images": []}
 
-    monkeypatch.setattr(WorkflowReconstructHighres4DCT, "process", process)
+    monkeypatch.setattr(WorkflowReconstruct4D, "process", process)
     args = [
-        "reconstruct_highres_4d_ct",
+        "reconstruct_4d",
         "--time-series-images",
         str(input_file),
         "--fixed-image",
@@ -102,12 +102,12 @@ def test_reconstruction_cli_rejects_invalid_percentile(
     percentile: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Invalid percentile arguments fail before loading any files."""
-    module = importlib.import_module("monai_physio.cli.reconstruct_highres_4d_ct")
+    module = importlib.import_module("monai_physio.cli.reconstruct_4d")
     monkeypatch.setattr(
         sys,
         "argv",
         [
-            "reconstruct_highres_4d_ct",
+            "reconstruct_4d",
             "--time-series-images",
             "frame.mha",
             "--fixed-image",

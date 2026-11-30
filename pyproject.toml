@@ -212,7 +212,7 @@ monai-physio-download-data = "monai_physio.cli.download_data:main"
 monai-physio-fit-statistical-model-to-patient = "monai_physio.cli.fit_statistical_model_to_patient:main"
 monai-physio-train-physicsnemo = "monai_physio.cli.train_physicsnemo:main"
 monai-physio-infer-physicsnemo = "monai_physio.cli.infer_physicsnemo:main"
-monai-physio-reconstruct-highres-4d-ct = "monai_physio.cli.reconstruct_highres_4d_ct:main"
+monai-physio-reconstruct-4d = "monai_physio.cli.reconstruct_4d:main"
 monai-physio-visualize-pca-modes = "monai_physio.cli.visualize_pca_modes:main"
 
 [tool.setuptools.packages.find]
@@ -325,8 +325,8 @@ module = [
   "tutorial_02_finetune_icon_distancemap_duke_heart_4d_labelmaps",
   "tutorial_02_finetune_icon_distancemap_tcia_lung_4d_ct",
   "tutorial_02_finetune_icon_tcia_lung_4d_ct",
-  "tutorial_03_reconstruct_highres_slicer_heart_4d_ct",
-  "tutorial_03_reconstruct_highres_tcia_lung_4d_ct",
+  "tutorial_03_reconstruct_slicer_heart_4d_ct",
+  "tutorial_03_reconstruct_tcia_lung_4d_ct",
   "tutorial_04_convert_to_vtk_duke_heart_4d_labelmaps",
   "tutorial_04_convert_to_vtk_slicer_heart_4d_ct",
   "tutorial_04_convert_to_vtk_tcia_lung_4d_ct",

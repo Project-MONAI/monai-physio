@@ -26,7 +26,7 @@ Module Index.
    download_data
    fit_statistical_model_to_patient
    infer_physicsnemo
-   reconstruct_highres_4d_ct
+   reconstruct_4d
    train_physicsnemo
    visualize_pca_modes
 
