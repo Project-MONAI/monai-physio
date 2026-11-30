@@ -76,6 +76,7 @@ master_doc = "index"
 # -- Options for HTML output -------------------------------------------------
 html_theme = "sphinx_rtd_theme"
 html_static_path = ["_static"]
+html_extra_path = ["MONAIPhysioAssemblyMap.html"]
 html_logo = "_static/nvidia-logo.svg"
 
 html_theme_options = {
