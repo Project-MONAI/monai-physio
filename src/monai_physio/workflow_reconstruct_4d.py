@@ -1,7 +1,7 @@
-"""4D CT reconstruction workflow.
+"""4D image reconstruction workflow.
 
 This module provides the WorkflowReconstruct4D class for reconstructing
-a 4D CT time series by registering its time-series images to a single
+a 4D CT or MRI time series by registering its time-series images to a single
 reference image, typically a higher-resolution scan.
 
 The workflow uses a caller-supplied RegisterImagesBase backend to:
@@ -34,10 +34,10 @@ from .register_time_series_images import RegisterTimeSeriesImages
 
 
 class WorkflowReconstruct4D(MONAIPhysioBase):
-    """Reconstruct 4D CT from time series and reference image.
+    """Reconstruct 4D CT or MRI from time series and reference image.
 
     This class implements a workflow for reconstructing high-resolution dynamic
-    CT images by registering low-resolution time-series images to a high-resolution
+    images by registering low-resolution time-series images to a high-resolution
     reference image using a caller-supplied registration backend.
 
     **Registration Pipeline:**
@@ -51,6 +51,7 @@ class WorkflowReconstruct4D(MONAIPhysioBase):
         - time_series_images: Ordered list of 3D images (typically lower resolution)
         - reference_image: High-resolution reference image
         - All images should be in the same anatomical coordinate system
+        - CT by default; call ``set_modality("mri")`` for MRI
 
     ``registration_method`` accepts a pre-configured
     :class:`RegisterImagesBase` instance. Configure backend-specific
@@ -100,7 +101,7 @@ class WorkflowReconstruct4D(MONAIPhysioBase):
         registration_method: Optional[RegisterImagesBase] = None,
         log_level: int | str = logging.INFO,
     ):
-        """Initialize the 4D CT reconstruction workflow.
+        """Initialize the 4D image reconstruction workflow.
 
         Args:
             time_series_images (list[itk.Image]): Ordered list of 3D time-series images
@@ -180,7 +181,7 @@ class WorkflowReconstruct4D(MONAIPhysioBase):
         """Set the imaging modality for registration optimization.
 
         Args:
-            modality (str): The imaging modality (e.g., 'ct', 'mri')
+            modality (str): The imaging modality, 'ct' (default) or 'mri'
         """
         self.modality = modality
 
@@ -413,7 +414,7 @@ class WorkflowReconstruct4D(MONAIPhysioBase):
         return {"reconstructed_images": self.reconstructed_images}
 
     def process(self) -> dict:
-        """Execute the complete 4D CT reconstruction workflow.
+        """Execute the complete 4D image reconstruction workflow.
 
         Runs the full pipeline:
         1. Register time series to high-resolution reference
@@ -429,7 +430,7 @@ class WorkflowReconstruct4D(MONAIPhysioBase):
         Raises:
             RuntimeError: If any stage of the workflow fails
         """
-        self.log_section("STARTING 4D CT RECONSTRUCTION WORKFLOW", width=70)
+        self.log_section("STARTING 4D IMAGE RECONSTRUCTION WORKFLOW", width=70)
 
         self.log_info("Input configuration:")
         self.log_info(f"  Number of time points: {len(self.time_series_images)}")

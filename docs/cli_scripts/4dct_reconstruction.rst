@@ -1,10 +1,12 @@
-====================
-4D CT Reconstruction
-====================
+=======================
+4D Image Reconstruction
+=======================
 
 The ``monai-physio-reconstruct-4d`` command reconstructs a
-4D CT time series from ordered phase images and a reference image,
-typically a higher-resolution scan.
+4D image time series from ordered phase images and a reference image,
+typically a higher-resolution scan. It works with CT (the default) or MRI;
+pass ``--modality mri`` for MRI so registration normalizes intensities
+for that modality.
 
 Input Requirements
 ==================

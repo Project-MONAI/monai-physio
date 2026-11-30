@@ -40,8 +40,8 @@ Available Workflows
    * - :class:`WorkflowFitStatisticalModelToPatient`
      - Fit a template/statistical heart model to patient-specific surfaces.
    * - :class:`WorkflowReconstruct4D`
-     - Reconstruct a 4D CT series by registering its phase images to a
-       reference image.
+     - Reconstruct a 4D image series (CT, MRI) by registering its phase
+       images to a reference image.
    * - :class:`WorkflowFinetuneICONRegistration`
      - Finetune uniGradICON on your own cohort and return the weights
        :class:`RegisterImagesICON` can load.
@@ -183,8 +183,8 @@ Statistical Shape Modeling
 
    result = workflow.process()
 
-4D CT Reconstruction
-====================
+4D Image Reconstruction
+=======================
 
 .. autoclass:: WorkflowReconstruct4D
    :members:

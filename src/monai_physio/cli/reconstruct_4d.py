@@ -1,7 +1,7 @@
 """
-Command-line interface for the 4D CT reconstruction workflow.
+Command-line interface for the 4D image reconstruction workflow.
 
-This script provides a CLI to reconstruct a 4D CT time series by registering
+This script provides a CLI to reconstruct a 4D CT or MRI time series by registering
 its time-series images to a single reference image, typically a
 higher-resolution scan, using Greedy, ICON, or combined Greedy+ICON registration.
 """
@@ -19,9 +19,9 @@ from ._method_factories import build_registration_method
 
 
 def main() -> int:
-    """Command-line interface for 4D CT reconstruction."""
+    """Command-line interface for 4D image reconstruction."""
     parser = argparse.ArgumentParser(
-        description="Reconstruct 4D CT from time series and reference image",
+        description="Reconstruct 4D CT or MRI from time series and reference image",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
@@ -144,7 +144,7 @@ Examples:
     parser.add_argument(
         "--modality",
         default="ct",
-        help="Imaging modality for registration optimization (default: ct)",
+        help="Imaging modality for registration optimization: ct or mri (default: ct)",
     )
 
     # Reconstruction options
@@ -283,7 +283,7 @@ Examples:
         return 1
 
     # Initialize workflow
-    print("\nInitializing 4D CT reconstruction workflow...")
+    print("\nInitializing 4D image reconstruction workflow...")
     try:
         from .. import WorkflowReconstruct4D
 

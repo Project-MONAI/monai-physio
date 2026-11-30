@@ -74,7 +74,7 @@ Primary Workflows
    labelmap-to-image refinement.
 
 ``WorkflowReconstruct4D``
-   Reconstructs 4D CT frames by registering a time series to a fixed
+   Reconstructs 4D CT or MRI frames by registering a time series to a fixed
    reference image.
 
 ``WorkflowFinetuneICONRegistration``
