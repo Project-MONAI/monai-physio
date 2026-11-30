@@ -1,9 +1,9 @@
 """
-Command-line interface for high-resolution 4D CT reconstruction workflow.
+Command-line interface for the 4D image reconstruction workflow.
 
-This script provides a CLI to reconstruct high-resolution 4D CT time series from
-lower-resolution time-series images and a single high-resolution reference image
-using combined Greedy+ICON registration.
+This script provides a CLI to reconstruct a 4D CT or MRI time series by registering
+its time-series images to a single reference image, typically a
+higher-resolution scan, using Greedy, ICON, or combined Greedy+ICON registration.
 """
 
 import argparse
@@ -19,9 +19,9 @@ from ._method_factories import build_registration_method
 
 
 def main() -> int:
-    """Command-line interface for high-resolution 4D CT reconstruction."""
+    """Command-line interface for 4D image reconstruction."""
     parser = argparse.ArgumentParser(
-        description="Reconstruct high-resolution 4D CT from time series and reference image",
+        description="Reconstruct 4D CT or MRI from time series and reference image",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
@@ -144,7 +144,7 @@ Examples:
     parser.add_argument(
         "--modality",
         default="ct",
-        help="Imaging modality for registration optimization (default: ct)",
+        help="Imaging modality for registration optimization: ct or mri (default: ct)",
     )
 
     # Reconstruction options
@@ -283,9 +283,9 @@ Examples:
         return 1
 
     # Initialize workflow
-    print("\nInitializing high-resolution 4D CT reconstruction workflow...")
+    print("\nInitializing 4D image reconstruction workflow...")
     try:
-        from .. import WorkflowReconstructHighres4DCT
+        from .. import WorkflowReconstruct4D
 
         registration_method = build_registration_method(args.registration_method)
 
@@ -303,7 +303,7 @@ Examples:
         elif isinstance(registration_method, RegisterImagesICON):
             registration_method.set_number_of_iterations(icon_iterations)
 
-        workflow = WorkflowReconstructHighres4DCT(
+        workflow = WorkflowReconstruct4D(
             time_series_images=time_series_images,
             reference_image=fixed_image,
             reference_time_frame=args.reference_frame,

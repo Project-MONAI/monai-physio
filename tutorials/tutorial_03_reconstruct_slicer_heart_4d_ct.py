@@ -1,5 +1,5 @@
 """
-Tutorial 3 (Slicer Heart): Reconstruct High-Resolution 4D CT
+Tutorial 3 (Slicer Heart): Reconstruct 4D CT
 
 Purpose
 -------
@@ -25,7 +25,7 @@ from parameters_slicer_heart_4d_ct import SLICER_HEART_4D_CT
 
 from monai_physio import (
     ProcessTests,
-    WorkflowReconstructHighres4DCT,
+    WorkflowReconstruct4D,
 )
 
 # Only run if this script is not imported as a module
@@ -39,13 +39,13 @@ if __name__ == "__main__":
     # Data directory specification
     repo_root = Path(__file__).resolve().parent.parent
 
-    class_name = "tutorial_03_reconstruct_highres_slicer_heart_4d_ct"
+    class_name = "tutorial_03_reconstruct_slicer_heart_4d_ct"
 
     test_mode = ProcessTests.running_as_test()
 
     output_dir = (
         SLICER_HEART_4D_CT.output_directory(test_mode)
-        / "tutorial_03_reconstruct_highres_slicer_heart_4d_ct"
+        / "tutorial_03_reconstruct_slicer_heart_4d_ct"
     )
     baselines_dir = repo_root / "tests" / "baselines"
 
@@ -76,7 +76,7 @@ if __name__ == "__main__":
 
     # Workflow initialization
 
-    workflow = WorkflowReconstructHighres4DCT(
+    workflow = WorkflowReconstruct4D(
         time_series_images=time_series,
         reference_image=reference_image,
         reference_time_frame=reference_time_frame,

@@ -109,7 +109,7 @@ from .workflow_fit_statistical_model_to_patient import (
 )
 from .workflow_infer_movement import WorkflowInferMovement
 from .workflow_infer_physicsnemo import WorkflowInferPhysicsNeMo
-from .workflow_reconstruct_highres_4d_ct import WorkflowReconstructHighres4DCT
+from .workflow_reconstruct_4d import WorkflowReconstruct4D
 from .workflow_train_physicsnemo import WorkflowTrainPhysicsNeMo
 
 __all__ = [
@@ -182,7 +182,7 @@ __all__ = [
     "WorkflowFitStatisticalModelToPatient",
     "WorkflowInferMovement",
     "WorkflowInferPhysicsNeMo",
-    "WorkflowReconstructHighres4DCT",
+    "WorkflowReconstruct4D",
     "WorkflowTrainPhysicsNeMo",
     "distributed_context",
 ]

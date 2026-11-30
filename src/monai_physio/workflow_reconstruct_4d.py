@@ -1,8 +1,8 @@
-"""High-resolution 4D CT reconstruction workflow.
+"""4D image reconstruction workflow.
 
-This module provides the WorkflowReconstructHighres4DCT class for reconstructing
-a high-resolution 4D CT time series from lower-resolution time-series images and
-a single high-resolution reference image.
+This module provides the WorkflowReconstruct4D class for reconstructing
+a 4D CT or MRI time series by registering its time-series images to a single
+reference image, typically a higher-resolution scan.
 
 The workflow uses a caller-supplied RegisterImagesBase backend to:
 1. Register each time-series image to the high-resolution reference
@@ -33,11 +33,11 @@ from .register_images_base import RegisterImagesBase
 from .register_time_series_images import RegisterTimeSeriesImages
 
 
-class WorkflowReconstructHighres4DCT(MONAIPhysioBase):
-    """Reconstruct high-resolution 4D CT from time series and reference image.
+class WorkflowReconstruct4D(MONAIPhysioBase):
+    """Reconstruct 4D CT or MRI from time series and reference image.
 
     This class implements a workflow for reconstructing high-resolution dynamic
-    CT images by registering low-resolution time-series images to a high-resolution
+    images by registering low-resolution time-series images to a high-resolution
     reference image using a caller-supplied registration backend.
 
     **Registration Pipeline:**
@@ -51,6 +51,7 @@ class WorkflowReconstructHighres4DCT(MONAIPhysioBase):
         - time_series_images: Ordered list of 3D images (typically lower resolution)
         - reference_image: High-resolution reference image
         - All images should be in the same anatomical coordinate system
+        - CT by default; call ``set_modality("mri")`` for MRI
 
     ``registration_method`` accepts a pre-configured
     :class:`RegisterImagesBase` instance. Configure backend-specific
@@ -79,7 +80,7 @@ class WorkflowReconstructHighres4DCT(MONAIPhysioBase):
 
     Example:
         >>> # Initialize workflow with data
-        >>> workflow = WorkflowReconstructHighres4DCT(
+        >>> workflow = WorkflowReconstruct4D(
         ...     time_series_images=lowres_images,
         ...     reference_image=highres_reference,
         ...     reference_time_frame=7,
@@ -100,7 +101,7 @@ class WorkflowReconstructHighres4DCT(MONAIPhysioBase):
         registration_method: Optional[RegisterImagesBase] = None,
         log_level: int | str = logging.INFO,
     ):
-        """Initialize the high-resolution 4D CT reconstruction workflow.
+        """Initialize the 4D image reconstruction workflow.
 
         Args:
             time_series_images (list[itk.Image]): Ordered list of 3D time-series images
@@ -125,9 +126,7 @@ class WorkflowReconstructHighres4DCT(MONAIPhysioBase):
                 RegisterImagesBase instance
         """
         # Initialize base class with logging
-        super().__init__(
-            class_name="WorkflowReconstructHighres4DCT", log_level=log_level
-        )
+        super().__init__(class_name="WorkflowReconstruct4D", log_level=log_level)
 
         # Validate inputs
         if not time_series_images:
@@ -182,7 +181,7 @@ class WorkflowReconstructHighres4DCT(MONAIPhysioBase):
         """Set the imaging modality for registration optimization.
 
         Args:
-            modality (str): The imaging modality (e.g., 'ct', 'mri')
+            modality (str): The imaging modality, 'ct' (default) or 'mri'
         """
         self.modality = modality
 
@@ -415,7 +414,7 @@ class WorkflowReconstructHighres4DCT(MONAIPhysioBase):
         return {"reconstructed_images": self.reconstructed_images}
 
     def process(self) -> dict:
-        """Execute the complete high-resolution 4D CT reconstruction workflow.
+        """Execute the complete 4D image reconstruction workflow.
 
         Runs the full pipeline:
         1. Register time series to high-resolution reference
@@ -431,9 +430,7 @@ class WorkflowReconstructHighres4DCT(MONAIPhysioBase):
         Raises:
             RuntimeError: If any stage of the workflow fails
         """
-        self.log_section(
-            "STARTING HIGH-RESOLUTION 4D CT RECONSTRUCTION WORKFLOW", width=70
-        )
+        self.log_section("STARTING 4D IMAGE RECONSTRUCTION WORKFLOW", width=70)
 
         self.log_info("Input configuration:")
         self.log_info(f"  Number of time points: {len(self.time_series_images)}")

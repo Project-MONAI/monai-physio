@@ -24,8 +24,8 @@ Current Workflow Mapping
      - :class:`monai_physio.WorkflowCreateStatisticalModel`
    * - ``monai-physio-fit-statistical-model-to-patient``
      - :class:`monai_physio.WorkflowFitStatisticalModelToPatient`
-   * - ``monai-physio-reconstruct-highres-4d-ct``
-     - :class:`monai_physio.WorkflowReconstructHighres4DCT`
+   * - ``monai-physio-reconstruct-4d``
+     - :class:`monai_physio.WorkflowReconstruct4D`
    * - ``monai-physio-train-physicsnemo``
      - :class:`monai_physio.WorkflowTrainPhysicsNeMo`
    * - ``monai-physio-infer-physicsnemo``

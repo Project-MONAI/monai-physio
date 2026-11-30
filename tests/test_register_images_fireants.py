@@ -14,8 +14,8 @@ from monai_physio.process_images import ProcessImages
 from monai_physio.process_transforms import ProcessTransforms
 from monai_physio.register_images_base import RegisterImagesBase
 from monai_physio.register_images_fireants import RegisterImagesFireants
-from monai_physio.workflow_reconstruct_highres_4d_ct import (
-    WorkflowReconstructHighres4DCT,
+from monai_physio.workflow_reconstruct_4d import (
+    WorkflowReconstruct4D,
 )
 
 from .conftest import KnownAffineCase, KnownShiftCase
@@ -248,7 +248,7 @@ def test_s2_ac3_workflow_on_slicer_heart_small(test_images: list[Any]) -> None:
     registrar.set_transform_type("Deformable")
     registrar.set_number_of_iterations([1, 0])
     reference = test_images[0]
-    workflow = WorkflowReconstructHighres4DCT(
+    workflow = WorkflowReconstruct4D(
         time_series_images=test_images[:3],
         reference_image=reference,
         reference_time_frame=0,
