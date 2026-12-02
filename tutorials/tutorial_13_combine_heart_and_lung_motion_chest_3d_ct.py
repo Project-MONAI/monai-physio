@@ -62,14 +62,14 @@ therefore smoothed once with
 ``ProcessTransforms.smooth_deformation_field_transform``, then restricted with
 ``ProcessTransforms.restrict_deformation_field_to_normal_falloff_outside_mask``,
 which splits it into its normal and tangential components -- outside the organ
-only the normal component survives -- and fades that component to zero over
-a distance proportional to how far the organ's surface moves at each point, so
-the tissue around a contracting organ follows it into the space it vacates
-without the warp folding. Inside the organ mask the whole field passes through
+only the normal component survives -- and fades that component to zero, so the
+push stays local. Inside the organ mask the whole field passes through
 unchanged, so the parenchyma and the myocardium still follow their own
-surfaces. The direction switch itself is softened by
-``direction_transition_mm``, so the sliding stops over a band rather than at a
-step that would tear the warped volumes.
+surfaces. The sliding dies out across a 2 mm slip layer just outside the labels
+-- the pleura and the pericardium -- rather than at a step that would tear the
+warped volumes; the normal motion then fades to zero over 1.5 (lungs) or 3
+(heart) times as many millimeters as the organ's surface moves along its normal
+there.
 
 Reference stage
 ---------------
@@ -244,16 +244,11 @@ if __name__ == "__main__":
     # to the thorax it has to fill, so it is spread further than the heart.
     respiratory_sigma_mm = 15.0
     cardiac_sigma_mm = 10.0
-    # How wide a band (mm) the sliding motion dies out over at the pleura and
-    # the pericardium. Zero would make each slip boundary a step, and shear the
-    # voxels either side of it in opposite directions.
-    direction_transition_mm = 5.0
-    # How far past the labels that band starts. The fitted shape-model surface
-    # and the segmentation of the same organ disagree by about a
-    # deformation-grid voxel (3 mm here), so a fall-off that begins at the label
-    # edge catches the surface the network predicted on: it costs a quarter of
-    # the lung's tangential motion and a third of the heart's.
-    direction_offset_mm = 3.0
+    # Length of the normal fade outside each organ, beyond its 2 mm slip layer,
+    # per millimeter the organ's surface moves along its normal. The heart's
+    # larger, faster motion is faded more gradually than the lungs'.
+    respiratory_distance_ratio = 1.5
+    cardiac_distance_ratio = 3.0
     # Grid every deformation field is sampled on, as a fraction of the CT's own
     # voxel pitch per axis. The fields are Gaussian-smoothed by the sigmas above,
     # so they carry no detail a sub-millimeter grid could resolve, while a
@@ -513,8 +508,7 @@ if __name__ == "__main__":
     # ========================================================================
     # Interior masks: where the whole field propagates, vs. only its normal
     # component (which restrict_deformation_field_to_normal_falloff_outside_mask
-    # then ramps and fades outside of, by direction_offset_mm/
-    # direction_transition_mm and the surface displacement).
+    # then ramps and fades outside of).
     # ========================================================================
     def binary_mask_on_grid(labelmap: itk.Image, label_ids: list[int]) -> itk.Image:
         """Rasterize an organ's labels onto the deformation grid as a 0/1 mask."""
@@ -562,6 +556,7 @@ if __name__ == "__main__":
         sigma_mm: float,
         tag: str,
         interior_mask: itk.Image,
+        distance_ratio: float,
     ) -> tuple[list[itk.Transform], list[itk.Transform], list[pv.DataSet]]:
         """Infer one rhythm across ``stages`` as smoothed, normal-restricted fields.
 
@@ -578,9 +573,10 @@ if __name__ == "__main__":
         ``restrict_deformation_field_to_normal_falloff_outside_mask``
         against ``interior_mask``, so beyond the organ only the motion along
         those normals survives: surrounding tissue is pushed and pulled by the
-        organ without being dragged along it, fading to zero over three times
-        the distance the organ's surface moves at each point. The mask arrives
-        in the reference
+        organ without being dragged along it, fading to zero over
+        ``distance_ratio`` times as many millimeters past the slip layer as the
+        surface moves along its normal.
+        The mask arrives in the reference
         frame, which is the frame the forward field is indexed in; the inverse
         field is indexed in the stage's own frame, so the mask is resampled into
         it first through the unrestricted inverse deformation.
@@ -646,8 +642,7 @@ if __name__ == "__main__":
                     smoothed_forward.GetDisplacementField(),
                     forward_normals.GetDisplacementField(),
                     interior_mask,
-                    direction_offset_mm,
-                    direction_transition_mm,
+                    distance_ratio_from_normal_only_to_zero_displacement=distance_ratio,
                 )
             )
 
@@ -672,8 +667,7 @@ if __name__ == "__main__":
                     transform_tools.transform_image(
                         interior_mask, unrestricted_inverse, deformation_grid
                     ),
-                    direction_offset_mm,
-                    direction_transition_mm,
+                    distance_ratio_from_normal_only_to_zero_displacement=distance_ratio,
                 )
             )
 
@@ -705,6 +699,7 @@ if __name__ == "__main__":
         respiratory_sigma_mm,
         "respiratory",
         lung_interior_mask,
+        respiratory_distance_ratio,
     )
     cardiac_forward, cardiac_inverse, heart_surfaces = stage_transforms(
         heart_model_dir,
@@ -714,6 +709,7 @@ if __name__ == "__main__":
         cardiac_sigma_mm,
         "cardiac",
         heart_interior_mask,
+        cardiac_distance_ratio,
     )
 
     # Each rhythm on its own, as a reference for the combined animation below.

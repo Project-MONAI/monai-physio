@@ -202,9 +202,8 @@ class WorkflowInferMovement(MONAIPhysioBase):
         anatomy_type: Optional[str] = None,
         separate_by_connectivity: bool = False,
         exterior_mask: Optional[itk.Image] = None,
-        exterior_direction_offset_mm: float = 0.0,
-        exterior_direction_transition_mm: float = 5.0,
-        exterior_falloff_length_per_displacement: float = 3.0,
+        mm_to_normal_only_displacement: float = 2.0,
+        distance_ratio_from_normal_only_to_zero_displacement: float = 1.5,
         return_transforms: bool = True,
     ) -> dict[str, Any]:
         """Predict one subject across a whole time series and write its geometry.
@@ -251,16 +250,10 @@ class WorkflowInferMovement(MONAIPhysioBase):
                 so tissue beyond the organ is pushed and pulled by it without
                 being dragged along tangentially. Omit for the plain isotropic
                 spread every stage otherwise gets.
-            exterior_direction_offset_mm: Passed through as ``direction_offset_mm``.
+            mm_to_normal_only_displacement: Passed to that restriction.
                 Ignored when ``exterior_mask`` is omitted.
-            exterior_direction_transition_mm: Passed through as
-                ``direction_transition_mm``. Ignored when ``exterior_mask`` is
-                omitted.
-            exterior_falloff_length_per_displacement: Passed through as
-                ``falloff_length_per_displacement`` -- how far outside
-                ``exterior_mask`` the push and pull reaches, per millimeter the
-                organ's surface moves there. Ignored when ``exterior_mask`` is
-                omitted.
+            distance_ratio_from_normal_only_to_zero_displacement: Passed to
+                that restriction. Ignored when ``exterior_mask`` is omitted.
             return_transforms: Retain each stage's dense transform in the result.
                 Default True preserves existing behavior. Set False when saved
                 images and meshes are sufficient: dense working fields and warped
@@ -361,9 +354,8 @@ class WorkflowInferMovement(MONAIPhysioBase):
                         transform.GetDisplacementField(),
                         stage_normals.GetDisplacementField(),
                         stage_mask,
-                        exterior_direction_offset_mm,
-                        exterior_direction_transition_mm,
-                        exterior_falloff_length_per_displacement,
+                        mm_to_normal_only_displacement,
+                        distance_ratio_from_normal_only_to_zero_displacement,
                     )
                     del stage_mask, stage_normals
                 del field

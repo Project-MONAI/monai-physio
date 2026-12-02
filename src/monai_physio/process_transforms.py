@@ -785,42 +785,38 @@ class ProcessTransforms(MONAIPhysioBase):
         field: itk.Image,
         normal_image: itk.Image,
         mask: itk.Image,
-        direction_offset_mm: float = 0.0,
-        direction_transition_mm: float = 5.0,
-        falloff_length_per_displacement: float = 3.0,
+        mm_to_normal_only_displacement: float = 2.0,
+        distance_ratio_from_normal_only_to_zero_displacement: float = 1.5,
     ) -> itk.DisplacementFieldTransform:
         """Restrict a dense field to its normal component and fade it outside a mask.
 
         Inside ``mask`` the field passes through unchanged, so an organ's own
         contents still follow its surface. Beyond it, only the component of the
         displacement along the surface normal is kept -- the expansion and
-        contraction, not the tangential sliding -- which is how a slip interface
-        such as the pleura or the pericardium behaves: surrounding tissue is
-        pushed and pulled by the organ without being dragged along it. That
-        normal component then fades to zero with distance outside the mask, so
-        the push does not propagate indefinitely.
+        contraction, not the tangential sliding -- which is how a slip
+        interface such as the pleura or the pericardium behaves: surrounding
+        tissue is pushed and pulled by the organ without being dragged along
+        it. Across a slip layer just outside the mask,
+        ``mm_to_normal_only_displacement`` thick, the tangential motion fades
+        to zero, so the field stays continuous at the organ's surface. The
+        normal component is kept whole across that layer and then fades to
+        zero over ``distance_ratio_from_normal_only_to_zero_displacement``
+        times the normal displacement of the nearest surface point (at least
+        one voxel), so the push reaches only about as far as the organ moves.
 
         Outside the mask the field is built from the mask boundary alone: each
-        voxel takes the displacement of its nearest mask voxel, switches it to
-        its normal component there, and fades it with its distance from the
-        mask. ``field`` is therefore read only on and inside the mask, never in
-        the far tail of a spread field, where a sparse Gaussian spread is least
-        reliable. That outside field is then averaged over one voxel along each
-        axis, from outside voxels only, so that neighbors taking their
-        displacement from distant parts of a concave boundary do not step
-        against each other. A warning is
-        logged if the result still folds.
+        voxel takes the displacement of its nearest mask voxel, drops its
+        tangential component across the slip layer, and fades the remaining
+        normal component with its distance beyond it. ``field`` is therefore
+        read only on and inside the mask, never in the far tail of a spread
+        field, where a sparse Gaussian spread is least reliable. That outside
+        field is then averaged over one voxel along each axis, from outside
+        voxels only, so that neighbors taking their displacement from distant
+        parts of a concave boundary do not step against each other.
 
-        The fade length is set separately for each boundary point, by its own
-        displacement: ``falloff_length_per_displacement * |displacement|``,
-        never less than the smallest voxel spacing. The warp samples the image
-        at ``x + displacement(x)``, so a fade that drops by more than 1 mm per
-        mm folds the field, and the space an organ vacates is then filled with
-        its own unmoved tissue. The smoothstep's steepest slope is 1.5 times its
-        average, so a factor of 1.5 would compress the tissue to nothing at that
-        point; the default 3 keeps the fade's slope at most 0.5, so tissue along
-        a normal at most halves in thickness. Where an organ barely moves, its
-        push reaches barely beyond it.
+        A slip much larger than the slip layer, or an outward push faded over
+        less than 1.5 times its own size, can fold the field near the
+        boundary; a warning is logged when it does.
 
         Args:
             field (itk.Image): Dense vector deformation field, e.g. the output
@@ -831,61 +827,41 @@ class ProcessTransforms(MONAIPhysioBase):
                 :meth:`smooth_deformation_field_transform` applied to the raw
                 per-vertex normals :meth:`WorkflowInferMovement.create_deformation_field`
                 returns, with the same ``sigma``/``weight_image``. Renormalized
-                internally, so it need not be unit length; voxels where it is
-                near zero (no nearby surface to have spread from) keep their
-                full displacement, having no direction to project onto.
+                internally, so it need not be unit length. Where it is near
+                zero (no nearby surface to have spread from), the direction from
+                the nearest mask voxel to the outside voxel stands in for it.
             mask (itk.Image): Binary or label image on ``field``'s grid; any
                 non-zero value marks the organ's interior.
-            direction_offset_mm (float): Distance (millimeters) past the mask
-                boundary before the field starts switching to its normal
-                component. The fitted surface and the segmentation of the same
-                organ commonly disagree by about a voxel, so a small offset
-                keeps that disagreement from clipping tangential motion at the
-                boundary itself.
-            direction_transition_mm (float): Smallest width (millimeters) of
-                the band, starting at ``direction_offset_mm``, over which the
-                field blends from its full vector to its normal component. Zero
-                would make the switch a discontinuity that shears neighboring
-                voxels in opposite directions and tears a warped volume. Where
-                the tangential motion is larger, the band widens to
-                ``falloff_length_per_displacement`` times it, for the same
-                reason the falloff does.
-            falloff_length_per_displacement (float): Fade length outside the
-                mask per millimeter of the nearest mask voxel's displacement,
-                and the direction band's width per millimeter of its
-                tangential displacement. At least 1.5 keeps either fade from
-                folding the field; larger values compress the surrounding
-                tissue less and push it further.
+            mm_to_normal_only_displacement (float): Distance (millimeters)
+                outside the mask at which only the normal displacement
+                remains: the thickness of the slip layer, about 2 mm for the
+                pericardium.
+            distance_ratio_from_normal_only_to_zero_displacement (float):
+                Length of the normal fade beyond
+                ``mm_to_normal_only_displacement``, per millimeter of the
+                nearest surface point's normal displacement; no displacement
+                remains past it. The default 1.5 is the shortest fade that
+                does not fold an outward push.
 
         Returns:
             itk.DisplacementFieldTransform: The restricted field transform.
 
         Raises:
             ValueError: If ``normal_image`` or ``mask`` does not lie on
-                ``field``'s grid (size, spacing, origin, direction), or if
-                ``direction_offset_mm`` is not finite, if
-                ``direction_transition_mm`` or ``falloff_length_per_displacement``
-                is not a finite value greater than zero, or if ``mask`` is
-                empty.
+                ``field``'s grid (size, spacing, origin, direction), if
+                ``mm_to_normal_only_displacement`` or
+                ``distance_ratio_from_normal_only_to_zero_displacement`` is not
+                a finite value greater than zero, or if ``mask`` is empty.
         """
-        if not np.isfinite(direction_offset_mm):
-            raise ValueError(
-                f"direction_offset_mm must be finite, got {direction_offset_mm}."
-            )
-        if not (np.isfinite(direction_transition_mm) and direction_transition_mm > 0.0):
-            raise ValueError(
-                "direction_transition_mm must be finite and > 0, got "
-                f"{direction_transition_mm}."
-            )
-        if not (
-            np.isfinite(falloff_length_per_displacement)
-            and falloff_length_per_displacement > 0.0
+        for name, value in (
+            ("mm_to_normal_only_displacement", mm_to_normal_only_displacement),
+            (
+                "distance_ratio_from_normal_only_to_zero_displacement",
+                distance_ratio_from_normal_only_to_zero_displacement,
+            ),
         ):
-            raise ValueError(
-                "falloff_length_per_displacement must be finite and > 0, got "
-                f"{falloff_length_per_displacement}."
-            )
-
+            if not (np.isfinite(value) and value > 0.0):
+                raise ValueError(f"{name} must be finite and > 0, got {value}.")
         field_size = field.GetLargestPossibleRegion().GetSize()
         for name, grid_image in (("normal_image", normal_image), ("mask", mask)):
             if (
@@ -937,50 +913,51 @@ class ProcessTransforms(MONAIPhysioBase):
         del nearest
         boundary_field = field_arr[boundary]
         boundary_normals = normals[boundary]
-        del boundary, normals
+        del normals
 
         # A boundary voxel with no nearby surface to have spread a normal from
-        # carries a near-zero normal. Projecting onto it would erase
-        # displacement no falloff should have touched, so it keeps its full
-        # vector instead.
+        # carries a near-zero normal. The mask itself still gives the outward
+        # direction there: from that boundary voxel to the outside voxel taking
+        # its displacement, in physical space.
         normal_norm = np.linalg.norm(boundary_normals, axis=1)
         unoriented = normal_norm < 1.0e-8
-        unit_normals = (
-            boundary_normals / np.where(unoriented, 1.0, normal_norm)[:, None]
-        )
-        projected = (boundary_field * unit_normals).sum(
+        if unoriented.any():
+            offset_index = np.stack(
+                [
+                    outside_axis[unoriented] - boundary_axis[unoriented]
+                    for outside_axis, boundary_axis in zip(
+                        np.nonzero(outside), boundary
+                    )
+                ],
+                axis=1,
+            )[:, ::-1].astype(np.float64)
+            direction = itk.array_from_matrix(mask.GetDirection())
+            boundary_normals[unoriented] = (offset_index * spacing_mm) @ direction.T
+            normal_norm[unoriented] = np.linalg.norm(
+                boundary_normals[unoriented], axis=1
+            )
+        del boundary
+        unit_normals = boundary_normals / normal_norm[:, None]
+        normal_part = (boundary_field * unit_normals).sum(
             axis=1, keepdims=True
         ) * unit_normals
-        projected[unoriented] = boundary_field[unoriented]
         del boundary_normals, unit_normals
 
-        # Dropping the tangential motion is the same kind of fade, so its band
-        # widens with that motion just as the falloff does with the whole.
-        transition_mm = np.maximum(
-            falloff_length_per_displacement
-            * np.linalg.norm(boundary_field - projected, axis=1),
-            direction_transition_mm,
+        tangential_weight = 1.0 - self._smoothstep(
+            np.clip(distance_mm / mm_to_normal_only_displacement, 0.0, 1.0)
         )
-        direction_ramp = np.clip(
-            (distance_mm - direction_offset_mm) / transition_mm, 0.0, 1.0
+        exterior = normal_part + tangential_weight[:, None] * (
+            boundary_field - normal_part
         )
-        direction_weight = (1.0 - self._smoothstep(direction_ramp))[:, None]
-        exterior = (
-            direction_weight * boundary_field + (1.0 - direction_weight) * projected
-        )
-        del projected, direction_weight
-
-        # Starts fading right at the mask boundary, independently of
-        # direction_offset_mm/direction_transition_mm: the direction switch and
-        # the reach of the push are different physical scales.
         fade_mm = np.maximum(
-            falloff_length_per_displacement * np.linalg.norm(boundary_field, axis=1),
+            distance_ratio_from_normal_only_to_zero_displacement
+            * np.linalg.norm(normal_part, axis=1),
             float(spacing_mm.min()),
         )
+        del boundary_field, normal_part, tangential_weight
         falloff_weight = 1.0 - self._smoothstep(
-            np.clip(distance_mm / fade_mm, 0.0, 1.0)
+            np.clip((distance_mm - mm_to_normal_only_displacement) / fade_mm, 0.0, 1.0)
         )
-        del boundary_field
 
         restricted = field_arr.copy()
         restricted[outside] = falloff_weight[:, None] * exterior
