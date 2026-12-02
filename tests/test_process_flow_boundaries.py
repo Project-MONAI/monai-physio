@@ -24,6 +24,26 @@ def test_windkessel_steady_state_and_split() -> None:
         assert abs(windkessel.proximal_resistance / resistance - 0.06) < 1e-12
 
 
+def test_windkessel_zero_compliance_and_zero_traction() -> None:
+    """Zero compliance reduces to pure resistance R_p + R_d without dividing by C."""
+    flow, dt = 5e-5, 1e-3
+
+    pure_resistance = Windkessel(1e7, 9e7, 0.0, 500.0)
+    assert pure_resistance.implicit(dt) == (1e8, 0.0)
+    assert pure_resistance.advance(flow, dt) == 1e8 * flow
+    assert pure_resistance.pressure == 9e7 * flow
+
+    proximal_only = Windkessel(1e7, 0.0, 0.0, 500.0)
+    assert proximal_only.implicit(dt) == (1e7, 0.0)
+    assert proximal_only.advance(flow, dt) == 1e7 * flow
+    assert proximal_only.pressure == 0.0
+
+    zero_traction = Windkessel(0.0, 0.0, 0.0, 500.0)
+    assert zero_traction.implicit(dt) == (0.0, 0.0)
+    assert zero_traction.advance(flow, dt) == 0.0
+    assert zero_traction.pressure == 0.0
+
+
 def test_inlet_flow_preserves_volume_and_sign() -> None:
     """Gaussian smoothing keeps Q >= 0, every beat volume and a consistent dQ/dt."""
     flux = np.zeros(100)
