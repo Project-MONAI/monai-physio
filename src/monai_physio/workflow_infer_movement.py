@@ -73,7 +73,7 @@ class WorkflowInferMovement(MONAIPhysioBase):
         Raises:
             ValueError: If the supplied mesh has the wrong point count.
         """
-        points = np.asarray(fitted_reference_mesh.points, dtype=np.float32)
+        points = np.array(fitted_reference_mesh.points, dtype=np.float32)
         n_expected = self.inference_workflow.template_mesh.n_points
         if points.shape[0] != n_expected:
             raise ValueError(
