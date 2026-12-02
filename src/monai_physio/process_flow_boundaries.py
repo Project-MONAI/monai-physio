@@ -25,7 +25,8 @@ class Windkessel:
 
     The outlet pressure is ``P = R_p Q + P_c``, where the distal capacitor
     pressure obeys ``C dP_c/dt = Q - P_c / R_d``. A zero distal resistance
-    gives a pure resistance ``R_p``; zero resistances give zero traction.
+    gives a pure resistance ``R_p``, a zero compliance gives a pure resistance
+    ``R_p + R_d``, and zero resistances give zero traction.
 
     Attributes:
         proximal_resistance: R_p in Pa s/m^3.
@@ -61,23 +62,25 @@ class Windkessel:
             pressure,
         )
 
-    def _decay(self, dt: float) -> float:
+    def _distal_step(self, dt: float) -> tuple[float, float]:
+        """Return ``(distal_resistance, decay)`` for a backward-Euler step."""
         rc = self.distal_resistance * self.compliance
-        return rc / (rc + dt)
+        denom = rc + dt
+        return self.distal_resistance * dt / denom, rc / denom
 
     def implicit(self, dt: float) -> tuple[float, float]:
         """Return ``(R, P0)`` with backward-Euler pressure ``R Q^{n+1} + P0``."""
-        decay = self._decay(dt)
+        distal, decay = self._distal_step(dt)
         return (
-            self.proximal_resistance + decay * dt / self.compliance,
+            self.proximal_resistance + distal,
             decay * self.pressure,
         )
 
     def advance(self, flow: float, dt: float) -> float:
         """Advance ``P_c`` with the new outlet flow and return the outlet pressure."""
-        resistance, offset = self.implicit(dt)
-        self.pressure = self._decay(dt) * (self.pressure + dt * flow / self.compliance)
-        return resistance * flow + offset
+        distal, decay = self._distal_step(dt)
+        self.pressure = decay * self.pressure + distal * flow
+        return self.proximal_resistance * flow + self.pressure
 
 
 class ProcessFlowBoundaries(MONAIPhysioBase):
