@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import gc
 import inspect
+import weakref
 from pathlib import Path
 from typing import Any
 
@@ -330,6 +332,45 @@ def test_transform_model_applies_staged_transform() -> None:
 
     assert output is not None
     np.testing.assert_allclose(output.points, points + np.array([1.0, 2.0, 3.0]))
+
+
+def test_transform_model_releases_the_transformed_points(monkeypatch: Any) -> None:
+    """The fitted model owns its points instead of viewing the transformed ones.
+
+    A view keeps the transformed model's VTK points array alive with the
+    fitted model, and VTK debug builds (3D Slicer's) report it as a leak.
+    """
+    image = itk.image_from_array(np.zeros((3, 3, 3), dtype=np.float32))
+    model = pv.PolyData(np.eye(3, dtype=np.float64))
+    workflow = WorkflowFitStatisticalModelToPatient(
+        template_model=model,
+        patient_models=[model],
+        patient_image=image,
+    )
+    transform = itk.AffineTransform[itk.D, 3].New()
+    transform.SetTranslation((1.0, 2.0, 3.0))
+    workflow.icp_moving_to_fixed_transform = transform
+    workflow.pca_coefficients = None
+    workflow.use_l2l_registration = False
+    workflow.use_l2i_registration = False
+
+    transformed_arrays: list[Any] = []
+    transform_model_dataset = workflow._transform_model_dataset
+
+    def keep_points_array(*args: Any, **kwargs: Any) -> pv.DataSet:
+        transformed = transform_model_dataset(*args, **kwargs)
+        transformed_arrays.append(transformed.GetPoints().GetData())
+        return transformed
+
+    monkeypatch.setattr(workflow, "_transform_model_dataset", keep_points_array)
+    output = workflow.transform_model()
+    released = [weakref.ref(array) for array in transformed_arrays]
+    transformed_arrays.clear()
+    gc.collect()
+
+    assert output is not None
+    assert released
+    assert all(array() is None for array in released)
 
 
 def test_fit_workflow_default_segmentation_method_is_trimmed_branches() -> None:

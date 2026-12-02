@@ -332,7 +332,7 @@ class WorkflowCreateStatisticalModel(MONAIPhysioBase):
                 with_deformation_magnitude=False,
             )
             measured_surface = self.contour_tools.extract_surface(aligned)
-            points = np.asarray(pca_input_model.points)
+            points = np.array(pca_input_model.points)
             measured_ids: Any = slice(None)
             if not self.solve_for_surface_pca:
                 # A volume template's interior nodes sit a wall thickness away

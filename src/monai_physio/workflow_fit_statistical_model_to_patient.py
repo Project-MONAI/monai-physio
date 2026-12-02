@@ -1188,7 +1188,9 @@ class WorkflowFitStatisticalModelToPatient(MONAIPhysioBase):
             )
         self._report_progress(1.0, "transforms applied")
 
-        new_points = np.asarray(transformed_model.points, dtype=float)
+        # A copy: a view would keep transformed_model's VTK points array alive
+        # with the returned model, which VTK debug builds report as a leak.
+        new_points = np.array(transformed_model.points, dtype=float)
 
         self.log_info("Transform application complete.")
 
