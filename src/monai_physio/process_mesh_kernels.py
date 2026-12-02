@@ -37,7 +37,7 @@ def _closest_point_kernel(
 ) -> None:
     index = wp.tid()
     query = queries[index]
-    hit = wp.mesh_query_point_no_sign(mesh_id, query, 1.0e6)  # type: ignore[arg-type, unused-ignore]
+    hit = wp.mesh_query_point_no_sign(mesh_id, query, 1.0e6)
     if hit.result:  # type: ignore[attr-defined]
         closest[index] = wp.mesh_eval_position(
             mesh_id,
@@ -64,7 +64,7 @@ def _inside_surface_kernel(
 ) -> None:
     index = wp.tid()
     query = queries[index]
-    hit = wp.mesh_query_point_no_sign(mesh_id, query, 1.0e6)  # type: ignore[arg-type, unused-ignore]
+    hit = wp.mesh_query_point_no_sign(mesh_id, query, 1.0e6)
     inside[index] = False
     undecided[index] = False
     if hit.result:  # type: ignore[attr-defined]
@@ -253,8 +253,8 @@ class ProcessMeshKernels(MONAIPhysioBase):
             device=self.device,
         )
         return wp.Mesh(
-            points=wp.from_torch(points, dtype=wp.vec3),  # type: ignore[arg-type]
-            indices=wp.from_torch(indices, dtype=wp.int32),  # type: ignore[arg-type]
+            points=wp.from_torch(points, dtype=wp.vec3),
+            indices=wp.from_torch(indices, dtype=wp.int32),
         )
 
     def closest_points_on_surface(

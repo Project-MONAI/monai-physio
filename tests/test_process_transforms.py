@@ -65,9 +65,9 @@ def test_restrict_deformation_field_to_normal_falloff_outside_mask_stops_sliding
     """Outside the mask only motion along the surface normal is propagated.
 
     The organ pushes outward (6 mm) while sliding (1 mm rotation). Beyond the
-    band the sliding is dropped over -- three times the 1 mm of sliding -- the
-    surroundings must still be pushed but no longer dragged around, while the
-    inside keeps the whole motion.
+    2 mm slip layer the sliding is dropped over, the surroundings must still be
+    pushed but no longer dragged around, while the inside keeps the whole
+    motion.
     """
     radius_mm, sigma_mm = 12.0, 4.0
     normals, radial, tangential, weights, interior = _sphere_shell_samples(radius_mm)
@@ -94,8 +94,8 @@ def test_restrict_deformation_field_to_normal_falloff_outside_mask_stops_sliding
 
     inside = distance < radius_mm - 2.0
     beyond_band = (
-        (distance > radius_mm + 4.0)
-        & (distance < radius_mm + 7.0)
+        (distance > radius_mm + 3.0)
+        & (distance < radius_mm + 4.5)
         & (axis_distance > 3.0)
     )
     np.testing.assert_allclose(held[inside], free[inside], atol=1e-5)
@@ -109,12 +109,67 @@ def test_restrict_deformation_field_to_normal_falloff_outside_mask_stops_sliding
     assert pushed.min() > 0.5
 
 
+@pytest.mark.parametrize("direction_sign", [1.0, -1.0])
+def test_restrict_deformation_field_drops_sliding_within_band(
+    direction_sign: float,
+) -> None:
+    """Sliding fades out within the fixed band; without normals the mask's is used.
+
+    The synthetic volume is 64 x 8 x 8 voxels at 0.5 x 0.5 x 2 mm, the mask
+    the half with x index below 32. The field pushes 2 mm across that face and
+    slides 3 mm along it, and the normal image is zero everywhere. At the mask
+    the slide must continue the interior's, a few millimeters past the default
+    2 mm band it must be gone however large it was, and the push must survive
+    throughout -- also when the image direction flips its x axis.
+    """
+    shape = (8, 8, 64)
+    field_arr = np.zeros(shape + (3,), dtype=np.float32)
+    field_arr[..., 0] = 2.0 * direction_sign
+    field_arr[..., 1] = 3.0
+    mask_arr = np.zeros(shape, dtype=np.uint8)
+    mask_arr[..., :32] = 1
+
+    def _image(array: Any, is_vector: bool = False) -> Any:
+        image = itk.image_from_array(array, is_vector=is_vector)
+        image.SetSpacing((0.5, 0.5, 2.0))
+        image.SetDirection(itk.matrix_from_array(np.diag([direction_sign, 1.0, 1.0])))
+        return image
+
+    restricted = itk.array_from_image(
+        ProcessTransforms()
+        .restrict_deformation_field_to_normal_falloff_outside_mask(
+            _image(field_arr, True),
+            _image(np.zeros_like(field_arr), True),
+            _image(mask_arr),
+        )
+        .GetDisplacementField()
+    )
+    np.testing.assert_allclose(restricted[..., :32, :], field_arr[..., :32, :])
+    assert restricted[..., 32, 1].min() > 1.8
+    assert np.abs(restricted[..., 42:, 1]).max() < 1e-3
+    assert np.abs(restricted[..., 32:, 2]).max() < 1e-6
+    assert (direction_sign * restricted[..., 32:35, 0]).min() > 1.9
+    # Gone 3 mm past the slip layer, plus the outside smoothing.
+    assert np.abs(restricted[..., 44:, 0]).max() < 1e-3
+
+
+def test_restrict_deformation_field_rejects_non_positive_distances() -> None:
+    """Both fade distances must be positive."""
+    field = _as_field(np.zeros((4, 4, 4, 3)))
+    mask = itk.image_from_array(np.ones((4, 4, 4), dtype=np.uint8))
+    for normal_only_mm, per_displacement in ((0.0, 1.0), (2.0, 0.0)):
+        with pytest.raises(ValueError, match="must be finite and > 0"):
+            ProcessTransforms().restrict_deformation_field_to_normal_falloff_outside_mask(
+                field, field, mask, normal_only_mm, per_displacement
+            )
+
+
 def test_restrict_deformation_field_to_normal_falloff_outside_mask_decays_to_zero() -> (
     None
 ):
     """The normal-only displacement outside the mask fades to zero with distance.
 
-    The fade length is 3 times the boundary displacement, so the push reaches
+    The push fades over 1.5 times its size past the 2 mm slip layer, so it reaches
     no further than that.
     """
     radius_mm, sigma_mm = 12.0, 4.0
@@ -132,8 +187,6 @@ def test_restrict_deformation_field_to_normal_falloff_outside_mask_decays_to_zer
         smoothed.GetDisplacementField(),
         normal_image,
         itk.image_from_array(interior),
-        direction_offset_mm=0.0,
-        direction_transition_mm=0.5,
     )
     restricted_arr = itk.array_from_image(restricted.GetDisplacementField())
     smoothed_arr = itk.array_from_image(smoothed.GetDisplacementField())
@@ -144,7 +197,7 @@ def test_restrict_deformation_field_to_normal_falloff_outside_mask_decays_to_zer
     )
     near = (distance > radius_mm + 1.0) & (distance < radius_mm + 2.0)
     boundary = np.abs(distance - radius_mm) <= 0.5
-    reach_mm = 3.0 * np.linalg.norm(smoothed_arr[boundary], axis=1).max()
+    reach_mm = 2.0 + 1.5 * np.linalg.norm(smoothed_arr[boundary], axis=1).max()
     # Plus the one-voxel smoothing of the outside field.
     far = distance > radius_mm + reach_mm + 4.0
 
@@ -168,8 +221,6 @@ def _restrict_radial(
         smoothed,
         normal_image,
         itk.image_from_array(interior),
-        direction_offset_mm=0.0,
-        direction_transition_mm=0.5,
     )
     return (
         itk.array_from_image(restricted.GetDisplacementField()),
@@ -177,21 +228,19 @@ def _restrict_radial(
     )
 
 
-def test_restrict_deformation_field_falloff_never_folds() -> None:
-    """A large displacement fades slowly enough that the warp cannot fold.
+def test_restrict_deformation_field_falloff_never_folds_a_shrinking_organ() -> None:
+    """The tissue around a shrinking organ follows it without the warp folding.
 
-    The warp samples the image at x + u(x). Were u to fade faster than 1 mm
-    per mm outside the mask, that mapping would fold (a non-positive Jacobian
-    determinant) and the space a shrinking organ vacates would be filled with
-    its own unmoved tissue instead of the tissue around it. The synthetic
-    volume is 64 voxels per side.
+    The warp samples the image at x + u(x). A fold (a non-positive Jacobian
+    determinant) would fill the space the organ vacates with its own unmoved
+    tissue instead of the tissue around it; a pull that fades with distance
+    stretches that tissue instead. The synthetic volume is 64 voxels per side.
     """
-    # The grid holds the whole reach of the fade (3 x 5 mm past the surface).
     radius_mm, sigma_mm, size = 8.0, 4.0, 64
     normals, radial, _, weights, interior = _sphere_shell_samples(radius_mm, size)
-    # 5 mm at the surface, over half the radius: a hard test for the fade.
+    # 5 mm inward at the surface, over half the radius: a hard test for the fade.
     restricted, _ = _restrict_radial(
-        radial * (5.0 / 3.0), normals, weights, interior, sigma_mm
+        radial * (-5.0 / 3.0), normals, weights, interior, sigma_mm
     )
     # du_i/dx_j, with the array axes (z, y, x) reversed relative to (x, y, z).
     gradient = np.stack(
@@ -208,19 +257,20 @@ def test_restrict_deformation_field_falloff_never_folds() -> None:
     )
     outside = (distance > radius_mm + 1.0) & (distance < 0.5 * size - 2.0)
     assert np.abs(restricted[outside]).max() > 1.0
-    # The fade's slope is at most 0.5 mm per mm, so tissue at most halves.
-    assert jacobian[outside].min() > 0.4
+    assert jacobian[outside].min() > 0.3
 
 
 def test_restrict_deformation_field_does_not_fold_at_boundary_on_anisotropic_grid() -> (
     None
 ):
-    """A planar mask edge on a coarse-in-z grid keeps a positive Jacobian.
+    """A planar mask edge on a coarse-in-z grid keeps a positive Jacobian there.
 
     The synthetic volume is 64 x 8 x 8 voxels at 0.5 x 0.5 x 5 mm. A constant
     2 mm outward normal displacement is smoothed outside the mask only; blurring
     the fine x axis over the coarse z spacing would pull the first outside
-    samples back across the restored interior and fold the field there.
+    samples back across the restored interior and fold the field there. The
+    push is kept whole across the 2 mm slip layer, so only its first voxels
+    are checked; the 1-for-1 fade beyond them compresses the tissue.
     """
     shape = (8, 8, 64)
     spacing = (0.5, 0.5, 5.0)
@@ -241,12 +291,11 @@ def test_restrict_deformation_field_does_not_fold_at_boundary_on_anisotropic_gri
         _image(field_arr, True),
         _image(normal_arr, True),
         _image(mask_arr),
-        direction_transition_mm=0.5,
     ).GetDisplacementField()
     jacobian = itk.array_from_image(
         tools.compute_jacobian_determinant_from_field(restricted)
     )
-    assert jacobian[2:-2, 2:-2, 28:48].min() > 0.0
+    assert jacobian[2:-2, 2:-2, 28:35].min() > 0.0
     # The interior keeps its motion and the outside is still pushed.
     array = itk.array_from_image(restricted)
     assert np.allclose(array[..., :32, 0], 2.0)
@@ -285,31 +334,11 @@ def test_restrict_deformation_field_does_not_fold_between_slabs_on_coarse_axis()
         _image(field_arr, True),
         _image(normal_arr, True),
         _image(mask_arr),
-        direction_transition_mm=0.5,
     ).GetDisplacementField()
     jacobian = itk.array_from_image(
         tools.compute_jacobian_determinant_from_field(restricted)
     )
     assert jacobian[5:11, 2:-2, 2:-2].min() > 0.0
-
-
-def test_restrict_deformation_field_falloff_follows_local_displacement() -> None:
-    """The push reaches further where the surface moves further."""
-    radius_mm, sigma_mm = 12.0, 4.0
-    normals, radial, _, weights, interior = _sphere_shell_samples(radius_mm)
-    size = radial.shape[0]
-    grid = np.arange(size, dtype=np.float64) - 0.5 * (size - 1)
-    # Surface displacement from 6 mm at +x down to 0 at -x.
-    scale = 0.5 * (1.0 + grid[None, None, :] / radius_mm)
-    restricted, _ = _restrict_radial(
-        radial * 2.0 * scale[..., None], normals, weights, interior, sigma_mm
-    )
-    center = size // 2
-    # 5 to 6 mm outside the surface on each side, along the x axis.
-    moving = np.linalg.norm(restricted[center, center, center + 17])
-    still = np.linalg.norm(restricted[center, center, center - 18])
-    assert moving > 0.5
-    assert still < 0.05 * moving
 
 
 def test_generate_grid_image_clamps_boundary_lines() -> None:

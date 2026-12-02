@@ -92,9 +92,9 @@ dependencies = [
   # CPU-only on Windows - instead of choosing 2.2. 2.2 accepts torch>=2.10.
   "nvidia-physicsnemo>=2.0.0,<2.3",
   "torch-geometric>=2.5.0",
-  # 1.17 is the oldest release tested with WarpFlowNS and
-  # WarpFluidStructureNS (warp.sparse.bsr_from_triplets, warp.fem).
-  "warp-lang>=1.17.0",
+  # 1.20 is the oldest release whose type hints pass mypy without ignores
+  # (from_torch, mesh_query_point_no_sign, identity, fem.grad).
+  "warp-lang>=1.20.0",
 
   # Registration
   # 0.6.1 is the first release with a CPython 3.13 Windows wheel. Below it the
