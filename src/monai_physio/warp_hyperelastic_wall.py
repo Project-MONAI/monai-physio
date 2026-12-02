@@ -35,7 +35,7 @@ def wall_stress(  # type: ignore[no-untyped-def]
     lam: wp.float64,
 ):
     """Prestressed Neo-Hookean first Piola stress ``F S0 + P(F)`` against grad v."""
-    f = wp.identity(n=3, dtype=wp.float64) + fem.grad(u, s)  # type: ignore[type-var,arg-type,unused-ignore]
+    f = wp.identity(n=3, dtype=wp.float64) + fem.grad(u, s)
     inverse_t = wp.transpose(wp.inverse(f))
     stress = (
         f * prestress[s.qp_index]
@@ -56,7 +56,7 @@ def wall_tangent(  # type: ignore[no-untyped-def]
     lam: wp.float64,
 ):
     """Tangent of :func:`wall_stress` at the displacement ``d``."""
-    f = wp.identity(n=3, dtype=wp.float64) + fem.grad(d, s)  # type: ignore[type-var,arg-type,unused-ignore]
+    f = wp.identity(n=3, dtype=wp.float64) + fem.grad(d, s)
     inverse_t = wp.transpose(wp.inverse(f))
     h = fem.grad(u, s)
     stress = (
@@ -77,7 +77,7 @@ def linear_stress(  # type: ignore[no-untyped-def]
 ):
     """Small-strain stress, used as the prestress S0."""
     h = fem.grad(u, s)
-    identity = wp.identity(n=3, dtype=wp.float64)  # type: ignore[type-var,arg-type,unused-ignore]
+    identity = wp.identity(n=3, dtype=wp.float64)
     return mu * (h + wp.transpose(h)) + lam * wp.trace(h) * identity
 
 
