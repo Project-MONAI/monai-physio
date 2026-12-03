@@ -185,7 +185,7 @@ class WorkflowReconstruct4D(MONAIPhysioBase):
         """
         self.modality = modality
 
-    def set_mask_dilation(self, mask_dilation_mm: float) -> None:
+    def set_mask_dilation_mm(self, mask_dilation_mm: float) -> None:
         """Set the dilation of the fixed and moving image masks.
 
         Args:
@@ -248,7 +248,7 @@ class WorkflowReconstruct4D(MONAIPhysioBase):
         # Configure registrar
         self.registrar.set_fixed_image(self.reference_image)
         self.registrar.set_modality(self.modality)
-        self.registrar.set_mask_dilation(self.mask_dilation_mm)
+        self.registrar.set_mask_dilation_mm(self.mask_dilation_mm)
         self.registrar.set_fixed_mask(self.fixed_mask)
 
         self.log_info(f"Registration method: {type(self.registrar.registrar).__name__}")

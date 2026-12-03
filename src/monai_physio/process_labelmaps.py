@@ -31,10 +31,10 @@ class ProcessLabelmaps(MONAIPhysioBase):
     Example:
         >>> tools = ProcessLabelmaps()
         >>> # Binary mask of every labeled voxel, dilated 5 mm
-        >>> mask = tools.convert_labelmap_to_mask(labelmap, dilation_in_mm=5.0)
+        >>> mask = tools.convert_labelmap_to_mask(labelmap, mask_dilation_mm=5.0)
         >>> # Exclude the table/background labels 8 and 9 before masking
         >>> mask = tools.convert_labelmap_to_mask(
-        ...     labelmap, dilation_in_mm=5.0, exclude_labels=[8, 9]
+        ...     labelmap, mask_dilation_mm=5.0, exclude_labels=[8, 9]
         ... )
         >>> # One solid piece, e.g. before tetrahedral meshing
         >>> mask = tools.fill_holes(tools.remove_islands(mask))
@@ -51,23 +51,23 @@ class ProcessLabelmaps(MONAIPhysioBase):
     def convert_labelmap_to_mask(
         self,
         labelmap: itk.Image,
-        dilation_in_mm: float = 0.0,
+        mask_dilation_mm: float = 0.0,
         exclude_labels: Optional[list[int]] = None,
     ) -> itk.Image:
         """Convert a labelmap into a binary registration mask.
 
         Any voxel whose label is in ``exclude_labels`` is set to background
         first; every remaining non-zero voxel becomes foreground (``1``). The
-        binary mask is then dilated by ``dilation_in_mm`` millimeters of
+        binary mask is then dilated by ``mask_dilation_mm`` millimeters of
         physical radius. The radius is converted into per-axis voxel counts
         from the labelmap's spacing so the dilation is physically isotropic
         even on anisotropic grids; each per-axis count is clamped to at least
-        1 voxel when ``dilation_in_mm > 0``.
+        1 voxel when ``mask_dilation_mm > 0``.
 
         Args:
             labelmap: Multi-label or binary ``itk.Image``. Any non-zero voxel
                 that is not excluded is treated as foreground.
-            dilation_in_mm: Physical radius of the binary dilation in
+            mask_dilation_mm: Physical radius of the binary dilation in
                 millimeters. Pass ``0`` (or negative) to skip dilation and
                 return the raw thresholded mask. Default 0.0.
             exclude_labels: Optional list of integer label values to force
@@ -85,13 +85,13 @@ class ProcessLabelmaps(MONAIPhysioBase):
         mask = itk.image_from_array(mask_arr)
         mask.CopyInformation(labelmap)
 
-        if dilation_in_mm <= 0:
+        if mask_dilation_mm <= 0:
             return mask
 
         spacing = labelmap.GetSpacing()
         radius = itk.Size[3]()
         for i in range(3):
-            radius[i] = max(1, round(dilation_in_mm / float(spacing[i])))
+            radius[i] = max(1, round(mask_dilation_mm / float(spacing[i])))
         structuring_element = itk.FlatStructuringElement[3].Ball(radius)
         return itk.binary_dilate_image_filter(
             mask, kernel=structuring_element, foreground_value=1

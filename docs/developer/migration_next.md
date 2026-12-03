@@ -219,3 +219,48 @@ methods above, and the attribute on `WorkflowFinetuneICONRegistration`;
 the candidates. Calls that pass the folder positionally need no change. A
 blind rewrite of `output_dir=` would also rename that keyword in calls to
 unrelated functions, so the list is reviewed by hand.
+
+## Mask dilation - one name, always in millimeters
+
+**Change:**
+
+| Old | New |
+| --- | --- |
+| `WorkflowConvertImageToUSD(mask_dilation_radius=10)` (voxels) | `WorkflowConvertImageToUSD(mask_dilation_mm=6.0)` (millimeters, a physical ball on any grid) |
+| `ProcessLabelmaps.convert_labelmap_to_mask(..., dilation_in_mm=...)` | `ProcessLabelmaps.convert_labelmap_to_mask(..., mask_dilation_mm=...)` |
+| `RegisterImagesBase.set_mask_dilation(...)`, `RegisterTimeSeriesImages.set_mask_dilation(...)`, `WorkflowReconstruct4D.set_mask_dilation(...)` | `set_mask_dilation_mm(...)` |
+
+`WorkflowConvertImageToUSD` now dilates its registration masks with
+`ProcessLabelmaps.convert_labelmap_to_mask`, so the radius is physical. The new
+default, 6 mm, matches the old 10 voxels on the tutorial's 0.6 mm
+Slicer-Heart-CT grid.
+
+**Why:** the same setting had three names and two units. Every other class
+already took `mask_dilation_mm` and `set_mask_dilation_mm`, and a radius in
+voxels dilates by different physical amounts on different scans.
+
+**Before**
+
+```python
+workflow = WorkflowConvertImageToUSD(..., mask_dilation_radius=10)
+mask = ProcessLabelmaps().convert_labelmap_to_mask(labelmap, dilation_in_mm=5.0)
+registrar.set_mask_dilation(5.0)
+```
+
+**After**
+
+```python
+workflow = WorkflowConvertImageToUSD(..., mask_dilation_mm=6.0)
+mask = ProcessLabelmaps().convert_labelmap_to_mask(labelmap, mask_dilation_mm=5.0)
+registrar.set_mask_dilation_mm(5.0)
+```
+
+**Automated conversion:** run from the root of the code to convert (GNU sed,
+as for the entries above). It renames the keyword and the setter;
+`mask_dilation_radius` is then converted by hand, multiplying the old voxel
+count by the image spacing.
+
+```bash
+git grep -lzI --untracked -E 'dilation_in_mm=|\.set_mask_dilation\(' | xargs -0 -r sed -b -i -E 's/\bdilation_in_mm=/mask_dilation_mm=/g; s/\.set_mask_dilation\(/.set_mask_dilation_mm(/g'
+git grep -n --untracked 'mask_dilation_radius'
+```

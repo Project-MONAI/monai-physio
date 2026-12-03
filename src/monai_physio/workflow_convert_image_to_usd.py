@@ -18,6 +18,7 @@ import pyvista as pv
 from .convert_vtk_to_usd import ConvertVTKToUSD
 from .monai_physio_base import MONAIPhysioBase
 from .process_images import ProcessImages
+from .process_labelmaps import ProcessLabelmaps
 from .process_surface_mesh import ProcessSurfaceMesh
 from .process_transforms import ProcessTransforms
 from .process_usd_anatomy import ProcessUSDAnatomy
@@ -53,7 +54,7 @@ class WorkflowConvertImageToUSD(MONAIPhysioBase):
         segmentation_method: Optional[SegmentAnatomyBase] = None,
         registration_method: Optional[RegisterImagesBase] = None,
         dynamic_labelmap_ids: Optional[list[int]] = None,
-        mask_dilation_radius: int = 10,
+        mask_dilation_mm: float = 6.0,
         frames_per_second: float = 1.0,
         surface_reduction_rate: float = 0.0,
         log_level: int | str = logging.INFO,
@@ -83,8 +84,8 @@ class WorkflowConvertImageToUSD(MONAIPhysioBase):
                 as dynamic anatomy (registered/contoured separately from the
                 remaining static anatomy). Defaults to an empty list (no
                 dynamic/static split; everything registers as "all").
-            mask_dilation_radius (int): Dilation radius, in voxels, applied to
-                the dynamic/static registration masks. Defaults to 10.
+            mask_dilation_mm (float): Dilation radius, in millimeters, applied
+                to the dynamic/static registration masks. Defaults to 6.0.
             frames_per_second: Frames per second for animated USD time series.
                 Defaults to 1.0, one frame per second.
             surface_reduction_rate: Fraction in ``[0, 1)`` of triangles to
@@ -145,8 +146,8 @@ class WorkflowConvertImageToUSD(MONAIPhysioBase):
                 "registration_method must be a RegisterImagesBase instance or None"
             )
         registration_method.set_modality("ct")
-        registration_method.set_mask_dilation(0)
-        self.mask_dilation_radius = mask_dilation_radius
+        registration_method.set_mask_dilation_mm(0)
+        self.mask_dilation_mm = mask_dilation_mm
         self.registrar: RegisterImagesBase = registration_method
 
         # Create output directory if it doesn't exist
@@ -155,6 +156,7 @@ class WorkflowConvertImageToUSD(MONAIPhysioBase):
         # Initialize processing components
         self.contour_tools = ProcessSurfaceMesh()
         self.image_tools = ProcessImages()
+        self.labelmap_tools = ProcessLabelmaps(log_level=log_level)
         self.transform_tools = ProcessTransforms()
 
         # Data storage for processing pipeline
@@ -266,8 +268,8 @@ class WorkflowConvertImageToUSD(MONAIPhysioBase):
             dynamic_labelmap_arr = np.where(is_dynamic_arr, 1, 0)
             reference_dynamic_labelmap = itk.GetImageFromArray(dynamic_labelmap_arr)
             reference_dynamic_labelmap.CopyInformation(self.reference_image)
-            reference_dynamic_mask = self.image_tools.binary_dilate_image(
-                reference_dynamic_labelmap, self.mask_dilation_radius
+            reference_dynamic_mask = self.labelmap_tools.convert_labelmap_to_mask(
+                reference_dynamic_labelmap, mask_dilation_mm=self.mask_dilation_mm
             )
             if self.save_assets:
                 itk.imwrite(
@@ -281,8 +283,8 @@ class WorkflowConvertImageToUSD(MONAIPhysioBase):
             static_labelmap_arr = np.where((labelmap_arr > 0) & ~is_dynamic_arr, 1, 0)
             reference_static_labelmap = itk.GetImageFromArray(static_labelmap_arr)
             reference_static_labelmap.CopyInformation(self.reference_image)
-            reference_static_mask = self.image_tools.binary_dilate_image(
-                reference_static_labelmap, self.mask_dilation_radius
+            reference_static_mask = self.labelmap_tools.convert_labelmap_to_mask(
+                reference_static_labelmap, mask_dilation_mm=self.mask_dilation_mm
             )
 
         # Process each time point
@@ -315,8 +317,8 @@ class WorkflowConvertImageToUSD(MONAIPhysioBase):
                     moving_dynamic_labelmap_arr
                 )
                 moving_dynamic_labelmap.CopyInformation(moving_image)
-                moving_mask = self.image_tools.binary_dilate_image(
-                    moving_dynamic_labelmap, self.mask_dilation_radius
+                moving_mask = self.labelmap_tools.convert_labelmap_to_mask(
+                    moving_dynamic_labelmap, mask_dilation_mm=self.mask_dilation_mm
                 )
                 if self.save_assets:
                     itk.imwrite(
@@ -338,8 +340,8 @@ class WorkflowConvertImageToUSD(MONAIPhysioBase):
                 )
                 static_labelmap = itk.GetImageFromArray(static_labelmap_arr)
                 static_labelmap.CopyInformation(moving_image)
-                static_mask = self.image_tools.binary_dilate_image(
-                    static_labelmap, self.mask_dilation_radius
+                static_mask = self.labelmap_tools.convert_labelmap_to_mask(
+                    static_labelmap, mask_dilation_mm=self.mask_dilation_mm
                 )
 
                 static_reg_results = self._register(

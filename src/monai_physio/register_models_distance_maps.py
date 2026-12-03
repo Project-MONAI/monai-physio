@@ -286,7 +286,7 @@ class RegisterModelsDistanceMaps(MONAIPhysioBase):
                 self.fixed_model, self.reference_image
             )
             self.fixed_mask_image = self.labelmap_tools.convert_labelmap_to_mask(
-                binary_mask, dilation_in_mm=self.mask_dilation_mm
+                binary_mask, mask_dilation_mm=self.mask_dilation_mm
             )
         else:
             self.fixed_mask_image = None
@@ -318,7 +318,7 @@ class RegisterModelsDistanceMaps(MONAIPhysioBase):
                 self.moving_model, self.reference_image
             )
             self.moving_mask_image = self.labelmap_tools.convert_labelmap_to_mask(
-                binary_mask, dilation_in_mm=self.mask_dilation_mm
+                binary_mask, mask_dilation_mm=self.mask_dilation_mm
             )
         else:
             self.moving_mask_image = None

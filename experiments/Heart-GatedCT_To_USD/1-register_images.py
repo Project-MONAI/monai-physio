@@ -74,7 +74,7 @@ if __name__ == "__main__":
 
     # %%
     reg = RegisterImagesANTS()
-    reg.set_mask_dilation(5)
+    reg.set_mask_dilation_mm(5)
     reg.set_number_of_iterations([10, 5, 2])
 
     # %%
