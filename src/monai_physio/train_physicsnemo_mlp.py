@@ -87,6 +87,6 @@ class TrainPhysicsNeMoMLP(TrainPhysicsNeMoBase):
     def checkpoint_fields(self) -> dict:
         return {"layer_size": self.layer_size, "num_layers": self.num_layers}
 
-    def save_artifacts(self, output_dir: Path) -> None:
+    def save_artifacts(self, output_directory: Path) -> None:
         # No MGN-only graph artifacts for the MLP.
         return None

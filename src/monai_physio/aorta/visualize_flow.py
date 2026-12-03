@@ -33,7 +33,7 @@ class AortaVisualizeFlow(MONAIPhysioBase):
         """
         super().__init__(class_name=self.__class__.__name__, log_level=log_level)
 
-    def save_plots(self, result: Mapping[str, Any], output_dir: str) -> str:
+    def save_plots(self, result: Mapping[str, Any], output_directory: str) -> str:
         """Plot the last two beats of pressure and flow to ``pressure_flow.png``.
 
         The top panel shows the root and distal-outlet pressures, the next
@@ -43,7 +43,7 @@ class AortaVisualizeFlow(MONAIPhysioBase):
 
         Args:
             result: The result of a workflow's ``process``.
-            output_dir: Directory to write into (created if absent).
+            output_directory: Directory to write into (created if absent).
 
         Returns:
             Path of the saved PNG.
@@ -51,7 +51,7 @@ class AortaVisualizeFlow(MONAIPhysioBase):
         # A plain Figure renders with Agg, without a GUI backend.
         from matplotlib.figure import Figure
 
-        os.makedirs(output_dir, exist_ok=True)
+        os.makedirs(output_directory, exist_ok=True)
         series = result["series"]
         times = np.asarray(series["times_s"])
         beat_s = 60.0 / float(result["summary"]["heart_rate_bpm"])
@@ -64,7 +64,7 @@ class AortaVisualizeFlow(MONAIPhysioBase):
             np.asarray(series["outlet_pressure_pa"]["distal"])[shown]
             / ProcessFlowBoundaries.MMHG_PA
         )
-        path = os.path.join(output_dir, "pressure_flow.png")
+        path = os.path.join(output_directory, "pressure_flow.png")
         wall = "max_displacement_m" in series
         rows = 3 if wall else 2
         fig = Figure(figsize=(8.0, 2.0 + 2.0 * rows))
@@ -110,10 +110,12 @@ class AortaVisualizeFlow(MONAIPhysioBase):
         axis.set_ylabel("Wall")
         axis.legend(loc="upper right")
 
-    def save_series(self, result: Mapping[str, Any], output_dir: str) -> dict[str, str]:
+    def save_series(
+        self, result: Mapping[str, Any], output_directory: str
+    ) -> dict[str, str]:
         """Write the per-step series, the run record and the summary.
 
-        Files written to *output_dir* (created if absent):
+        Files written to *output_directory* (created if absent):
 
         - ``steps.npz`` - every array of ``result["series"]``, the outlet
           arrays as ``outlet_flow_m3_s_<name>`` and
@@ -123,17 +125,17 @@ class AortaVisualizeFlow(MONAIPhysioBase):
 
         Args:
             result: The result of a workflow's ``process``.
-            output_dir: Directory to write into.
+            output_directory: Directory to write into.
 
         Returns:
             File kind (``"steps"``, ``"run"``, ``"summary"``) -> path of the
             saved file.
         """
-        os.makedirs(output_dir, exist_ok=True)
-        paths = {"steps": os.path.join(output_dir, "steps.npz")}
+        os.makedirs(output_directory, exist_ok=True)
+        paths = {"steps": os.path.join(output_directory, "steps.npz")}
         if "run" in result:
-            paths["run"] = os.path.join(output_dir, "run.json")
-        paths["summary"] = os.path.join(output_dir, "summary.json")
+            paths["run"] = os.path.join(output_directory, "run.json")
+        paths["summary"] = os.path.join(output_directory, "summary.json")
         np.savez_compressed(paths["steps"], **self._array_items(result["series"]))
         if "run" in result:
             self._save_json(result["run"], paths["run"])

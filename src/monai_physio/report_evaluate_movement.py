@@ -56,7 +56,7 @@ class ReportEvaluateMovement(MONAIPhysioBase):
         evaluation_spacing_mm: float,
         displacement_statistics: list[dict[str, Any]],
         pooled: dict[str, float],
-        out_dir: Path,
+        output_directory: Path,
     ) -> dict[str, Path]:
         """Write every artifact of one evaluation and return their paths.
 
@@ -70,13 +70,13 @@ class ReportEvaluateMovement(MONAIPhysioBase):
             displacement_statistics: One entry per stage, empty when the
                 point-by-point error was not measured.
             pooled: That error over every point and stage.
-            out_dir: Directory the artifacts are written to.
+            output_directory: Directory the artifacts are written to.
 
         Returns:
             Dict with ``csv_file``, ``volume_plot_file`` and ``report_file``.
         """
-        csv_file = self._write_csv(rows, out_dir)
-        plot_file = self._write_volume_plot(rows, out_dir)
+        csv_file = self._write_csv(rows, output_directory)
+        plot_file = self._write_volume_plot(rows, output_directory)
         report_file = self._write_report(
             rows,
             provenance,
@@ -86,7 +86,7 @@ class ReportEvaluateMovement(MONAIPhysioBase):
             plot_file,
             displacement_statistics,
             pooled,
-            out_dir,
+            output_directory,
         )
         return {
             "csv_file": csv_file,
@@ -96,16 +96,18 @@ class ReportEvaluateMovement(MONAIPhysioBase):
 
     # ───────────────────────────── Internals ───────────────────────────────
     @staticmethod
-    def _write_csv(rows: list[dict[str, Any]], out_dir: Path) -> Path:
+    def _write_csv(rows: list[dict[str, Any]], output_directory: Path) -> Path:
         """Write every metric row, provenance included, to one CSV."""
-        csv_file = out_dir / "evaluation_metrics.csv"
+        csv_file = output_directory / "evaluation_metrics.csv"
         with csv_file.open("w", newline="", encoding="utf-8") as fh:
             writer = csv.DictWriter(fh, fieldnames=list(rows[0].keys()))
             writer.writeheader()
             writer.writerows(rows)
         return csv_file
 
-    def _write_volume_plot(self, rows: list[dict[str, Any]], out_dir: Path) -> Path:
+    def _write_volume_plot(
+        self, rows: list[dict[str, Any]], output_directory: Path
+    ) -> Path:
         """Plot the acquired and predicted volume of every structure against stage.
 
         One color per structure, taken in a fixed order from a hue set separable
@@ -115,7 +117,7 @@ class ReportEvaluateMovement(MONAIPhysioBase):
         import matplotlib.pyplot as plt
         from matplotlib.lines import Line2D
 
-        plot_file = out_dir / "volume_vs_stage.png"
+        plot_file = output_directory / "volume_vs_stage.png"
         fig, ax = plt.subplots(figsize=(8.0, 4.5))
         try:
             ends: list[tuple[float, float, str]] = []
@@ -199,7 +201,7 @@ class ReportEvaluateMovement(MONAIPhysioBase):
         plot_file: Path,
         displacement_statistics: list[dict[str, Any]],
         pooled: dict[str, float],
-        out_dir: Path,
+        output_directory: Path,
     ) -> Path:
         """Write the markdown report beside the CSV."""
         coefficients = [
@@ -328,7 +330,7 @@ class ReportEvaluateMovement(MONAIPhysioBase):
             ]
             lines.append("| " + " | ".join(cells) + " |")
 
-        report_file = out_dir / "evaluation_report.md"
+        report_file = output_directory / "evaluation_report.md"
         report_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
         self.log_info("Report: %s", report_file)
         return report_file

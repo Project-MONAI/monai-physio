@@ -36,7 +36,7 @@ class WorkflowFinetuneICONRegistration(MONAIPhysioBase):
         subject_image_files (list[list[str]]): Per-subject lists of image
             paths.  Images within one inner list share a subject_id during
             finetuning.
-        output_dir (Path): Directory where the dataset JSON, YAML config, and
+        output_directory (Path): Directory where the dataset JSON, YAML config, and
             the uniGradICON ``checkpoints/`` tree are written.
         finetune_name (str): Sub-directory name for the experiment outputs.
         subject_ids (Optional[list[str]]): One ID per subject (e.g. patient
@@ -61,7 +61,7 @@ class WorkflowFinetuneICONRegistration(MONAIPhysioBase):
         ...         ['pm0001/g000.nii.gz', 'pm0001/g050.nii.gz'],
         ...         ['pm0002/g000.nii.gz', 'pm0002/g050.nii.gz'],
         ...     ],
-        ...     output_dir=Path('d:/MONAI-Physio/icon_finetuned'),
+        ...     output_directory=Path('d:/MONAI-Physio/icon_finetuned'),
         ...     finetune_name='duke_4d_gated_icon_ft',
         ...     subject_labelmap_files=[
         ...         ['pm0001/g000_labelmap.nii.gz', 'pm0001/g050_labelmap.nii.gz'],
@@ -74,7 +74,7 @@ class WorkflowFinetuneICONRegistration(MONAIPhysioBase):
     def __init__(
         self,
         subject_image_files: list[list[str]],
-        output_dir: Path,
+        output_directory: Path,
         finetune_name: str,
         subject_ids: Optional[list[str]] = None,
         subject_labelmap_files: Optional[list[list[Optional[str]]]] = None,
@@ -103,7 +103,7 @@ class WorkflowFinetuneICONRegistration(MONAIPhysioBase):
             subject_image_files: Per-subject lists of image file paths.  Each
                 inner list groups frames belonging to one subject; all of those
                 frames share a ``subject_id`` for paired training.
-            output_dir: Directory for the dataset JSON, YAML config, and the
+            output_directory: Directory for the dataset JSON, YAML config, and the
                 uniGradICON checkpoint tree.
             finetune_name: Sub-directory name for the experiment outputs
                 (used as the uniGradICON ``experiment.name`` stem).
@@ -191,9 +191,9 @@ class WorkflowFinetuneICONRegistration(MONAIPhysioBase):
         self.use_labelmaps: bool = subject_labelmap_files is not None
         self.use_masks: bool = subject_mask_files is not None
 
-        self.output_dir = Path(output_dir).resolve()
+        self.output_directory = Path(output_directory).resolve()
         self.finetune_name = finetune_name
-        self.experiment_dir = self.output_dir / finetune_name
+        self.experiment_dir = self.output_directory / finetune_name
 
         self.epochs = epochs
         self.batch_size = batch_size

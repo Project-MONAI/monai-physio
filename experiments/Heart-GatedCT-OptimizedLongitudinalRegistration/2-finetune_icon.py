@@ -216,7 +216,7 @@ workflow = WorkflowFinetuneICONRegistration(
         [str(image_path) for image_path in image_paths]
         for image_paths in train_image_files
     ],
-    output_dir=output_dir,
+    output_directory=output_dir,
     finetune_name=finetune_name,
     subject_ids=valid_train_subjects,
     subject_labelmap_files=[

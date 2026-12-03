@@ -138,11 +138,13 @@ class TrainPhysicsNeMoMGN(TrainPhysicsNeMoBase):
             "input_dim_edges": 4,
         }
 
-    def save_artifacts(self, output_dir: Path) -> None:
+    def save_artifacts(self, output_directory: Path) -> None:
         import torch
 
-        torch.save(self._shared_edge_index, output_dir / "shared_edge_index.pt")
-        torch.save(self._shared_edge_feats, output_dir / "shared_edge_features.pt")
+        torch.save(self._shared_edge_index, output_directory / "shared_edge_index.pt")
+        torch.save(
+            self._shared_edge_feats, output_directory / "shared_edge_features.pt"
+        )
 
     def _batched_graph(self, batch_len: int) -> tuple[Any, Any]:
         """Return (and cache) a batched graph + tiled edge features for ``batch_len``."""

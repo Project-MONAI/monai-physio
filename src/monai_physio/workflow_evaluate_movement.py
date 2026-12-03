@@ -400,7 +400,7 @@ class WorkflowEvaluateMovement(MONAIPhysioBase):
         series: dict[str, Any],
         fitted_reference_surface: pv.DataSet,
         ground_truth_meshes: Optional[dict[float, Path]],
-        out_dir: Path,
+        output_directory: Path,
         report_displacement_data: bool,
         include_predicted_displacements: bool,
         include_true_displacements: bool,
@@ -453,7 +453,7 @@ class WorkflowEvaluateMovement(MONAIPhysioBase):
         # every point of every stage in memory at once.
         displacement_file: Optional[Path] = None
         if report_displacement_data:
-            displacement_file = out_dir / "displacement_per_point.csv"
+            displacement_file = output_directory / "displacement_per_point.csv"
             with displacement_file.open("w", newline="", encoding="utf-8") as fh:
                 csv.writer(fh).writerow(self._DISPLACEMENT_COLUMNS)
 

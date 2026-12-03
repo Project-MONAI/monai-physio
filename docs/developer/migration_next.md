@@ -175,3 +175,47 @@ arguments (by keyword, or the fourth and fifth positional arguments) with one
 keyword. The old and new fades are measured differently (from the mask, by the
 whole displacement; past the slip layer, by its normal part), so no value
 reproduces the old reach exactly.
+
+## output_dir and out_dir - renamed to output_directory
+
+**Change:** every public method that takes an output folder now names it
+`output_directory`, as most of the library already did:
+
+| Class or function | Old keyword | New keyword |
+| --- | --- | --- |
+| `WorkflowFinetuneICONRegistration(...)` (and its `.output_dir` attribute) | `output_dir` | `output_directory` |
+| `WorkflowConvertImageToVTK.save_surfaces` | `output_dir` | `output_directory` |
+| `TrainPhysicsNeMoBase.train`, `.save_artifacts` (and the MGN, MLP and physics-informed subclasses) | `output_dir` | `output_directory` |
+| `ReportEvaluateMovement.report` | `out_dir` | `output_directory` |
+| `AortaVisualizeFlow.save_plots`, `.save_series`; `AortaVisualizeFlowNS.save_results_1d`, `.save_results_3d` | `output_dir` | `output_directory` |
+| `DownloadData.FixDirLab4DCTData` | `output_dirname` | `output_directory` |
+
+The CLI flag `--output-dir` is unchanged.
+
+**Why:** the same concept had three names (`output_directory`, `output_dir`,
+`out_dir`), so a caller had to look up which one each class used.
+
+**Before**
+
+```python
+workflow = WorkflowFinetuneICONRegistration(
+    subject_image_files=images, output_dir=weights_dir, finetune_name="icon"
+)
+print(workflow.output_dir)
+```
+
+**After**
+
+```python
+workflow = WorkflowFinetuneICONRegistration(
+    subject_image_files=images, output_directory=weights_dir, finetune_name="icon"
+)
+print(workflow.output_directory)
+```
+
+**Automated conversion:** None needed. Rename the keyword in calls to the
+methods above, and the attribute on `WorkflowFinetuneICONRegistration`;
+`git grep -nE "\b(output_dir|out_dir|output_dirname)=|\.output_dir\b"` lists
+the candidates. Calls that pass the folder positionally need no change. A
+blind rewrite of `output_dir=` would also rename that keyword in calls to
+unrelated functions, so the list is reviewed by hand.

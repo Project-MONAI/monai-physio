@@ -76,7 +76,7 @@ def two_subject_dataset(tmp_path: Path) -> dict[str, Any]:
         subject_mask_files.append(masks)
 
     return {
-        "output_dir": output_dir,
+        "output_directory": output_dir,
         "finetune_name": "test_exp",
         "subject_ids": ["pm0001", "pm0002"],
         "subject_image_files": subject_image_files,
@@ -90,8 +90,8 @@ def two_subject_dataset(tmp_path: Path) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
-def test_init_requires_output_dir_and_name(tmp_path: Path) -> None:
-    """output_dir and finetune_name are required positional args."""
+def test_init_requires_output_directory_and_name(tmp_path: Path) -> None:
+    """output_directory and finetune_name are required positional args."""
     with pytest.raises(TypeError):
         WorkflowFinetuneICONRegistration(  # type: ignore[call-arg]
             subject_image_files=[["a.nii.gz"]],
@@ -103,7 +103,7 @@ def test_init_rejects_empty_image_files(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="must not be empty"):
         WorkflowFinetuneICONRegistration(
             subject_image_files=[],
-            output_dir=tmp_path,
+            output_directory=tmp_path,
             finetune_name="x",
         )
 
@@ -113,7 +113,7 @@ def test_init_rejects_mismatched_companion_lengths(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="subject_mask_files\\[0\\] length"):
         WorkflowFinetuneICONRegistration(
             subject_image_files=[["a.nii.gz", "b.nii.gz"]],
-            output_dir=tmp_path,
+            output_directory=tmp_path,
             finetune_name="x",
             subject_mask_files=[["m.nii.gz"]],
         )
@@ -124,7 +124,7 @@ def test_init_rejects_duplicate_subject_ids(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="unique"):
         WorkflowFinetuneICONRegistration(
             subject_image_files=[["a"], ["b"]],
-            output_dir=tmp_path,
+            output_directory=tmp_path,
             finetune_name="x",
             subject_ids=["same", "same"],
         )
@@ -135,7 +135,7 @@ def test_init_rejects_mismatched_subject_ids_length(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="subject_ids length"):
         WorkflowFinetuneICONRegistration(
             subject_image_files=[["a"]],
-            output_dir=tmp_path,
+            output_directory=tmp_path,
             finetune_name="x",
             subject_ids=["a", "b"],
         )
@@ -145,7 +145,7 @@ def test_use_labelmaps_and_use_masks_flags(tmp_path: Path) -> None:
     """The two helper flags reflect supplied companions independently."""
     base: dict[str, Any] = {
         "subject_image_files": [["a"]],
-        "output_dir": tmp_path,
+        "output_directory": tmp_path,
         "finetune_name": "x",
     }
     none_wf = WorkflowFinetuneICONRegistration(**base)
@@ -207,7 +207,7 @@ def test_prepare_dataset_skips_frames_with_missing_segmentation(
 
     workflow = WorkflowFinetuneICONRegistration(
         subject_image_files=[[str(img_a), str(img_b)]],
-        output_dir=tmp_path / "out",
+        output_directory=tmp_path / "out",
         finetune_name="exp",
         subject_labelmap_files=[[str(seg_a), None]],
         log_level=logging.CRITICAL,
@@ -232,7 +232,7 @@ def test_prepare_dataset_uses_supplied_mask(tmp_path: Path) -> None:
 
     workflow = WorkflowFinetuneICONRegistration(
         subject_image_files=[[str(image)]],
-        output_dir=tmp_path / "out",
+        output_directory=tmp_path / "out",
         finetune_name="exp",
         subject_labelmap_files=[[str(seg)]],
         subject_mask_files=[[str(mask)]],
@@ -261,7 +261,7 @@ def test_prepare_dataset_mask_only_no_segmentations(tmp_path: Path) -> None:
 
     workflow = WorkflowFinetuneICONRegistration(
         subject_image_files=[[str(image)]],
-        output_dir=tmp_path / "out",
+        output_directory=tmp_path / "out",
         finetune_name="exp",
         subject_mask_files=[[str(mask)]],
         log_level=logging.CRITICAL,
@@ -286,7 +286,7 @@ def test_prepare_dataset_skips_frames_with_missing_mask(tmp_path: Path) -> None:
 
     workflow = WorkflowFinetuneICONRegistration(
         subject_image_files=[[str(img_a), str(img_b)]],
-        output_dir=tmp_path / "out",
+        output_directory=tmp_path / "out",
         finetune_name="exp",
         subject_mask_files=[[str(mask_a), None]],
         log_level=logging.CRITICAL,
@@ -300,7 +300,7 @@ def test_prepare_dataset_raises_on_missing_image_file(tmp_path: Path) -> None:
     """Image existence is a hard requirement; missing image aborts the build."""
     workflow = WorkflowFinetuneICONRegistration(
         subject_image_files=[[str(tmp_path / "does_not_exist.nii.gz")]],
-        output_dir=tmp_path / "out",
+        output_directory=tmp_path / "out",
         finetune_name="exp",
         log_level=logging.CRITICAL,
     )
@@ -359,7 +359,7 @@ def test_prepare_config_flags_off_when_no_companions(tmp_path: Path) -> None:
 
     workflow = WorkflowFinetuneICONRegistration(
         subject_image_files=[[str(image)]],
-        output_dir=tmp_path / "out",
+        output_directory=tmp_path / "out",
         finetune_name="exp",
         log_level=logging.CRITICAL,
     )
@@ -375,7 +375,7 @@ def test_prepare_config_requires_dataset_json(tmp_path: Path) -> None:
     """Calling prepare_config without first preparing the dataset is an error."""
     workflow = WorkflowFinetuneICONRegistration(
         subject_image_files=[["a"]],
-        output_dir=tmp_path,
+        output_directory=tmp_path,
         finetune_name="x",
         log_level=logging.CRITICAL,
     )
@@ -389,10 +389,10 @@ def test_prepare_config_requires_dataset_json(tmp_path: Path) -> None:
 
 
 def test_expected_weights_path_layout(tmp_path: Path) -> None:
-    """Weights land at ``output_dir/<name>/<name>_model/checkpoints/...``."""
+    """Weights land at ``output_directory/<name>/<name>_model/checkpoints/...``."""
     workflow = WorkflowFinetuneICONRegistration(
         subject_image_files=[["a"]],
-        output_dir=tmp_path,
+        output_directory=tmp_path,
         finetune_name="exp",
         log_level=logging.CRITICAL,
     )
@@ -421,7 +421,9 @@ def test_process_invokes_unigradicon_subprocess(
     """process launches the uniGradICON finetune module with the YAML path."""
     captured: dict[str, Any] = {}
 
-    unigradicon_src = two_subject_dataset["output_dir"].parent / "fake_unigradicon_src"
+    unigradicon_src = (
+        two_subject_dataset["output_directory"].parent / "fake_unigradicon_src"
+    )
     workflow = WorkflowFinetuneICONRegistration(
         log_level=logging.CRITICAL,
         unigradicon_src_path=unigradicon_src,

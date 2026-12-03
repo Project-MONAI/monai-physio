@@ -362,7 +362,7 @@ class WorkflowConvertImageToVTK(MONAIPhysioBase):
     @staticmethod
     def save_surfaces(
         surfaces: Mapping[str, pv.DataSet],
-        output_dir: str,
+        output_directory: str,
         prefix: str = "",
     ) -> dict[str, str]:
         """Save each named surface or mesh to its own VTK file.
@@ -371,19 +371,19 @@ class WorkflowConvertImageToVTK(MONAIPhysioBase):
             surfaces: Mapping of name → mesh, e.g. a value :meth:`process`
                 returns.  Surfaces are written as ``.vtp``, volume meshes as
                 ``.vtu``.
-            output_dir: Directory to write files into (created if absent).
+            output_directory: Directory to write files into (created if absent).
             prefix: Optional filename prefix.  Each file is named
                 ``{prefix}_{name}`` (or ``{name}`` when *prefix* is empty).
 
         Returns:
             Mapping of name → path of the saved file.
         """
-        os.makedirs(output_dir, exist_ok=True)
+        os.makedirs(output_directory, exist_ok=True)
         saved: dict[str, str] = {}
         for name, surface in surfaces.items():
             stem = f"{prefix}_{name}" if prefix else name
             suffix = ".vtp" if isinstance(surface, pv.PolyData) else ".vtu"
-            path = os.path.join(output_dir, f"{stem}{suffix}")
+            path = os.path.join(output_directory, f"{stem}{suffix}")
             root, suffix = os.path.splitext(path)
             partial = f"{root}.partial{suffix}"
             surface.save(partial)

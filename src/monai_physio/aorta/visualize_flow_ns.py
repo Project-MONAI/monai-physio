@@ -26,11 +26,11 @@ class AortaVisualizeFlowNS(AortaVisualizeFlow):
     """Write the 1D and 3D results of the Navier-Stokes aorta flow workflows."""
 
     def save_results_1d(
-        self, result: Mapping[str, Any], output_dir: str
+        self, result: Mapping[str, Any], output_directory: str
     ) -> dict[str, str]:
         """Write the centerline, lumen surface, fields and summary.
 
-        Files written to *output_dir* (created if absent):
+        Files written to *output_directory* (created if absent):
 
         - ``centerline.vtp`` - the centerline with last-beat point data
           ``systolic_pressure_mmhg``, ``diastolic_pressure_mmhg``,
@@ -45,13 +45,13 @@ class AortaVisualizeFlowNS(AortaVisualizeFlow):
         Args:
             result: The result of
                 :meth:`AortaWorkflowSimulateFlow1DNS.process`.
-            output_dir: Directory to write into.
+            output_directory: Directory to write into.
 
         Returns:
             File kind (``"centerline"``, ``"surface"``, ``"fields"``,
             ``"summary"``) -> path of the saved file.
         """
-        os.makedirs(output_dir, exist_ok=True)
+        os.makedirs(output_directory, exist_ok=True)
         series = result["series"]
         beat_s = 60.0 / float(result["summary"]["heart_rate_bpm"])
         last = AortaWorkflowSimulateFlowBase._last_beat(series["times_s"], beat_s)
@@ -70,10 +70,10 @@ class AortaVisualizeFlowNS(AortaVisualizeFlow):
         )
 
         paths = {
-            "centerline": os.path.join(output_dir, "centerline.vtp"),
-            "surface": os.path.join(output_dir, "lumen_surface.vtp"),
-            "fields": os.path.join(output_dir, "fields.npz"),
-            "summary": os.path.join(output_dir, "summary.json"),
+            "centerline": os.path.join(output_directory, "centerline.vtp"),
+            "surface": os.path.join(output_directory, "lumen_surface.vtp"),
+            "fields": os.path.join(output_directory, "fields.npz"),
+            "summary": os.path.join(output_directory, "summary.json"),
         }
         centerline.save(paths["centerline"])
         result["geometry"]["surface"].save(paths["surface"])
@@ -84,11 +84,11 @@ class AortaVisualizeFlowNS(AortaVisualizeFlow):
         return paths
 
     def save_results_3d(
-        self, result: Mapping[str, Any], output_dir: str
+        self, result: Mapping[str, Any], output_directory: str
     ) -> dict[str, str]:
         """Write the fields for :class:`VisualizeFlowFieldsNS` and the series.
 
-        Files written to *output_dir* (created if absent):
+        Files written to *output_directory* (created if absent):
 
         - ``mesh.npz`` - ``points_m``, ``tetrahedra``, ``edges`` (the P2 edge
           node order, :meth:`ProcessVolumetricMesh.tetrahedron_edges`),
@@ -101,7 +101,7 @@ class AortaVisualizeFlowNS(AortaVisualizeFlow):
         - ``steps.npz``, ``run.json`` and ``summary.json`` of
           :meth:`save_series`.
 
-        A ``displacement_m.npy`` already in *output_dir* is removed when the
+        A ``displacement_m.npy`` already in *output_directory* is removed when the
         result has no displacement, so the viewer does not move a rigid
         result's wall.
 
@@ -109,20 +109,20 @@ class AortaVisualizeFlowNS(AortaVisualizeFlow):
             result: The result of
                 :meth:`AortaWorkflowSimulateFlow3DNS.process` or
                 :meth:`AortaWorkflowSimulateFlowFSINS.process`.
-            output_dir: Directory to write into.
+            output_directory: Directory to write into.
 
         Returns:
             File kind -> path of the saved file: ``"mesh"``, ``"time"``,
             each field's key (``"velocity_m_s"``, ``"pressure_pa"``, ...),
             ``"steps"``, ``"run"`` and ``"summary"``.
         """
-        os.makedirs(output_dir, exist_ok=True)
+        os.makedirs(output_directory, exist_ok=True)
         frames = result["frames"]
         fields = [key for key in frames if key not in ("times_s", "inlet_flow_m3_s")]
         paths = {
-            "mesh": os.path.join(output_dir, "mesh.npz"),
-            "time": os.path.join(output_dir, "time.npz"),
-            **{key: os.path.join(output_dir, f"{key}.npy") for key in fields},
+            "mesh": os.path.join(output_directory, "mesh.npz"),
+            "time": os.path.join(output_directory, "time.npz"),
+            **{key: os.path.join(output_directory, f"{key}.npy") for key in fields},
         }
         mesh = result["mesh"]
         # int64, as the solver uses: the viewer's edge keys reach the vertex
@@ -143,8 +143,8 @@ class AortaVisualizeFlowNS(AortaVisualizeFlow):
         )
         for key in fields:
             np.save(paths[key], np.asarray(frames[key]))
-        stale = os.path.join(output_dir, "displacement_m.npy")
+        stale = os.path.join(output_directory, "displacement_m.npy")
         if "displacement_m" not in fields and os.path.isfile(stale):
             os.remove(stale)
-        paths.update(self.save_series(result, output_dir))
+        paths.update(self.save_series(result, output_directory))
         return paths
