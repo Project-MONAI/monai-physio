@@ -5,7 +5,11 @@ classes in the MONAI Physio package to provide consistent logging and messaging
 functionality instead of scattered print statements.
 
 All classes share a common logger called "MONAIPhysio" but include their class
-name in log messages for identification. Users can filter which classes show logs.
+name in log messages for identification. Each object logs at its own
+``log_level``, and users can filter which classes show logs. When the host
+application has configured logging (``logging.basicConfig``, 3D Slicer, a
+notebook), messages go to its handlers; otherwise MONAI Physio prints them to
+the console itself.
 
 Example:
     >>> from monai_physio.monai_physio_base import MONAIPhysioBase
@@ -39,19 +43,20 @@ from typing import Any, ClassVar, Optional, cast
 ProgressCallback = Callable[[float, str], None]
 """Receives a fraction in ``[0, 1]`` and a short message describing the step."""
 
+# SWIG-wrapped dependencies (ITK, VTK) emit these on import under Python 3.12+.
+warnings.filterwarnings(
+    "ignore", category=DeprecationWarning, message=".*SwigPyPacked.*"
+)
+warnings.filterwarnings(
+    "ignore", category=DeprecationWarning, message=".*swigvarlink.*"
+)
+
 
 class ClassNameFilter(logging.Filter):
     """Filter to show logs only from specific class names.
 
     When enabled, only log messages from classes in the allowed list will be shown.
     """
-
-    warnings.filterwarnings(
-        "ignore", category=DeprecationWarning, message=".*SwigPyPacked.*"
-    )
-    warnings.filterwarnings(
-        "ignore", category=DeprecationWarning, message=".*swigvarlink.*"
-    )
 
     def __init__(self) -> None:
         super().__init__()
@@ -63,7 +68,7 @@ class ClassNameFilter(logging.Filter):
         if not self.enabled:
             return True  # Show all when filter is disabled
 
-        # Extract class name from the message (format: "ClassName - message")
+        # MONAIPhysioBase._log attaches the logging object's class name.
         if hasattr(record, "class_name"):
             return cast(str, record.class_name) in self.allowed_classes
 
@@ -131,12 +136,13 @@ class MONAIPhysioBase:
         Args:
             class_name: Name for the class (used in log messages). If None, uses
                 the class name. Default: None
-            log_level: Logging level. Can be an integer (logging.DEBUG, logging.INFO,
-                logging.WARNING, logging.ERROR, logging.CRITICAL) or a string
-                ('DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL').
-                Default: logging.INFO
-            log_to_file: Optional file path to write logs to in addition to
-                console output. Default: None
+            log_level: Lowest level this object logs at. Can be an integer
+                (logging.DEBUG, logging.INFO, logging.WARNING, logging.ERROR,
+                logging.CRITICAL) or a string ('DEBUG', 'INFO', 'WARNING',
+                'ERROR', 'CRITICAL'). :meth:`set_log_level` sets a floor for
+                every object at once. Default: logging.INFO
+            log_to_file: Optional file path to write all MONAI Physio logs to
+                as well; only the first object's value is used. Default: None
         """
         # Set up class name for log message prefixing
         if class_name is None:
@@ -145,7 +151,7 @@ class MONAIPhysioBase:
 
         # Initialize shared logger if not already done
         if not MONAIPhysioBase._logger_initialized:
-            MONAIPhysioBase._initialize_shared_logger(log_level, log_to_file)
+            MONAIPhysioBase._initialize_shared_logger(log_to_file)
 
         # Get reference to shared logger
         assert MONAIPhysioBase._shared_logger is not None
@@ -159,66 +165,67 @@ class MONAIPhysioBase:
         self.log_level: int = int_log_level
 
     @classmethod
-    def _initialize_shared_logger(
-        cls, log_level: int | str, log_to_file: Optional[str] = None
-    ) -> None:
-        """Initialize the shared logger (called once)."""
+    def _initialize_shared_logger(cls, log_to_file: Optional[str] = None) -> None:
+        """Initialize the shared logger (called once).
+
+        Each object filters its own messages by its ``log_level`` (see
+        :meth:`_log`), so the logger itself starts open, at DEBUG. If the root
+        logger already has handlers -- the host application configured
+        logging -- messages propagate to them and take the host's format.
+        Otherwise MONAI Physio adds its own console handler and does not
+        propagate, so nothing is printed twice.
+
+        Args:
+            log_to_file: Optional file every message is also written to.
+        """
         if cls._logger_initialized:
             return
 
-        # Create the shared logger
         cls._shared_logger = logging.getLogger("MONAIPhysio")
+        cls._shared_logger.setLevel(logging.DEBUG)
 
-        # Convert string log level to integer if needed
-        if isinstance(log_level, str):
-            int_log_level = getattr(logging, log_level.upper())
-            cls._shared_logger.setLevel(int_log_level)
-        else:
-            cls._shared_logger.setLevel(log_level)
-
-        # Remove only handlers an earlier initialization added (e.g. before a
-        # module reload); handlers a caller attached, such as one counting
-        # records to drive a progress bar, must survive.
+        # Remove only handlers and filters an earlier initialization added
+        # (e.g. before a module reload); handlers a caller attached, such as
+        # one counting records to drive a progress bar, must survive.
         for handler in list(cls._shared_logger.handlers):
             if handler.get_name() == cls._HANDLER_NAME:
                 cls._shared_logger.removeHandler(handler)
+        for old_filter in list(cls._shared_logger.filters):
+            if isinstance(old_filter, ClassNameFilter):
+                cls._shared_logger.removeFilter(old_filter)
 
-        # Create class filter
+        # On the logger rather than a handler, so it also applies to messages
+        # the host's handlers receive.
         cls._class_filter = ClassNameFilter()
+        cls._shared_logger.addFilter(cls._class_filter)
 
-        # Create console handler with formatting
-        console_handler = logging.StreamHandler()
-        console_handler.setLevel(log_level)
-        console_handler.addFilter(cls._class_filter)
-
-        # Create formatter (includes class name in message)
         formatter = logging.Formatter(
             "%(asctime)s %(levelname)s %(message)s",
             datefmt="%Y-%m-%d %H:%M:%S",
         )
-        console_handler.setFormatter(formatter)
-        console_handler.set_name(cls._HANDLER_NAME)
+        host_handles_logging = bool(logging.getLogger().handlers)
+        if not host_handles_logging:
+            console_handler = logging.StreamHandler()
+            console_handler.setFormatter(formatter)
+            console_handler.set_name(cls._HANDLER_NAME)
+            cls._shared_logger.addHandler(console_handler)
+        cls._shared_logger.propagate = host_handles_logging
 
-        # Add console handler to logger
-        cls._shared_logger.addHandler(console_handler)
-
-        # Optionally add file handler
         if log_to_file is not None:
             file_handler = logging.FileHandler(log_to_file)
-            file_handler.setLevel(log_level)
-            file_handler.addFilter(cls._class_filter)
             file_handler.setFormatter(formatter)
             file_handler.set_name(cls._HANDLER_NAME)
             cls._shared_logger.addHandler(file_handler)
-
-        # Prevent propagation to root logger to avoid duplicate messages
-        cls._shared_logger.propagate = False
 
         cls._logger_initialized = True
 
     @classmethod
     def set_log_level(cls, log_level: int | str) -> None:
-        """Set the logging level for all MONAI Physio classes.
+        """Set a floor on the logging level of every MONAI Physio object.
+
+        Each object logs at its own ``log_level``; messages below this floor
+        are dropped whatever that level is. Lowering the floor does not make
+        an object log below its own ``log_level``.
 
         Args:
             log_level: Logging level. Can be an integer (logging.DEBUG, logging.INFO,
@@ -452,6 +459,8 @@ class MONAIPhysioBase:
             message: Message to log (can contain %-style placeholders)
             *args: Arguments for %-style string formatting
         """
+        if level < self.log_level:
+            return
         # Prepend class name to message
         formatted_message = f"{self.class_name} {message}"
 

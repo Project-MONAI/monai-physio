@@ -92,20 +92,113 @@ def test_a_new_run_starts_again_at_zero(recorder: _Recorder) -> None:
 
 
 def test_log_progress_logs_unless_told_not_to(
-    recorder: _Recorder, caplog: pytest.LogCaptureFixture
+    recorder: _Recorder, fresh_logger: logging.Logger
 ) -> None:
+    collector = _Collect()
+    fresh_logger.addHandler(collector)
     obj = MONAIPhysioBase(class_name="ProgressTest")
-    logger = logging.getLogger("MONAIPhysio")
-    logger.addHandler(caplog.handler)
-    try:
-        obj.log_progress(1, 4, "Frames")
-        obj.log_progress(2, 4, "Frames", log=False)
-    finally:
-        logger.removeHandler(caplog.handler)
+    obj.log_progress(1, 4, "Frames")
+    obj.log_progress(2, 4, "Frames", log=False)
     assert recorder.calls == [(0.25, "Frames: 1/4"), (0.5, "Frames: 2/4")]
-    assert [r.getMessage() for r in caplog.records] == [
-        "ProgressTest Frames: 1/4 (25.0%)"
+    assert collector.messages == ["ProgressTest Frames: 1/4 (25.0%)"]
+
+
+class _Collect(logging.Handler):
+    """Handler that records the formatted message of every record it handles."""
+
+    def __init__(self) -> None:
+        super().__init__(level=logging.DEBUG)
+        self.messages: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.messages.append(record.getMessage())
+
+
+@pytest.fixture
+def fresh_logger(monkeypatch: pytest.MonkeyPatch) -> logging.Logger:
+    """The MONAIPhysio logger, uninitialized, restored after the test."""
+    logger = logging.getLogger("MONAIPhysio")
+    monkeypatch.setattr(MONAIPhysioBase, "_logger_initialized", False)
+    monkeypatch.setattr(
+        MONAIPhysioBase, "_shared_logger", MONAIPhysioBase._shared_logger
+    )
+    monkeypatch.setattr(MONAIPhysioBase, "_class_filter", MONAIPhysioBase._class_filter)
+    monkeypatch.setattr(logger, "handlers", [])
+    monkeypatch.setattr(logger, "filters", [])
+    monkeypatch.setattr(logger, "propagate", logger.propagate)
+    # Logger caches isEnabledFor() results per level; restore that cache with
+    # the level so later tests do not see the level set here.
+    monkeypatch.setattr(logger, "level", logger.level)
+    monkeypatch.setattr(logger, "_cache", {})
+    return logger
+
+
+def test_each_object_logs_at_its_own_level(fresh_logger: logging.Logger) -> None:
+    """A quiet object does not silence a chatty one created after it."""
+    collector = _Collect()
+    fresh_logger.addHandler(collector)
+    quiet = MONAIPhysioBase(class_name="Quiet", log_level=logging.WARNING)
+    chatty = MONAIPhysioBase(class_name="Chatty", log_level="INFO")
+    quiet.log_info("dropped")
+    quiet.log_warning("kept")
+    chatty.log_info("also kept")
+    chatty.log_debug("dropped")
+    assert collector.messages == ["Quiet kept", "Chatty also kept"]
+
+
+def test_set_log_level_raises_a_floor_for_every_object(
+    fresh_logger: logging.Logger,
+) -> None:
+    collector = _Collect()
+    fresh_logger.addHandler(collector)
+    obj = MONAIPhysioBase(class_name="Obj", log_level=logging.INFO)
+    MONAIPhysioBase.set_log_level(logging.WARNING)
+    obj.log_info("dropped")
+    obj.log_warning("kept")
+    MONAIPhysioBase.set_log_level(logging.DEBUG)
+    obj.log_debug("still below the object's own level")
+    assert collector.messages == ["Obj kept"]
+
+
+def test_host_logging_receives_messages_once(
+    fresh_logger: logging.Logger, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With root handlers configured, messages go there and nowhere else."""
+    host = _Collect()
+    monkeypatch.setattr(logging.getLogger(), "handlers", [host])
+    MONAIPhysioBase(class_name="Obj").log_info("to the host")
+    assert fresh_logger.propagate
+    assert fresh_logger.handlers == []
+    assert host.messages == ["Obj to the host"]
+
+
+def test_bare_python_gets_one_console_handler(
+    fresh_logger: logging.Logger, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without root handlers, MONAI Physio prints to the console itself."""
+    monkeypatch.setattr(logging.getLogger(), "handlers", [])
+    MONAIPhysioBase(class_name="Obj")
+    MONAIPhysioBase(class_name="Other")
+    assert not fresh_logger.propagate
+    assert [type(handler) for handler in fresh_logger.handlers] == [
+        logging.StreamHandler
     ]
+
+
+def test_class_filter_applies_to_host_handlers(
+    fresh_logger: logging.Logger, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    host = _Collect()
+    monkeypatch.setattr(logging.getLogger(), "handlers", [host])
+    shown = MONAIPhysioBase(class_name="Shown")
+    hidden = MONAIPhysioBase(class_name="Hidden")
+    MONAIPhysioBase.set_log_classes(["Shown"])
+    try:
+        shown.log_info("kept")
+        hidden.log_info("dropped")
+    finally:
+        MONAIPhysioBase.set_log_all_classes()
+    assert host.messages == ["Shown kept"]
 
 
 def test_caller_handler_survives_logger_initialization(
