@@ -283,10 +283,10 @@ class WorkflowFitStatisticalModelToPatient(MONAIPhysioBase):
         if self._custom_fitting_grid and self.patient_labelmap is not None:
             self.patient_labelmap = self._resample_fitting_labelmap(self.patient_image)
 
-        self.registrar_Greedy = RegisterImagesGreedy()
+        self.registrar_Greedy = RegisterImagesGreedy(log_level=self.log_level)
         self.registrar_Greedy.set_number_of_iterations([5, 2, 5])
         # Icon registration for final labelmap-to-image step
-        self.registrar_ICON = RegisterImagesICON()
+        self.registrar_ICON = RegisterImagesICON(log_level=self.log_level)
         self.registrar_ICON.set_modality("ct")
         self.registrar_ICON.set_mass_preservation(False)
         self.registrar_ICON.set_multi_modality(True)
