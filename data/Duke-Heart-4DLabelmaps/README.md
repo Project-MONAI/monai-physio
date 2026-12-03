@@ -25,7 +25,7 @@ can be downloaded automatically:
 monai-physio-download-data Duke-Heart-4DLabelmaps --directory data/Duke-Heart-4DLabelmaps
 ```
 
-or from Python with `DownloadData.DownloadDukeHeart4DLabelmapsData`. The archive
+or from Python with `DownloadData.download_duke_heart_4d_labelmaps_data`. The archive
 is fetched from
 <https://github.com/Project-MONAI/monai-physio/releases/download/2026.07.1/Duke-Heart-4DLabelmaps.zip>
 and extracted into this directory, creating the `pm00*/` case subdirectories.

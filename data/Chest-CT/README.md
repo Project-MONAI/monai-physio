@@ -13,8 +13,8 @@ or from Python:
 ```python
 from monai_physio import DownloadData
 
-data_file = DownloadData.DownloadChestCTData("data/Chest-CT")
-assert DownloadData.VerifyChestCTData("data/Chest-CT")
+data_file = DownloadData.download_chest_ct_data("data/Chest-CT")
+assert DownloadData.verify_chest_ct_data("data/Chest-CT")
 ```
 
 This fetches a single ~200 MB file from the MONAI Physio GitHub release

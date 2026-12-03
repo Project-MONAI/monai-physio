@@ -103,7 +103,7 @@ into per-phase 3-D volumes:
    data/Slicer-Heart-CT/slice_000.mha ... slice_020.mha
 
 The command uses
-:meth:`monai_physio.download_data.DownloadData.DownloadSlicerHeartCTData`,
+:meth:`monai_physio.download_data.DownloadData.download_slicer_heart_ct_data`,
 so repeated runs reuse the existing non-empty file and skip the split once
 the ``slice_???.mha`` files are present.
 
@@ -115,7 +115,7 @@ For ``KCL-Heart-Model``, the command downloads, extracts, and reuses:
    data/KCL-Heart-Model/input_meshes/01.vtk ... 20.vtk
 
 The command uses
-:meth:`monai_physio.download_data.DownloadData.DownloadKCLHeartModelData`,
+:meth:`monai_physio.download_data.DownloadData.download_kcl_heart_model_data`,
 which fetches each per-model ``.tar.gz`` archive from Zenodo, extracts its
 mesh, and skips archives whose target ``.vtk`` file is already present.
 
@@ -128,7 +128,7 @@ For ``CHOP-Valve4D``, the command downloads, extracts, and reuses:
    data/CHOP-Valve4D/CT/        (source CT volume and Simpleware segmentation)
 
 The command uses
-:meth:`monai_physio.download_data.DownloadData.DownloadCHOPValve4DData`,
+:meth:`monai_physio.download_data.DownloadData.download_chop_valve_4d_data`,
 which fetches each subdirectory's zip archive from the MONAI Physio GitHub
 release and skips a subdirectory once it has its expected extracted files
 (the CT volume or Simpleware segmentation for ``CT/``, ``.vtk`` meshes for
@@ -142,7 +142,7 @@ For ``Chest-CT``, the command downloads and reuses a single volume:
    data/Chest-CT/Chest-CT.mha
 
 The command uses
-:meth:`monai_physio.download_data.DownloadData.DownloadChestCTData`,
+:meth:`monai_physio.download_data.DownloadData.download_chest_ct_data`,
 which fetches the volume from the MONAI Physio GitHub release and reuses an
 existing non-empty file, so re-running resumes an interrupted download.
 
@@ -154,7 +154,7 @@ For ``TCIA-4DLung``, the command downloads, extracts, and reuses:
    data/TCIA-4DLung/116_HM10395/116_HM10395_g000.nii.gz ...
 
 The command uses
-:meth:`monai_physio.download_data.DownloadData.DownloadTCIA4DLungData`,
+:meth:`monai_physio.download_data.DownloadData.download_tcia_4d_lung_data`,
 which fetches both zip archives (``TCIA-4DLung-Part1.zip`` and
 ``TCIA-4DLung-Part2.zip``) from the MONAI Physio GitHub release and skips
 the download entirely once any case's phase volumes are already present -
@@ -169,7 +169,7 @@ For ``Duke-Heart-4DLabelmaps``, the command downloads, extracts, and reuses:
    data/Duke-Heart-4DLabelmaps/pm0002/*_landmark.mrk.json ...
 
 The command uses
-:meth:`monai_physio.download_data.DownloadData.DownloadDukeHeart4DLabelmapsData`,
+:meth:`monai_physio.download_data.DownloadData.download_duke_heart_4d_labelmaps_data`,
 which fetches ``Duke-Heart-4DLabelmaps.zip`` from the MONAI Physio GitHub
 release and skips the download once any case's labelmaps are already present.
 
@@ -183,7 +183,7 @@ reuses:
        checkpoints and metadata)
 
 The command uses
-:meth:`monai_physio.download_data.DownloadData.DownloadPhysicsNeMoMGNLungMotionData`,
+:meth:`monai_physio.download_data.DownloadData.download_physicsnemo_mgn_lung_motion_data`,
 which fetches ``physicsnemo_mgn_lung_motion.zip`` from the MONAI Physio
 GitHub release and skips the download once ``mgn_stage_model.pt`` is
 already present. Unlike every dataset, its default ``--directory`` is
@@ -199,10 +199,10 @@ directory under ``tutorials/network_weights``:
    tutorials/network_weights/physicsnemo_physics_informed_motion_duke_heart_ablation/physics_informed_motion_stage_model.pt
 
 They use
-:meth:`monai_physio.download_data.DownloadData.DownloadPhysicsNeMoMGNDukeHeartMotionData`,
-:meth:`monai_physio.download_data.DownloadData.DownloadPhysicsNeMoPhysicsInformedMotionDukeHeartData`
+:meth:`monai_physio.download_data.DownloadData.download_physicsnemo_mgn_duke_heart_motion_data`,
+:meth:`monai_physio.download_data.DownloadData.download_physicsnemo_physics_informed_motion_duke_heart_data`
 and
-:meth:`monai_physio.download_data.DownloadData.DownloadPhysicsNeMoPhysicsInformedMotionDukeHeartAblationData`,
+:meth:`monai_physio.download_data.DownloadData.download_physicsnemo_physics_informed_motion_duke_heart_ablation_data`,
 each of which skips the download once its checkpoint is present, so a
 network trained locally by Tutorial 9 or 17 is never overwritten.
 

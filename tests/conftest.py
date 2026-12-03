@@ -461,7 +461,7 @@ def download_test_data(test_directories: dict[str, Path]) -> Path:
     data_dir = test_directories["slicer_heart_data"]
 
     try:
-        input_image_filename = DownloadData.DownloadSlicerHeartCTData(data_dir)
+        input_image_filename = DownloadData.download_slicer_heart_ct_data(data_dir)
     except OSError as e:
         msg = (
             f"Could not download test data: {e}. "
@@ -482,7 +482,7 @@ def download_kcl_heart_model(test_directories: dict[str, Path]) -> Path:
     data_dir = test_directories["data"] / "KCL-Heart-Model"
 
     try:
-        data_dir = DownloadData.DownloadKCLHeartModelData(data_dir)
+        data_dir = DownloadData.download_kcl_heart_model_data(data_dir)
     except OSError as e:
         msg = (
             f"Could not download KCL-Heart-Model data: {e}. "
@@ -506,11 +506,11 @@ def test_images(
     download_test_data: Path,
     test_directories: dict[str, Path],
 ) -> list[Any]:
-    """Resample DownloadSlicerHeartCTData's 3D time series; return time points."""
+    """Resample download_slicer_heart_ct_data's 3D time series; return time points."""
     data_dir = test_directories["slicer_heart_data"]
     small_data_dir = test_directories["slicer_heart_small_data"]
 
-    # DownloadSlicerHeartCTData() already split the 4D NRRD into
+    # download_slicer_heart_ct_data() already split the 4D NRRD into
     # slice_???.mha 3D time-series volumes.
     # Resample each slice_???.mha to 1.5x1.5x1.5 mm into slicer_heart_small.
     target_spacing = [1.5, 1.5, 1.5]
@@ -690,7 +690,7 @@ def duke_heart_test_data(test_directories: dict[str, Path]) -> Path:
     )
     target_dir = test_directories["data"] / "Duke-Heart-4DLabelmaps"
     try:
-        DownloadData.DownloadDukeHeart4DLabelmapsData(source_dir)
+        DownloadData.download_duke_heart_4d_labelmaps_data(source_dir)
     except OSError as e:
         skip_or_fail_missing_data(
             f"Could not download Duke-Heart-4DLabelmaps to {source_dir}: {e}"

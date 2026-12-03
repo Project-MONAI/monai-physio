@@ -13,4 +13,4 @@ if not os.path.exists(output_dir):
     os.makedirs(output_dir)
 
 # Downloads TruncalValve_4DCT.seq.nrrd and splits it into slice_???.mha.
-DownloadData.DownloadSlicerHeartCTData(data_dir)
+DownloadData.download_slicer_heart_ct_data(data_dir)

@@ -13,8 +13,8 @@ or from Python:
 ```python
 from monai_physio import DownloadData
 
-DownloadData.DownloadCHOPValve4DData("data/CHOP-Valve4D")
-assert DownloadData.VerifyCHOPValve4DData("data/CHOP-Valve4D")
+DownloadData.download_chop_valve_4d_data("data/CHOP-Valve4D")
+assert DownloadData.verify_chop_valve_4d_data("data/CHOP-Valve4D")
 ```
 
 This downloads and extracts three zip archives attached to the

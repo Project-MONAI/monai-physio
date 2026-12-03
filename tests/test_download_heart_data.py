@@ -22,11 +22,11 @@ class TestDownloadData:
         """Verify Slicer data by expected `TruncalValve_4DCT.seq.nrrd` filename."""
         data_file = tmp_path / DownloadData.SLICER_HEART_CT_FILENAME
 
-        assert not DownloadData.VerifySlicerHeartCTData(tmp_path)
+        assert not DownloadData.verify_slicer_heart_ct_data(tmp_path)
 
         data_file.write_bytes(b"nrrd")
 
-        assert DownloadData.VerifySlicerHeartCTData(tmp_path)
+        assert DownloadData.verify_slicer_heart_ct_data(tmp_path)
 
     def test_verify_kcl_heart_model_data(self, tmp_path: Path) -> None:
         """Verify KCL data by expected average mesh and input mesh filenames."""
@@ -34,29 +34,29 @@ class TestDownloadData:
         input_meshes = tmp_path / "input_meshes"
         input_meshes.mkdir()
 
-        assert not DownloadData.VerifyKCLHeartModelData(tmp_path)
+        assert not DownloadData.verify_kcl_heart_model_data(tmp_path)
 
         (input_meshes / "01.vtk").write_text("# vtk\n")
 
-        assert DownloadData.VerifyKCLHeartModelData(tmp_path)
+        assert DownloadData.verify_kcl_heart_model_data(tmp_path)
 
     def test_verify_dirlab_4dct_data(self, tmp_path: Path) -> None:
         """Verify DirLab data requires both the header and its backing data."""
         case1_dir = tmp_path / "Case1"
         case1_dir.mkdir()
 
-        assert not DownloadData.VerifyDirLab4DCTData(tmp_path)
+        assert not DownloadData.verify_dirlab_4dct_data(tmp_path)
 
         # A header alone (as committed to the repo) must not verify --
         # the raw pixel data it points to has not been downloaded yet.
         (case1_dir / "case1_T00.mhd").write_text(
             "ObjectType = Image\nElementDataFile = case1_T00.img\n"
         )
-        assert not DownloadData.VerifyDirLab4DCTData(tmp_path)
+        assert not DownloadData.verify_dirlab_4dct_data(tmp_path)
 
         # Once the backing pixel data the header points to exists, it verifies.
         (case1_dir / "case1_T00.img").write_bytes(b"raw")
-        assert DownloadData.VerifyDirLab4DCTData(tmp_path)
+        assert DownloadData.verify_dirlab_4dct_data(tmp_path)
 
     def test_verify_dirlab_4dct_pack_layout_requires_backing_data(
         self, tmp_path: Path
@@ -71,32 +71,32 @@ class TestDownloadData:
         mhd_file.write_text(
             "ObjectType = Image\nElementDataFile = Case1Pack/Images/case1_T00_s.img\n"
         )
-        assert not DownloadData.VerifyDirLab4DCTData(tmp_path)
+        assert not DownloadData.verify_dirlab_4dct_data(tmp_path)
 
         backing_file = tmp_path / "Case1Pack" / "Images" / "case1_T00_s.img"
         backing_file.parent.mkdir(parents=True)
         backing_file.write_bytes(b"raw")
-        assert DownloadData.VerifyDirLab4DCTData(tmp_path)
+        assert DownloadData.verify_dirlab_4dct_data(tmp_path)
 
     def test_verify_chop_valve_4d_data(self, tmp_path: Path) -> None:
         """Verify CHOP data by expected CT or valve time-series paths."""
-        assert not DownloadData.VerifyCHOPValve4DData(tmp_path)
+        assert not DownloadData.verify_chop_valve_4d_data(tmp_path)
 
         ct_dir = tmp_path / "CT"
         ct_dir.mkdir()
         (ct_dir / "RVOT28-Dias.nii.gz").write_bytes(b"nii")
 
-        assert DownloadData.VerifyCHOPValve4DData(tmp_path)
+        assert DownloadData.verify_chop_valve_4d_data(tmp_path)
 
     def test_verify_tcia_4d_lung_data(self, tmp_path: Path) -> None:
         """Verify TCIA-4DLung data by an expected case's gated-phase filename."""
-        assert not DownloadData.VerifyTCIA4DLungData(tmp_path)
+        assert not DownloadData.verify_tcia_4d_lung_data(tmp_path)
 
         case_dir = tmp_path / "100_HM10395"
         case_dir.mkdir()
         (case_dir / "100_HM10395_g000.nii.gz").write_bytes(b"nii")
 
-        assert DownloadData.VerifyTCIA4DLungData(tmp_path)
+        assert DownloadData.verify_tcia_4d_lung_data(tmp_path)
 
 
 class TestDownloadHeartData:
@@ -134,7 +134,7 @@ class TestDownloadHeartData:
         """Test that the TruncalValve 4D CT data file is downloaded."""
         data_file = download_test_data
 
-        assert DownloadData.VerifySlicerHeartCTData(
+        assert DownloadData.verify_slicer_heart_ct_data(
             test_directories["slicer_heart_data"]
         )
         assert data_file.exists(), f"Data file not found: {data_file}"
@@ -184,14 +184,14 @@ class TestDownloadHeartData:
         )
 
         output_dir = tmp_path / "KCL-Heart-Model"
-        result_dir = DownloadData.DownloadKCLHeartModelData(output_dir)
+        result_dir = DownloadData.download_kcl_heart_model_data(output_dir)
 
         assert result_dir == output_dir
         assert (output_dir / "average_mesh.vtk").read_text() == "# vtk average\n"
         for index in range(1, DownloadData.KCL_HEART_MODEL_MESH_COUNT + 1):
             mesh_file = output_dir / "input_meshes" / f"{index:02d}.vtk"
             assert mesh_file.read_text() == f"# vtk {index}\n"
-        assert DownloadData.VerifyKCLHeartModelData(output_dir)
+        assert DownloadData.verify_kcl_heart_model_data(output_dir)
 
     def test_download_chop_valve4d_data(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -226,7 +226,7 @@ class TestDownloadHeartData:
         )
 
         output_dir = tmp_path / "CHOP-Valve4D"
-        result_dir = DownloadData.DownloadCHOPValve4DData(output_dir)
+        result_dir = DownloadData.download_chop_valve_4d_data(output_dir)
 
         assert result_dir == output_dir
         for subdir_name in DownloadData.CHOP_VALVE4D_ASSETS:
@@ -235,7 +235,7 @@ class TestDownloadHeartData:
 
     @staticmethod
     def _write_chop_valve4d_expected_marker(target_dir: Path, subdir_name: str) -> None:
-        """Create the marker file/dir _CHOPValve4DSubdirIsPopulated looks for."""
+        """Create the marker file/dir _chop_valve_4d_subdir_is_populated looks for."""
         target_dir.mkdir(parents=True, exist_ok=True)
         if subdir_name == "CT":
             (target_dir / "RVOT28-Dias.mha").write_bytes(b"mha")
@@ -259,7 +259,7 @@ class TestDownloadHeartData:
             "monai_physio.download_data.urllib.request.urlopen", fake_urlopen
         )
 
-        result_dir = DownloadData.DownloadCHOPValve4DData(output_dir)
+        result_dir = DownloadData.download_chop_valve_4d_data(output_dir)
 
         assert result_dir == output_dir
 
@@ -304,7 +304,7 @@ class TestDownloadHeartData:
             "monai_physio.download_data.urllib.request.urlopen", fake_urlopen
         )
 
-        DownloadData.DownloadCHOPValve4DData(output_dir)
+        DownloadData.download_chop_valve_4d_data(output_dir)
 
         # The stray leftover file did not prevent Alterra from re-downloading.
         assert (partial_dir / "frame_0000.vtk").read_text() == "# Alterra\n"
@@ -343,7 +343,7 @@ class TestDownloadHeartData:
         )
 
         output_dir = tmp_path / "TCIA-4DLung"
-        result_dir = DownloadData.DownloadTCIA4DLungData(output_dir)
+        result_dir = DownloadData.download_tcia_4d_lung_data(output_dir)
 
         assert result_dir == output_dir
         for case_name in cases.values():
@@ -366,7 +366,7 @@ class TestDownloadHeartData:
             "monai_physio.download_data.urllib.request.urlopen", fake_urlopen
         )
 
-        result_dir = DownloadData.DownloadTCIA4DLungData(output_dir)
+        result_dir = DownloadData.download_tcia_4d_lung_data(output_dir)
 
         assert result_dir == output_dir
 

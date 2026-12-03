@@ -350,8 +350,8 @@ or from Python:
 
    from monai_physio import DownloadData
 
-   data_file = DownloadData.DownloadSlicerHeartCTData("data/Slicer-Heart-CT")
-   assert DownloadData.VerifySlicerHeartCTData("data/Slicer-Heart-CT")
+   data_file = DownloadData.download_slicer_heart_ct_data("data/Slicer-Heart-CT")
+   assert DownloadData.verify_slicer_heart_ct_data("data/Slicer-Heart-CT")
 
 See :doc:`cli_scripts/download_data` for sizes, source URLs, and directory
 layouts for every dataset.

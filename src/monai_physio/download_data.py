@@ -39,7 +39,7 @@ class DownloadData:
     SLICER_HEART_CT_SLICE_BASENAME = "slice"
 
     @staticmethod
-    def DownloadSlicerHeartCTData(dirname: Union[str, Path]) -> Path:
+    def download_slicer_heart_ct_data(dirname: Union[str, Path]) -> Path:
         """Download the Slicer-Heart-CT 4-D CT sample into ``dirname``.
 
         Also splits the downloaded 4-D sequence into per-frame
@@ -59,7 +59,7 @@ class DownloadData:
 
         data_file = data_dir / DownloadData.SLICER_HEART_CT_FILENAME
         if not (data_file.exists() and data_file.stat().st_size > 0):
-            DownloadData._DownloadFile(DownloadData.SLICER_HEART_CT_URL, data_file)
+            DownloadData._download_file(DownloadData.SLICER_HEART_CT_URL, data_file)
 
         slice_basename = DownloadData.SLICER_HEART_CT_SLICE_BASENAME
         if not any(data_dir.glob(f"{slice_basename}_???.mha")):
@@ -82,7 +82,7 @@ class DownloadData:
         return data_file
 
     @staticmethod
-    def _DownloadFile(url: str, target_file: Path) -> None:
+    def _download_file(url: str, target_file: Path) -> None:
         """Stream-download ``url`` and atomically replace ``target_file``.
 
         Streams to a unique temp file in the target's directory with an
@@ -117,7 +117,7 @@ class DownloadData:
             raise
 
     @staticmethod
-    def VerifySlicerHeartCTData(dirname: Union[str, Path]) -> bool:
+    def verify_slicer_heart_ct_data(dirname: Union[str, Path]) -> bool:
         """Return True when Slicer-Heart-CT has the expected 4-D CT file."""
         return (Path(dirname) / DownloadData.SLICER_HEART_CT_FILENAME).is_file()
 
@@ -130,7 +130,7 @@ class DownloadData:
     )
 
     @staticmethod
-    def DownloadKCLHeartModelData(dirname: Union[str, Path]) -> Path:
+    def download_kcl_heart_model_data(dirname: Union[str, Path]) -> Path:
         """Download the KCL-Heart-Model dataset into ``dirname``.
 
         Downloads and extracts the 20 individual four-chamber heart meshes
@@ -156,7 +156,7 @@ class DownloadData:
             url = DownloadData.KCL_HEART_MODEL_INDIVIDUAL_URL_TEMPLATE.format(
                 index=index
             )
-            DownloadData._DownloadAndExtractTarMember(
+            DownloadData._download_and_extract_tar_member(
                 url, member_name=f"{index:02d}.vtk", target_file=target_file
             )
             _logger.info(
@@ -168,7 +168,7 @@ class DownloadData:
 
         average_file = data_dir / "average_mesh.vtk"
         if not (average_file.exists() and average_file.stat().st_size > 0):
-            DownloadData._DownloadAndExtractTarMember(
+            DownloadData._download_and_extract_tar_member(
                 DownloadData.KCL_HEART_MODEL_AVERAGE_URL,
                 member_name="average.vtk",
                 target_file=average_file,
@@ -178,7 +178,7 @@ class DownloadData:
         return data_dir
 
     @staticmethod
-    def _DownloadAndExtractTarMember(
+    def _download_and_extract_tar_member(
         url: str, member_name: str, target_file: Path
     ) -> None:
         """Download a ``.tar.gz`` archive and extract one member to ``target_file``."""
@@ -223,7 +223,7 @@ class DownloadData:
     }
 
     @staticmethod
-    def DownloadCHOPValve4DData(dirname: Union[str, Path]) -> Path:
+    def download_chop_valve_4d_data(dirname: Union[str, Path]) -> Path:
         """Download the CHOP-Valve4D convenience release into ``dirname``.
 
         Downloads the three zip archives attached to the MONAI Physio
@@ -232,7 +232,7 @@ class DownloadData:
         and extracts each into its matching subdirectory: ``Alterra/`` and
         ``TPV25/`` (valve mesh time series, >1 GB each) and ``CT/`` (source
         CT volume and Simpleware segmentation). A subdirectory that already
-        has its expected files (see ``_CHOPValve4DSubdirIsPopulated``) is
+        has its expected files (see ``_chop_valve_4d_subdir_is_populated``) is
         left alone, so re-running resumes an interrupted download without
         re-fetching a subdirectory a partial extraction left behind. See
         ``data/CHOP-Valve4D/README.md`` for what this converted data
@@ -250,15 +250,15 @@ class DownloadData:
             asset_name,
         ) in DownloadData.CHOP_VALVE4D_ASSETS.items():
             target_dir = data_dir / subdir_name
-            if DownloadData._CHOPValve4DSubdirIsPopulated(target_dir):
+            if DownloadData._chop_valve_4d_subdir_is_populated(target_dir):
                 continue
             url = DownloadData.CHOP_VALVE4D_RELEASE_URL + asset_name
-            DownloadData._DownloadAndExtractZip(url, target_dir)
+            DownloadData._download_and_extract_zip(url, target_dir)
             _logger.info("Downloaded %s (%s)", subdir_name, asset_name)
         return data_dir
 
     @staticmethod
-    def _CHOPValve4DSubdirIsPopulated(
+    def _chop_valve_4d_subdir_is_populated(
         target_dir: Path,
     ) -> bool:
         """Return True when ``target_dir`` already has subdir_name's expected files.
@@ -283,7 +283,7 @@ class DownloadData:
         return any(target_dir.glob("*.vtk"))
 
     @staticmethod
-    def _DownloadAndExtractZip(
+    def _download_and_extract_zip(
         url: str, target_dir: Path, extract_dir: Optional[Path] = None
     ) -> None:
         """Stream-download a ``.zip`` archive and extract it into ``extract_dir``.
@@ -310,7 +310,7 @@ class DownloadData:
                 archive.extractall(extract_dir or target_dir.parent)
 
     @staticmethod
-    def VerifyCHOPValve4DData(dirname: Union[str, Path]) -> bool:
+    def verify_chop_valve_4d_data(dirname: Union[str, Path]) -> bool:
         """Return True when CHOP-Valve4D files referenced by the repo exist.
 
         Accepted layouts are the CT volume used by Simpleware/model-to-patient
@@ -318,9 +318,11 @@ class DownloadData:
         experiments.
         """
         data_dir = Path(dirname)
-        has_ct = DownloadData._CHOPValve4DSubdirIsPopulated(data_dir / "CT")
-        has_alterra = DownloadData._CHOPValve4DSubdirIsPopulated(data_dir / "Alterra")
-        has_tpv25 = DownloadData._CHOPValve4DSubdirIsPopulated(data_dir / "TPV25")
+        has_ct = DownloadData._chop_valve_4d_subdir_is_populated(data_dir / "CT")
+        has_alterra = DownloadData._chop_valve_4d_subdir_is_populated(
+            data_dir / "Alterra"
+        )
+        has_tpv25 = DownloadData._chop_valve_4d_subdir_is_populated(data_dir / "TPV25")
         return has_ct or (has_alterra and has_tpv25)
 
     CHEST_CT_URL = (
@@ -330,7 +332,7 @@ class DownloadData:
     CHEST_CT_FILENAME = "Chest-CT.mha"
 
     @staticmethod
-    def DownloadChestCTData(dirname: Union[str, Path]) -> Path:
+    def download_chest_ct_data(dirname: Union[str, Path]) -> Path:
         """Download the Chest-CT sample volume into ``dirname``.
 
         Fetches ``Chest-CT.mha`` - an ungated 3-D chest CT - from the
@@ -349,11 +351,11 @@ class DownloadData:
 
         data_file = data_dir / DownloadData.CHEST_CT_FILENAME
         if not (data_file.exists() and data_file.stat().st_size > 0):
-            DownloadData._DownloadFile(DownloadData.CHEST_CT_URL, data_file)
+            DownloadData._download_file(DownloadData.CHEST_CT_URL, data_file)
         return data_file
 
     @staticmethod
-    def VerifyChestCTData(dirname: Union[str, Path]) -> bool:
+    def verify_chest_ct_data(dirname: Union[str, Path]) -> bool:
         """Return True when Chest-CT has its expected CT volume."""
         return (Path(dirname) / DownloadData.CHEST_CT_FILENAME).is_file()
 
@@ -366,7 +368,7 @@ class DownloadData:
     ]
 
     @staticmethod
-    def DownloadTCIA4DLungData(dirname: Union[str, Path]) -> Path:
+    def download_tcia_4d_lung_data(dirname: Union[str, Path]) -> Path:
         """Download the TCIA-4DLung converted-subset release into ``dirname``.
 
         Fetches the two zip archives attached to the MONAI Physio 2026.07.1
@@ -384,16 +386,16 @@ class DownloadData:
             Path to ``dirname``.
         """
         data_dir = Path(dirname)
-        if DownloadData.VerifyTCIA4DLungData(data_dir):
+        if DownloadData.verify_tcia_4d_lung_data(data_dir):
             return data_dir
         for asset_name in DownloadData.TCIA_4D_LUNG_ASSETS:
             url = DownloadData.TCIA_4D_LUNG_RELEASE_URL + asset_name
-            DownloadData._DownloadAndExtractZip(url, data_dir, extract_dir=data_dir)
+            DownloadData._download_and_extract_zip(url, data_dir, extract_dir=data_dir)
             _logger.info("Downloaded %s", asset_name)
         return data_dir
 
     @staticmethod
-    def VerifyTCIA4DLungData(dirname: Union[str, Path]) -> bool:
+    def verify_tcia_4d_lung_data(dirname: Union[str, Path]) -> bool:
         """Return True when TCIA-4DLung has at least one case's phase volumes."""
         return any(Path(dirname).glob("*_HM10395/*_g0??.nii.gz"))
 
@@ -403,7 +405,7 @@ class DownloadData:
     )
 
     @staticmethod
-    def DownloadDukeHeart4DLabelmapsData(dirname: Union[str, Path]) -> Path:
+    def download_duke_heart_4d_labelmaps_data(dirname: Union[str, Path]) -> Path:
         """Download the Duke-Heart-4DLabelmaps release into ``dirname``.
 
         Fetches ``Duke-Heart-4DLabelmaps.zip`` from the MONAI Physio 2026.07.1
@@ -424,21 +426,21 @@ class DownloadData:
             Path to ``dirname``.
         """
         data_dir = Path(dirname)
-        if DownloadData.VerifyDukeHeart4DLabelmapsData(data_dir):
+        if DownloadData.verify_duke_heart_4d_labelmaps_data(data_dir):
             return data_dir
-        DownloadData._DownloadAndExtractZip(
+        DownloadData._download_and_extract_zip(
             DownloadData.DUKE_HEART_4D_LABELMAPS_URL, data_dir, extract_dir=data_dir
         )
         _logger.info("Downloaded Duke-Heart-4DLabelmaps.zip")
         return data_dir
 
     @staticmethod
-    def VerifyDukeHeart4DLabelmapsData(dirname: Union[str, Path]) -> bool:
+    def verify_duke_heart_4d_labelmaps_data(dirname: Union[str, Path]) -> bool:
         """Return True when Duke-Heart-4DLabelmaps has at least one labelmap."""
         return any(Path(dirname).glob("pm*/*_labelmap.nii.gz"))
 
     @staticmethod
-    def _MetaImageHeaderHasBackingData(mhd_file: Path) -> bool:
+    def _metaimage_header_has_backing_data(mhd_file: Path) -> bool:
         """Return True when a MetaImage ``.mhd`` header's pixel data exists.
 
         Committed ``.mhd`` headers are tiny text files (a few hundred
@@ -463,7 +465,7 @@ class DownloadData:
         return False
 
     @staticmethod
-    def VerifyDirLab4DCTData(dirname: Union[str, Path]) -> bool:
+    def verify_dirlab_4dct_data(dirname: Union[str, Path]) -> bool:
         """Return True when a supported DirLab-4DCT case layout exists."""
         data_dir = Path(dirname)
         case1_dir = data_dir / "Case1"
@@ -471,13 +473,13 @@ class DownloadData:
         has_case_dir_layout = has_case_dir_layout or (
             case1_dir.is_dir()
             and any(
-                DownloadData._MetaImageHeaderHasBackingData(mhd_file)
+                DownloadData._metaimage_header_has_backing_data(mhd_file)
                 for mhd_file in case1_dir.glob("*.mhd")
             )
         )
 
         has_pack_layout = any(data_dir.glob("Case1Pack_T*.mha")) or any(
-            DownloadData._MetaImageHeaderHasBackingData(mhd_file)
+            DownloadData._metaimage_header_has_backing_data(mhd_file)
             for mhd_file in data_dir.glob("Case1Pack_T*.mhd")
         )
         return has_case_dir_layout or has_pack_layout
@@ -486,7 +488,7 @@ class DownloadData:
     DIRLAB_4DCT_HU_CLIP_RANGE = (-1024, 1024)
 
     @staticmethod
-    def FixDirLab4DCTData(
+    def fix_dirlab_4dct_data(
         dirname: Union[str, Path],
         output_directory: Optional[Union[str, Path]] = None,
     ) -> list[Path]:
@@ -516,7 +518,7 @@ class DownloadData:
 
         output_files = []
         for mhd_file in sorted(Path(dirname).rglob("*.mhd")):
-            if not DownloadData._MetaImageHeaderHasBackingData(mhd_file):
+            if not DownloadData._metaimage_header_has_backing_data(mhd_file):
                 continue
             image = itk.imread(str(mhd_file))
             image_arr = itk.array_from_image(image) - DownloadData.DIRLAB_4DCT_HU_OFFSET
@@ -539,7 +541,7 @@ class DownloadData:
     PHYSICSNEMO_MGN_LUNG_MOTION_DIRNAME = "physicsnemo_mgn_lung_motion"
 
     @staticmethod
-    def DownloadPhysicsNeMoMGNLungMotionData(dirname: Union[str, Path]) -> Path:
+    def download_physicsnemo_mgn_lung_motion_data(dirname: Union[str, Path]) -> Path:
         """Download the pretrained lung-motion PhysicsNeMo MGN checkpoint.
 
         Fetches ``physicsnemo_mgn_lung_motion.zip`` from the MONAI Physio
@@ -555,7 +557,7 @@ class DownloadData:
         Returns:
             Path to ``dirname/physicsnemo_mgn_lung_motion``.
         """
-        return DownloadData._DownloadWeightsDirectory(
+        return DownloadData._download_weights_directory(
             DownloadData.PHYSICSNEMO_MGN_LUNG_MOTION_URL,
             dirname,
             DownloadData.PHYSICSNEMO_MGN_LUNG_MOTION_DIRNAME,
@@ -563,7 +565,7 @@ class DownloadData:
         )
 
     @staticmethod
-    def VerifyPhysicsNeMoMGNLungMotionData(dirname: Union[str, Path]) -> bool:
+    def verify_physicsnemo_mgn_lung_motion_data(dirname: Union[str, Path]) -> bool:
         """Return True when the lung-motion PhysicsNeMo MGN checkpoint exists."""
         return (
             Path(dirname)
@@ -578,7 +580,9 @@ class DownloadData:
     PHYSICSNEMO_MGN_DUKE_HEART_MOTION_DIRNAME = "physicsnemo_mgn_duke_heart_motion"
 
     @staticmethod
-    def DownloadPhysicsNeMoMGNDukeHeartMotionData(dirname: Union[str, Path]) -> Path:
+    def download_physicsnemo_mgn_duke_heart_motion_data(
+        dirname: Union[str, Path],
+    ) -> Path:
         """Download the pretrained Duke heart-motion PhysicsNeMo MGN checkpoint.
 
         Fetches ``physicsnemo_mgn_duke_heart_motion.zip`` from the MONAI Physio
@@ -596,7 +600,7 @@ class DownloadData:
         Returns:
             Path to ``dirname/physicsnemo_mgn_duke_heart_motion``.
         """
-        return DownloadData._DownloadWeightsDirectory(
+        return DownloadData._download_weights_directory(
             DownloadData.PHYSICSNEMO_MGN_DUKE_HEART_MOTION_URL,
             dirname,
             DownloadData.PHYSICSNEMO_MGN_DUKE_HEART_MOTION_DIRNAME,
@@ -604,7 +608,9 @@ class DownloadData:
         )
 
     @staticmethod
-    def VerifyPhysicsNeMoMGNDukeHeartMotionData(dirname: Union[str, Path]) -> bool:
+    def verify_physicsnemo_mgn_duke_heart_motion_data(
+        dirname: Union[str, Path],
+    ) -> bool:
         """Return True when the Duke heart-motion PhysicsNeMo MGN checkpoint exists."""
         return (
             Path(dirname)
@@ -621,7 +627,7 @@ class DownloadData:
     )
 
     @staticmethod
-    def DownloadPhysicsNeMoPhysicsInformedMotionDukeHeartData(
+    def download_physicsnemo_physics_informed_motion_duke_heart_data(
         dirname: Union[str, Path],
     ) -> Path:
         """Download the pretrained physics-informed Duke heart-motion checkpoint.
@@ -642,7 +648,7 @@ class DownloadData:
         Returns:
             Path to ``dirname/physicsnemo_physics_informed_motion_duke_heart``.
         """
-        return DownloadData._DownloadWeightsDirectory(
+        return DownloadData._download_weights_directory(
             DownloadData.PHYSICSNEMO_PHYSICS_INFORMED_MOTION_DUKE_HEART_URL,
             dirname,
             DownloadData.PHYSICSNEMO_PHYSICS_INFORMED_MOTION_DUKE_HEART_DIRNAME,
@@ -650,7 +656,7 @@ class DownloadData:
         )
 
     @staticmethod
-    def VerifyPhysicsNeMoPhysicsInformedMotionDukeHeartData(
+    def verify_physicsnemo_physics_informed_motion_duke_heart_data(
         dirname: Union[str, Path],
     ) -> bool:
         """Return True when the physics-informed Duke heart checkpoint exists."""
@@ -669,7 +675,7 @@ class DownloadData:
     )
 
     @staticmethod
-    def DownloadPhysicsNeMoPhysicsInformedMotionDukeHeartAblationData(
+    def download_physicsnemo_physics_informed_motion_duke_heart_ablation_data(
         dirname: Union[str, Path],
     ) -> Path:
         """Download the ``lambda_physics = 0`` ablation of that checkpoint.
@@ -691,7 +697,7 @@ class DownloadData:
             Path to
             ``dirname/physicsnemo_physics_informed_motion_duke_heart_ablation``.
         """
-        return DownloadData._DownloadWeightsDirectory(
+        return DownloadData._download_weights_directory(
             DownloadData.PHYSICSNEMO_PHYSICS_INFORMED_MOTION_DUKE_HEART_ABLATION_URL,
             dirname,
             DownloadData.PHYSICSNEMO_PHYSICS_INFORMED_MOTION_DUKE_HEART_ABLATION_DIRNAME,
@@ -699,7 +705,7 @@ class DownloadData:
         )
 
     @staticmethod
-    def VerifyPhysicsNeMoPhysicsInformedMotionDukeHeartAblationData(
+    def verify_physicsnemo_physics_informed_motion_duke_heart_ablation_data(
         dirname: Union[str, Path],
     ) -> bool:
         """Return True when the physics-informed ablation checkpoint exists."""
@@ -710,7 +716,7 @@ class DownloadData:
         ).is_file()
 
     @staticmethod
-    def _DownloadWeightsDirectory(
+    def _download_weights_directory(
         url: str, dirname: Union[str, Path], weights_dirname: str, checkpoint: str
     ) -> Path:
         """Download and extract a release zip whose top-level entry is one directory.
@@ -720,12 +726,12 @@ class DownloadData:
         """
         target_dir = Path(dirname) / weights_dirname
         if not (target_dir / checkpoint).is_file():
-            DownloadData._DownloadAndExtractZip(url, target_dir)
+            DownloadData._download_and_extract_zip(url, target_dir)
             _logger.info("Downloaded %s", weights_dirname)
         return target_dir
 
     @staticmethod
-    def VerifyKCLHeartModelData(dirname: Union[str, Path]) -> bool:
+    def verify_kcl_heart_model_data(dirname: Union[str, Path]) -> bool:
         """Return True when KCL-Heart-Model has its expected mesh inputs."""
         data_dir = Path(dirname)
         input_meshes_dir = data_dir / "input_meshes"

@@ -188,7 +188,7 @@ reproduces the old reach exactly.
 | `TrainPhysicsNeMoBase.train`, `.save_artifacts` (and the MGN, MLP and physics-informed subclasses) | `output_dir` | `output_directory` |
 | `ReportEvaluateMovement.report` | `out_dir` | `output_directory` |
 | `AortaVisualizeFlow.save_plots`, `.save_series`; `AortaVisualizeFlowNS.save_results_1d`, `.save_results_3d` | `output_dir` | `output_directory` |
-| `DownloadData.FixDirLab4DCTData` | `output_dirname` | `output_directory` |
+| `DownloadData.fix_dirlab_4dct_data` | `output_dirname` | `output_directory` |
 
 The CLI flag `--output-dir` is unchanged.
 
@@ -316,4 +316,53 @@ as for the entries above):
 
 ```bash
 git grep -lzI --untracked -E 'ProcessPhysicsNemo|use_ICON_|registrar_ICON|registrar_Greedy|use-ICON-refinement|Greedy[-_]iterations|ICON[-_]iterations|imreadVD3|imwriteVD3' | xargs -0 -r sed -b -i -E 's/\bProcessPhysicsNemo\b/ProcessPhysicsNeMo/g; s/\buse_ICON_registration_refinement\b/use_icon_registration_refinement/g; s/\buse_ICON_refinement\b/use_icon_refinement/g; s/\bregistrar_ICON\b/registrar_icon/g; s/\bregistrar_Greedy\b/registrar_greedy/g; s/--use-ICON-refinement/--use-icon-refinement/g; s/--Greedy-iterations/--greedy-iterations/g; s/--ICON-iterations/--icon-iterations/g; s/\bargs\.Greedy_iterations\b/args.greedy_iterations/g; s/\bargs\.ICON_iterations\b/args.icon_iterations/g; s/\bimreadVD3\b/imread_vd3/g; s/\bimwriteVD3\b/imwrite_vd3/g'
+```
+
+## DownloadData - method names in snake_case
+
+**Change:** the 22 public `DownloadData` methods are renamed from PascalCase
+to snake_case, for example:
+
+| Old | New |
+| --- | --- |
+| `DownloadData.DownloadSlicerHeartCTData` | `DownloadData.download_slicer_heart_ct_data` |
+| `DownloadData.VerifySlicerHeartCTData` | `DownloadData.verify_slicer_heart_ct_data` |
+| `DownloadData.DownloadChestCTData` | `DownloadData.download_chest_ct_data` |
+| `DownloadData.DownloadTCIA4DLungData` | `DownloadData.download_tcia_4d_lung_data` |
+| `DownloadData.DownloadDukeHeart4DLabelmapsData` | `DownloadData.download_duke_heart_4d_labelmaps_data` |
+| `DownloadData.FixDirLab4DCTData` | `DownloadData.fix_dirlab_4dct_data` |
+| `DownloadData.DownloadPhysicsNeMoMGNLungMotionData` | `DownloadData.download_physicsnemo_mgn_lung_motion_data` |
+
+The rest follow the same pattern (`Download...Data` becomes
+`download_..._data`, `Verify...Data` becomes `verify_..._data`); the
+conversion command below lists every one. The dataset names the
+`monai-physio-download-data` CLI takes, and the `DownloadData` class name and
+constants, are unchanged.
+
+**Why:** they were the only PascalCase methods in the library; every other
+method follows PEP 8.
+
+**Before**
+
+```python
+from monai_physio import DownloadData
+
+image_file = DownloadData.DownloadChestCTData("data/Chest-CT")
+assert DownloadData.VerifyChestCTData("data/Chest-CT")
+```
+
+**After**
+
+```python
+from monai_physio import DownloadData
+
+image_file = DownloadData.download_chest_ct_data("data/Chest-CT")
+assert DownloadData.verify_chest_ct_data("data/Chest-CT")
+```
+
+**Automated conversion:** run from the root of the code to convert (GNU sed,
+as for the entries above):
+
+```bash
+git grep -lzI --untracked -E '(Download|Verify|Fix)(SlicerHeartCT|KCLHeartModel|CHOPValve4D|ChestCT|TCIA4DLung|DukeHeart4DLabelmaps|DirLab4DCT|PhysicsNeMo[A-Za-z]+)Data' | xargs -0 -r sed -b -i -E 's/\bDownloadPhysicsNeMoPhysicsInformedMotionDukeHeartAblationData\b/download_physicsnemo_physics_informed_motion_duke_heart_ablation_data/g; s/\bVerifyPhysicsNeMoPhysicsInformedMotionDukeHeartAblationData\b/verify_physicsnemo_physics_informed_motion_duke_heart_ablation_data/g; s/\bDownloadPhysicsNeMoPhysicsInformedMotionDukeHeartData\b/download_physicsnemo_physics_informed_motion_duke_heart_data/g; s/\bVerifyPhysicsNeMoPhysicsInformedMotionDukeHeartData\b/verify_physicsnemo_physics_informed_motion_duke_heart_data/g; s/\bDownloadPhysicsNeMoMGNDukeHeartMotionData\b/download_physicsnemo_mgn_duke_heart_motion_data/g; s/\bVerifyPhysicsNeMoMGNDukeHeartMotionData\b/verify_physicsnemo_mgn_duke_heart_motion_data/g; s/\bDownloadPhysicsNeMoMGNLungMotionData\b/download_physicsnemo_mgn_lung_motion_data/g; s/\bVerifyPhysicsNeMoMGNLungMotionData\b/verify_physicsnemo_mgn_lung_motion_data/g; s/\bDownloadDukeHeart4DLabelmapsData\b/download_duke_heart_4d_labelmaps_data/g; s/\bVerifyDukeHeart4DLabelmapsData\b/verify_duke_heart_4d_labelmaps_data/g; s/\bDownloadSlicerHeartCTData\b/download_slicer_heart_ct_data/g; s/\bDownloadKCLHeartModelData\b/download_kcl_heart_model_data/g; s/\bVerifySlicerHeartCTData\b/verify_slicer_heart_ct_data/g; s/\bVerifyKCLHeartModelData\b/verify_kcl_heart_model_data/g; s/\bDownloadCHOPValve4DData\b/download_chop_valve_4d_data/g; s/\bDownloadTCIA4DLungData\b/download_tcia_4d_lung_data/g; s/\bVerifyCHOPValve4DData\b/verify_chop_valve_4d_data/g; s/\bVerifyTCIA4DLungData\b/verify_tcia_4d_lung_data/g; s/\bVerifyDirLab4DCTData\b/verify_dirlab_4dct_data/g; s/\bDownloadChestCTData\b/download_chest_ct_data/g; s/\bVerifyChestCTData\b/verify_chest_ct_data/g; s/\bFixDirLab4DCTData\b/fix_dirlab_4dct_data/g'
 ```
