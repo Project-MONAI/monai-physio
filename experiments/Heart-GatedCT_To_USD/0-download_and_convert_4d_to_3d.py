@@ -13,7 +13,7 @@ output_dir = _HERE / "results"
 output_dir.mkdir(parents=True, exist_ok=True)
 
 # Downloads TruncalValve_4DCT.seq.nrrd and splits it into slice_???.mha.
-DownloadData.DownloadSlicerHeartCTData(data_dir)
+DownloadData.download_slicer_heart_ct_data(data_dir)
 
 # %%
 # Save the mid-stroke slice as the fixed/reference image

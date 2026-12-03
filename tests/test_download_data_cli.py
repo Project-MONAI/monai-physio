@@ -32,7 +32,7 @@ def test_download_data_cli_uses_requested_directory(
         calls.append(Path(dirname))
         return Path(dirname) / DownloadData.SLICER_HEART_CT_FILENAME
 
-    monkeypatch.setattr(DownloadData, "DownloadSlicerHeartCTData", fake_download)
+    monkeypatch.setattr(DownloadData, "download_slicer_heart_ct_data", fake_download)
 
     result = download_data.main(["Slicer-Heart-CT", "--directory", str(tmp_path)])
 
@@ -51,7 +51,7 @@ def test_download_data_cli_routes_kcl_heart_model(
         calls.append(Path(dirname))
         return Path(dirname)
 
-    monkeypatch.setattr(DownloadData, "DownloadKCLHeartModelData", fake_download)
+    monkeypatch.setattr(DownloadData, "download_kcl_heart_model_data", fake_download)
 
     result = download_data.main(["KCL-Heart-Model"])
 
@@ -71,7 +71,7 @@ def test_download_data_cli_routes_chop_valve4d(
         calls.append(Path(dirname))
         return Path(dirname)
 
-    monkeypatch.setattr(DownloadData, "DownloadCHOPValve4DData", fake_download)
+    monkeypatch.setattr(DownloadData, "download_chop_valve_4d_data", fake_download)
 
     result = download_data.main(["CHOP-Valve4D"])
 
@@ -91,7 +91,7 @@ def test_download_data_cli_routes_chest_ct(
         calls.append(Path(dirname))
         return Path(dirname) / DownloadData.CHEST_CT_FILENAME
 
-    monkeypatch.setattr(DownloadData, "DownloadChestCTData", fake_download)
+    monkeypatch.setattr(DownloadData, "download_chest_ct_data", fake_download)
 
     result = download_data.main(["Chest-CT"])
 
@@ -111,7 +111,7 @@ def test_download_data_cli_routes_tcia_4d_lung(
         calls.append(Path(dirname))
         return Path(dirname)
 
-    monkeypatch.setattr(DownloadData, "DownloadTCIA4DLungData", fake_download)
+    monkeypatch.setattr(DownloadData, "download_tcia_4d_lung_data", fake_download)
 
     result = download_data.main(["TCIA-4DLung"])
 
@@ -131,7 +131,9 @@ def test_download_data_cli_routes_duke_heart_4d_labelmaps(
         calls.append(Path(dirname))
         return Path(dirname)
 
-    monkeypatch.setattr(DownloadData, "DownloadDukeHeart4DLabelmapsData", fake_download)
+    monkeypatch.setattr(
+        DownloadData, "download_duke_heart_4d_labelmaps_data", fake_download
+    )
 
     result = download_data.main(["Duke-Heart-4DLabelmaps"])
 
@@ -143,18 +145,18 @@ def test_download_data_cli_routes_duke_heart_4d_labelmaps(
 @pytest.mark.parametrize(
     ("data_name", "method_name"),
     [
-        ("PhysicsNeMo-MGN-Lung-Motion", "DownloadPhysicsNeMoMGNLungMotionData"),
+        ("PhysicsNeMo-MGN-Lung-Motion", "download_physicsnemo_mgn_lung_motion_data"),
         (
             "PhysicsNeMo-MGN-Duke-Heart-Motion",
-            "DownloadPhysicsNeMoMGNDukeHeartMotionData",
+            "download_physicsnemo_mgn_duke_heart_motion_data",
         ),
         (
             "PhysicsNeMo-PhysicsInformed-Motion-Duke-Heart",
-            "DownloadPhysicsNeMoPhysicsInformedMotionDukeHeartData",
+            "download_physicsnemo_physics_informed_motion_duke_heart_data",
         ),
         (
             "PhysicsNeMo-PhysicsInformed-Motion-Duke-Heart-Ablation",
-            "DownloadPhysicsNeMoPhysicsInformedMotionDukeHeartAblationData",
+            "download_physicsnemo_physics_informed_motion_duke_heart_ablation_data",
         ),
     ],
 )
@@ -184,20 +186,20 @@ def test_download_data_cli_routes_network_weights(
     ("download_name", "verify_name", "weights_dirname", "checkpoint"),
     [
         (
-            "DownloadPhysicsNeMoMGNDukeHeartMotionData",
-            "VerifyPhysicsNeMoMGNDukeHeartMotionData",
+            "download_physicsnemo_mgn_duke_heart_motion_data",
+            "verify_physicsnemo_mgn_duke_heart_motion_data",
             "physicsnemo_mgn_duke_heart_motion",
             "mgn_stage_model.pt",
         ),
         (
-            "DownloadPhysicsNeMoPhysicsInformedMotionDukeHeartData",
-            "VerifyPhysicsNeMoPhysicsInformedMotionDukeHeartData",
+            "download_physicsnemo_physics_informed_motion_duke_heart_data",
+            "verify_physicsnemo_physics_informed_motion_duke_heart_data",
             "physicsnemo_physics_informed_motion_duke_heart",
             "physics_informed_motion_stage_model.pt",
         ),
         (
-            "DownloadPhysicsNeMoPhysicsInformedMotionDukeHeartAblationData",
-            "VerifyPhysicsNeMoPhysicsInformedMotionDukeHeartAblationData",
+            "download_physicsnemo_physics_informed_motion_duke_heart_ablation_data",
+            "verify_physicsnemo_physics_informed_motion_duke_heart_ablation_data",
             "physicsnemo_physics_informed_motion_duke_heart_ablation",
             "physics_informed_motion_stage_model.pt",
         ),
@@ -222,5 +224,5 @@ def test_download_network_weights_skips_existing_checkpoint(
     def fail_download(*args: object, **kwargs: object) -> None:
         raise AssertionError("existing checkpoint was re-downloaded")
 
-    monkeypatch.setattr(DownloadData, "_DownloadAndExtractZip", fail_download)
+    monkeypatch.setattr(DownloadData, "_download_and_extract_zip", fail_download)
     assert getattr(DownloadData, download_name)(tmp_path) == tmp_path / weights_dirname

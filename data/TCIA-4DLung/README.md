@@ -20,7 +20,7 @@ case's phase volumes are present. Check the layout with:
 ```python
 from monai_physio import DownloadData
 
-assert DownloadData.VerifyTCIA4DLungData("data/TCIA-4DLung")
+assert DownloadData.verify_tcia_4d_lung_data("data/TCIA-4DLung")
 ```
 
 **Manual (full collection)** - the automatic download is a tutorial

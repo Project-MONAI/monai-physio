@@ -85,48 +85,52 @@ Examples:
     output_dir = Path(directory)
 
     if args.data_name == SLICER_HEART_CT:
-        data_file = DownloadData.DownloadSlicerHeartCTData(output_dir)
+        data_file = DownloadData.download_slicer_heart_ct_data(output_dir)
         print(f"Downloaded {SLICER_HEART_CT} to: {data_file}")
         return 0
 
     if args.data_name == KCL_HEART_MODEL:
-        data_dir = DownloadData.DownloadKCLHeartModelData(output_dir)
+        data_dir = DownloadData.download_kcl_heart_model_data(output_dir)
         print(f"Downloaded {KCL_HEART_MODEL} to: {data_dir}")
         return 0
 
     if args.data_name == CHOP_VALVE4D:
-        data_dir = DownloadData.DownloadCHOPValve4DData(output_dir)
+        data_dir = DownloadData.download_chop_valve_4d_data(output_dir)
         print(f"Downloaded {CHOP_VALVE4D} to: {data_dir}")
         return 0
 
     if args.data_name == CHEST_CT:
-        data_file = DownloadData.DownloadChestCTData(output_dir)
+        data_file = DownloadData.download_chest_ct_data(output_dir)
         print(f"Downloaded {CHEST_CT} to: {data_file}")
         return 0
 
     if args.data_name == TCIA_4D_LUNG:
-        data_dir = DownloadData.DownloadTCIA4DLungData(output_dir)
+        data_dir = DownloadData.download_tcia_4d_lung_data(output_dir)
         print(f"Downloaded {TCIA_4D_LUNG} to: {data_dir}")
         return 0
 
     if args.data_name == DUKE_HEART_4D_LABELMAPS:
-        data_dir = DownloadData.DownloadDukeHeart4DLabelmapsData(output_dir)
+        data_dir = DownloadData.download_duke_heart_4d_labelmaps_data(output_dir)
         print(f"Downloaded {DUKE_HEART_4D_LABELMAPS} to: {data_dir}")
         return 0
 
     if args.data_name == PHYSICSNEMO_MGN_LUNG_MOTION:
-        data_dir = DownloadData.DownloadPhysicsNeMoMGNLungMotionData(output_dir)
+        data_dir = DownloadData.download_physicsnemo_mgn_lung_motion_data(output_dir)
         print(f"Downloaded {PHYSICSNEMO_MGN_LUNG_MOTION} to: {data_dir}")
         return 0
 
     if args.data_name == PHYSICSNEMO_MGN_DUKE_HEART_MOTION:
-        data_dir = DownloadData.DownloadPhysicsNeMoMGNDukeHeartMotionData(output_dir)
+        data_dir = DownloadData.download_physicsnemo_mgn_duke_heart_motion_data(
+            output_dir
+        )
         print(f"Downloaded {PHYSICSNEMO_MGN_DUKE_HEART_MOTION} to: {data_dir}")
         return 0
 
     if args.data_name == PHYSICSNEMO_PHYSICS_INFORMED_MOTION_DUKE_HEART:
-        data_dir = DownloadData.DownloadPhysicsNeMoPhysicsInformedMotionDukeHeartData(
-            output_dir
+        data_dir = (
+            DownloadData.download_physicsnemo_physics_informed_motion_duke_heart_data(
+                output_dir
+            )
         )
         print(
             f"Downloaded {PHYSICSNEMO_PHYSICS_INFORMED_MOTION_DUKE_HEART} to: "
@@ -135,10 +139,8 @@ Examples:
         return 0
 
     if args.data_name == PHYSICSNEMO_PHYSICS_INFORMED_MOTION_DUKE_HEART_ABLATION:
-        data_dir = (
-            DownloadData.DownloadPhysicsNeMoPhysicsInformedMotionDukeHeartAblationData(
-                output_dir
-            )
+        data_dir = DownloadData.download_physicsnemo_physics_informed_motion_duke_heart_ablation_data(
+            output_dir
         )
         print(
             f"Downloaded {PHYSICSNEMO_PHYSICS_INFORMED_MOTION_DUKE_HEART_ABLATION} "
