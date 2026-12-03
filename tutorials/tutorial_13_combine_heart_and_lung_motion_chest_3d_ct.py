@@ -67,9 +67,13 @@ push stays local. Inside the organ mask the whole field passes through
 unchanged, so the parenchyma and the myocardium still follow their own
 surfaces. The sliding dies out across a 2 mm slip layer just outside the labels
 -- the pleura and the pericardium -- rather than at a step that would tear the
-warped volumes; the normal motion then fades to zero over 1.5 (lungs) or 3
-(heart) times as many millimeters as the organ's surface moves along its normal
-there.
+warped volumes; the normal motion then fades to zero on one boundary shared by
+every stage of a rhythm. ``WorkflowInferMovement.create_zero_displacement_distance_map``
+finds it: it restricts each stage once with a fade 1.5 (lungs) or 3 (heart)
+times as long as the organ's surface moves along its normal there, and takes
+the edge of everything any stage displaced. Each stage then fades, voxel by
+voxel, from the slip layer to that edge, so the zero boundary stays put while
+the organ moves.
 
 Reference stage
 ---------------
@@ -245,8 +249,10 @@ if __name__ == "__main__":
     respiratory_sigma_mm = 15.0
     cardiac_sigma_mm = 10.0
     # Length of the normal fade outside each organ, beyond its 2 mm slip layer,
-    # per millimeter the organ's surface moves along its normal. The heart's
-    # larger, faster motion is faded more gradually than the lungs'.
+    # per millimeter the organ's surface moves along its normal, in the first
+    # pass that finds each rhythm's shared fade boundary: the farthest any
+    # stage reaches with it is where every stage's motion reaches zero. The
+    # heart's larger, faster motion is faded more gradually than the lungs'.
     respiratory_distance_ratio = 1.5
     cardiac_distance_ratio = 3.0
     # Grid every deformation field is sampled on, as a fraction of the CT's own
@@ -573,9 +579,13 @@ if __name__ == "__main__":
         ``restrict_deformation_field_to_normal_falloff_outside_mask``
         against ``interior_mask``, so beyond the organ only the motion along
         those normals survives: surrounding tissue is pushed and pulled by the
-        organ without being dragged along it, fading to zero over
-        ``distance_ratio`` times as many millimeters past the slip layer as the
-        surface moves along its normal.
+        organ without being dragged along it. That motion fades to zero on one
+        boundary per direction shared by every stage, from
+        ``WorkflowInferMovement.create_zero_displacement_distance_map``: the
+        edge of everything any stage displaces when faded over
+        ``distance_ratio`` times as many millimeters past the slip layer as
+        the surface moves along its normal. Building it rebuilds and
+        restricts each stage's fields once more first.
         The mask arrives in the reference
         frame, which is the frame the forward field is indexed in; the inverse
         field is indexed in the stage's own frame, so the mask is resampled into
@@ -597,6 +607,19 @@ if __name__ == "__main__":
         restrict = (
             transform_tools.restrict_deformation_field_to_normal_falloff_outside_mask
         )
+        zero_displacement_maps = {
+            direction: infer.create_zero_displacement_distance_map(
+                shape_parameters=coefficients_file,
+                stages=stages,
+                reference_image=deformation_grid,
+                fitted_reference_mesh=fitted_reference_mesh_file,
+                exterior_mask=interior_mask,
+                smoothing_sigma_mm=sigma_mm,
+                distance_ratio_from_normal_only_to_zero_displacement=distance_ratio,
+                direction=direction,
+            )
+            for direction in directions
+        }
         for stage in stages:
             fields = {
                 direction: infer.create_deformation_field(
@@ -642,7 +665,7 @@ if __name__ == "__main__":
                     smoothed_forward.GetDisplacementField(),
                     forward_normals.GetDisplacementField(),
                     interior_mask,
-                    distance_ratio_from_normal_only_to_zero_displacement=distance_ratio,
+                    zero_displacement_distance_map=zero_displacement_maps["forward"],
                 )
             )
 
@@ -667,7 +690,7 @@ if __name__ == "__main__":
                     transform_tools.transform_image(
                         interior_mask, unrestricted_inverse, deformation_grid
                     ),
-                    distance_ratio_from_normal_only_to_zero_displacement=distance_ratio,
+                    zero_displacement_distance_map=zero_displacement_maps["inverse"],
                 )
             )
 

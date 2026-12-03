@@ -205,6 +205,7 @@ class WorkflowInferMovement(MONAIPhysioBase):
         mm_to_normal_only_displacement: float = 2.0,
         distance_ratio_from_normal_only_to_zero_displacement: float = 1.5,
         return_transforms: bool = True,
+        zero_displacement_distance_map: Optional[itk.Image] = None,
     ) -> dict[str, Any]:
         """Predict one subject across a whole time series and write its geometry.
 
@@ -259,6 +260,11 @@ class WorkflowInferMovement(MONAIPhysioBase):
                 images and meshes are sufficient: dense working fields and warped
                 image buffers are released before the next stage. Meshes and
                 output paths remain available, and progress spans the whole series.
+            zero_displacement_distance_map: Passed to that restriction, so
+                every stage fades to zero on one shared boundary instead of
+                with the distance ratio; build it once for all the stages with
+                :meth:`create_zero_displacement_distance_map`. Ignored when
+                ``exterior_mask`` is omitted.
 
         Returns:
             Dict with ``stages``, ``predicted_surfaces``, ``warped_images``,
@@ -324,41 +330,23 @@ class WorkflowInferMovement(MONAIPhysioBase):
                     stage_start + 0.05 * stage_share,
                     f"{label}: creating deformation field",
                 )
-                field = self.create_deformation_field(
+                # Only the transform is kept: holding the stage mask too would
+                # keep it alive into the next stage.
+                transform = self._stage_transform(
+                    transform_tools,
                     shape_parameters=shape_parameters,
                     stage=stage,
                     reference_image=reference_image,
                     fitted_reference_mesh=fitted_reference_mesh,
                     direction="inverse",
-                )
-                transform = transform_tools.smooth_deformation_field_transform(
-                    field["deformation_field"],
-                    sigma=smoothing_sigma_mm,
-                    weight_image=field["weight_image"],
-                )
-                if exterior_mask is not None:
-                    # The inverse field is indexed in the stage's own frame, so
-                    # the reference-frame mask is resampled into it first
-                    # through the unrestricted transform, exactly as the
-                    # normal image (also on the reference grid) needs to be
-                    # spread the same way the deformation field itself was.
-                    stage_mask = transform_tools.transform_image(
-                        exterior_mask, transform, reference_image
-                    )
-                    stage_normals = transform_tools.smooth_deformation_field_transform(
-                        field["normal_image"],
-                        sigma=smoothing_sigma_mm,
-                        weight_image=field["weight_image"],
-                    )
-                    transform = transform_tools.restrict_deformation_field_to_normal_falloff_outside_mask(
-                        transform.GetDisplacementField(),
-                        stage_normals.GetDisplacementField(),
-                        stage_mask,
-                        mm_to_normal_only_displacement,
-                        distance_ratio_from_normal_only_to_zero_displacement,
-                    )
-                    del stage_mask, stage_normals
-                del field
+                    smoothing_sigma_mm=smoothing_sigma_mm,
+                    exterior_mask=exterior_mask,
+                    mm_to_normal_only_displacement=mm_to_normal_only_displacement,
+                    distance_ratio_from_normal_only_to_zero_displacement=(
+                        distance_ratio_from_normal_only_to_zero_displacement
+                    ),
+                    zero_displacement_distance_map=zero_displacement_distance_map,
+                )[0]
                 if return_transforms:
                     transforms.append(transform)
                 self._report_progress(
@@ -403,6 +391,167 @@ class WorkflowInferMovement(MONAIPhysioBase):
             "usd_file": usd_file,
             "stage_meshes": stage_meshes,
         }
+
+    def create_zero_displacement_distance_map(
+        self,
+        shape_parameters: Path,
+        stages: Sequence[float],
+        reference_image: itk.Image,
+        fitted_reference_mesh: Path,
+        exterior_mask: itk.Image,
+        smoothing_sigma_mm: float = 10.0,
+        mm_to_normal_only_displacement: float = 2.0,
+        distance_ratio_from_normal_only_to_zero_displacement: float = 1.5,
+        displaced_threshold_mm: float = 0.01,
+        direction: Literal["forward", "inverse"] = "inverse",
+    ) -> itk.Image:
+        """Build the boundary every stage's exterior motion fades to zero on.
+
+        Each stage's field is built and restricted exactly as
+        :meth:`process_time_series` does without a map -- fading with
+        ``distance_ratio_from_normal_only_to_zero_displacement`` -- and the
+        voxels it displaces by more than ``displaced_threshold_mm``, together
+        with the organ itself, are added to a union over all ``stages``. The
+        result is :meth:`ProcessTransforms.interior_distance_map` of that
+        union. Pass it to :meth:`process_time_series` (or to
+        :meth:`ProcessTransforms.restrict_deformation_field_to_normal_falloff_outside_mask`)
+        as ``zero_displacement_distance_map``: every stage then fades to zero
+        on the same boundary, the farthest any stage reaches, instead of on
+        one that moves with each stage's own displacement.
+
+        The fields are not kept; the second pass rebuilds them, which bounds
+        memory at one stage's fields at the cost of building each twice.
+
+        Args:
+            shape_parameters: JSON file with the subject PCA coefficient vector.
+            stages: Every stage the map is to serve.
+            reference_image: Grid the fields are rasterized on.
+            fitted_reference_mesh: The subject's fitted reference mesh.
+            exterior_mask: Binary or label image on ``reference_image``'s grid
+                marking the organ, in the reference frame.
+            smoothing_sigma_mm: Gaussian sigma that spreads each stage's
+                surface field; use the value the second pass uses.
+            mm_to_normal_only_displacement: Slip-layer thickness; use the
+                value the second pass uses.
+            distance_ratio_from_normal_only_to_zero_displacement: Fade length
+                per millimeter of normal displacement each stage is first
+                restricted with; it sets how far the union reaches.
+            displaced_threshold_mm: Displacement a voxel must exceed to count
+                as displaced; it keeps out the tail the restriction's final
+                one-voxel averaging leaves past its fade.
+            direction: ``"inverse"`` (the field :meth:`process_time_series`
+                warps images with, indexed in each stage's frame) or
+                ``"forward"`` (indexed in the reference frame).
+
+        Returns:
+            itk.Image: Distance map on ``reference_image``'s grid.
+
+        Raises:
+            ValueError: If ``stages`` is empty.
+        """
+        if not stages:
+            raise ValueError("create_zero_displacement_distance_map needs a stage.")
+        transform_tools = ProcessTransforms(log_level=self.log_level)
+        self.log_section("ZERO-DISPLACEMENT BOUNDARY [%s]", Path(shape_parameters).stem)
+        self._start_progress("Shared fade boundary starting")
+        union: Optional[np.ndarray] = None
+        for index, stage in enumerate(stages):
+            self._report_progress(
+                index / len(stages),
+                f"Shared fade boundary: stage {stage:.3f} ({index + 1}/{len(stages)})",
+            )
+            transform, stage_mask = self._stage_transform(
+                transform_tools,
+                shape_parameters=shape_parameters,
+                stage=stage,
+                reference_image=reference_image,
+                fitted_reference_mesh=fitted_reference_mesh,
+                direction=direction,
+                smoothing_sigma_mm=smoothing_sigma_mm,
+                exterior_mask=exterior_mask,
+                mm_to_normal_only_displacement=mm_to_normal_only_displacement,
+                distance_ratio_from_normal_only_to_zero_displacement=(
+                    distance_ratio_from_normal_only_to_zero_displacement
+                ),
+                zero_displacement_distance_map=None,
+            )
+            displaced = transform_tools.displaced_voxel_mask(
+                transform.GetDisplacementField(), displaced_threshold_mm
+            ) | (itk.array_from_image(stage_mask) > 0.5)
+            union = displaced if union is None else union | displaced
+            del transform, stage_mask, displaced
+        assert union is not None
+        self.log_info(
+            "Shared fade boundary encloses %d voxels over %d stages",
+            int(union.sum()),
+            len(stages),
+        )
+        distance_map = transform_tools.interior_distance_map(union, reference_image)
+        self._report_progress(1.0, "Shared fade boundary complete")
+        return distance_map
+
+    def _stage_transform(
+        self,
+        transform_tools: ProcessTransforms,
+        *,
+        shape_parameters: Path,
+        stage: float,
+        reference_image: itk.Image,
+        fitted_reference_mesh: Path,
+        direction: Literal["forward", "inverse"],
+        smoothing_sigma_mm: float,
+        exterior_mask: Optional[itk.Image],
+        mm_to_normal_only_displacement: float,
+        distance_ratio_from_normal_only_to_zero_displacement: float,
+        zero_displacement_distance_map: Optional[itk.Image],
+    ) -> tuple[itk.DisplacementFieldTransform, Optional[itk.Image]]:
+        """Build one stage's dense transform, restricted outside ``exterior_mask``.
+
+        Returns the transform and the organ mask in the frame the field is
+        indexed in (``None`` without ``exterior_mask``).
+        """
+        field = self.create_deformation_field(
+            shape_parameters=shape_parameters,
+            stage=stage,
+            reference_image=reference_image,
+            fitted_reference_mesh=fitted_reference_mesh,
+            direction=direction,
+        )
+        transform = transform_tools.smooth_deformation_field_transform(
+            field["deformation_field"],
+            sigma=smoothing_sigma_mm,
+            weight_image=field["weight_image"],
+        )
+        if exterior_mask is None:
+            return transform, None
+        if direction == "inverse":
+            # The inverse field is indexed in the stage's own frame, so the
+            # reference-frame mask is resampled into it first through the
+            # unrestricted transform.
+            stage_mask = transform_tools.transform_image(
+                exterior_mask, transform, reference_image
+            )
+        else:
+            stage_mask = exterior_mask
+        # The normal image (also on the reference grid) is spread the same way
+        # the deformation field itself was.
+        stage_normals = transform_tools.smooth_deformation_field_transform(
+            field["normal_image"],
+            sigma=smoothing_sigma_mm,
+            weight_image=field["weight_image"],
+        )
+        del field
+        restricted = (
+            transform_tools.restrict_deformation_field_to_normal_falloff_outside_mask(
+                transform.GetDisplacementField(),
+                stage_normals.GetDisplacementField(),
+                stage_mask,
+                mm_to_normal_only_displacement,
+                distance_ratio_from_normal_only_to_zero_displacement,
+                zero_displacement_distance_map,
+            )
+        )
+        return restricted, stage_mask
 
     def create_deformation_field(
         self,
