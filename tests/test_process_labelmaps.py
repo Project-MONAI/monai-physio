@@ -30,7 +30,7 @@ class TestProcessLabelmaps:
         labelmap = itk.image_from_array(arr)
         labelmap.SetSpacing([1.0, 1.0, 1.0])
 
-        mask = labelmap_tools.convert_labelmap_to_mask(labelmap, dilation_in_mm=0.0)
+        mask = labelmap_tools.convert_labelmap_to_mask(labelmap, mask_dilation_mm=0.0)
         mask_arr = itk.array_from_image(mask)
 
         assert set(np.unique(mask_arr).tolist()) == {0, 1}
@@ -38,14 +38,16 @@ class TestProcessLabelmaps:
         assert mask_arr[2, 2, 2] == 1
 
     def test_dilation_grows_mask(self, labelmap_tools: ProcessLabelmaps) -> None:
-        """Positive dilation_in_mm grows the mask but keeps the seed voxel."""
+        """Positive mask_dilation_mm grows the mask but keeps the seed voxel."""
         arr = np.zeros((5, 5, 5), dtype=np.uint8)
         arr[2, 2, 2] = 3
         labelmap = itk.image_from_array(arr)
-        # Unit isotropic spacing so dilation_in_mm == voxel radius.
+        # Unit isotropic spacing so mask_dilation_mm == voxel radius.
         labelmap.SetSpacing([1.0, 1.0, 1.0])
 
-        dilated = labelmap_tools.convert_labelmap_to_mask(labelmap, dilation_in_mm=1.0)
+        dilated = labelmap_tools.convert_labelmap_to_mask(
+            labelmap, mask_dilation_mm=1.0
+        )
         dilated_arr = itk.array_from_image(dilated)
 
         assert int(dilated_arr.sum()) > 1
@@ -64,7 +66,7 @@ class TestProcessLabelmaps:
         labelmap.SetSpacing([5.0, 1.0, 1.0])
 
         dilated = itk.array_from_image(
-            labelmap_tools.convert_labelmap_to_mask(labelmap, dilation_in_mm=5.0)
+            labelmap_tools.convert_labelmap_to_mask(labelmap, mask_dilation_mm=5.0)
         )
 
         # Z axis (numpy axis 0) reaches 5 voxels out; X axis (numpy axis 2)
@@ -86,7 +88,7 @@ class TestProcessLabelmaps:
 
         mask_arr = itk.array_from_image(
             labelmap_tools.convert_labelmap_to_mask(
-                labelmap, dilation_in_mm=0.0, exclude_labels=[7]
+                labelmap, mask_dilation_mm=0.0, exclude_labels=[7]
             )
         )
 
@@ -104,7 +106,7 @@ class TestProcessLabelmaps:
         labelmap.SetSpacing([0.5, 1.0, 2.0])
         labelmap.SetOrigin([10.0, -5.0, 3.0])
 
-        mask = labelmap_tools.convert_labelmap_to_mask(labelmap, dilation_in_mm=0.0)
+        mask = labelmap_tools.convert_labelmap_to_mask(labelmap, mask_dilation_mm=0.0)
 
         assert list(mask.GetSpacing()) == [0.5, 1.0, 2.0]
         assert list(mask.GetOrigin()) == [10.0, -5.0, 3.0]

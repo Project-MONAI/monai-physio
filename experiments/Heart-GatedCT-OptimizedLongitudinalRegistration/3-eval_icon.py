@@ -212,7 +212,7 @@ for subject_id in test_subjects:
     else:
         fixed_labelmap = itk.imread(str(fixed_labelmap_path))
         fixed_mask = labelmap_tools.convert_labelmap_to_mask(
-            fixed_labelmap, dilation_in_mm=3.0
+            fixed_labelmap, mask_dilation_mm=3.0
         )
         itk.imwrite(fixed_mask, str(fixed_mask_path), compression=True)
     fixed_landmarks = landmark_tools.read_landmarks_3dslicer(
@@ -243,7 +243,7 @@ for subject_id in test_subjects:
     for i, p in enumerate(mask_files):
         if not p.exists():
             mask = labelmap_tools.convert_labelmap_to_mask(
-                moving_labelmaps[i], dilation_in_mm=3.0
+                moving_labelmaps[i], mask_dilation_mm=3.0
             )
             itk.imwrite(mask, str(p), compression=True)
             moving_masks.append(mask)

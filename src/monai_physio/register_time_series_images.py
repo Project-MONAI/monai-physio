@@ -97,7 +97,7 @@ class RegisterTimeSeriesImages(RegisterImagesBase):
 
         self.transform_tools: ProcessTransforms = ProcessTransforms()
 
-    def set_mask_dilation(self, mask_dilation_mm: float) -> None:
+    def set_mask_dilation_mm(self, mask_dilation_mm: float) -> None:
         """Set the dilation of the fixed and moving image masks.
 
         This passes through to the underlying registration method.
@@ -233,7 +233,7 @@ class RegisterTimeSeriesImages(RegisterImagesBase):
 
         self.registrar.set_fixed_image(self.fixed_image)
         self.registrar.set_modality(self.modality)
-        self.registrar.set_mask_dilation(self.mask_dilation_mm)
+        self.registrar.set_mask_dilation_mm(self.mask_dilation_mm)
         self.registrar.set_fixed_mask(self.fixed_mask)
         self.registrar.set_fixed_labelmap(self.fixed_labelmap)
 

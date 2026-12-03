@@ -313,7 +313,7 @@ Examples:
 
         # Configure registration parameters
         workflow.set_modality(args.modality)
-        workflow.set_mask_dilation(args.mask_dilation_mm)
+        workflow.set_mask_dilation_mm(args.mask_dilation_mm)
 
         if fixed_mask is not None:
             workflow.set_fixed_mask(fixed_mask)

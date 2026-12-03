@@ -188,7 +188,7 @@ class RegisterImagesBase(MONAIPhysioBase):
         self.loss = None
         self.moving_image_registered = None
 
-    def set_mask_dilation(self, mask_dilation_mm: float) -> None:
+    def set_mask_dilation_mm(self, mask_dilation_mm: float) -> None:
         """Set the dilation of the fixed and moving image masks.
 
         Args:
@@ -227,7 +227,7 @@ class RegisterImagesBase(MONAIPhysioBase):
             raise ValueError("Fixed image must be set before setting a fixed mask.")
 
         self.fixed_mask = self.labelmap_tools.convert_labelmap_to_mask(
-            fixed_mask, dilation_in_mm=self.mask_dilation_mm
+            fixed_mask, mask_dilation_mm=self.mask_dilation_mm
         )
         self.fixed_mask.CopyInformation(self.fixed_image)
 
@@ -372,7 +372,7 @@ class RegisterImagesBase(MONAIPhysioBase):
         new_moving_mask = moving_mask
         if moving_mask is not None:
             new_moving_mask = self.labelmap_tools.convert_labelmap_to_mask(
-                moving_mask, dilation_in_mm=self.mask_dilation_mm
+                moving_mask, mask_dilation_mm=self.mask_dilation_mm
             )
             new_moving_mask.CopyInformation(moving_image)
 

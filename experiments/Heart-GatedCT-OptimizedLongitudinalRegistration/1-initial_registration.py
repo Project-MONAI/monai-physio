@@ -159,7 +159,7 @@ def load_or_derive_mask(labelmap: itk.Image, mask_path: Path) -> itk.Image:
         return itk.imread(str(mask_path))
     mask = labelmap_tools.convert_labelmap_to_mask(
         labelmap,
-        dilation_in_mm=mask_dilation_mm,
+        mask_dilation_mm=mask_dilation_mm,
         exclude_labels=[1, 2, 3, 4],
         # Interior chambers of the heart: LV, RV, LA, RA
     )
@@ -475,7 +475,7 @@ for subject_index, subject_id in enumerate(cohort):
                     if icon_weights_path is not None:
                         reg.set_weights_path(str(icon_weights_path))
                 reg.set_modality("ct")
-                reg.set_mask_dilation(0)  # Already dilated
+                reg.set_mask_dilation_mm(0)  # Already dilated
                 reg.set_fixed_image(fixed_image)
                 if use_mask:
                     reg.set_fixed_mask(fixed_mask)

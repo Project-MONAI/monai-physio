@@ -1050,7 +1050,7 @@ class WorkflowFitStatisticalModelToPatient(MONAIPhysioBase):
         template_labelmap.CopyInformation(propagated_labelmap)
 
         template_mask = self.labelmap_tools.convert_labelmap_to_mask(
-            template_labelmap, dilation_in_mm=self.mask_dilation_mm
+            template_labelmap, mask_dilation_mm=self.mask_dilation_mm
         )
 
         patient_mask = self.contour_tools.create_mask_from_mesh(
@@ -1058,7 +1058,7 @@ class WorkflowFitStatisticalModelToPatient(MONAIPhysioBase):
             self.patient_image,
         )
         patient_mask = self.labelmap_tools.convert_labelmap_to_mask(
-            patient_mask, dilation_in_mm=self.mask_dilation_mm
+            patient_mask, mask_dilation_mm=self.mask_dilation_mm
         )
 
         self.registrar_Greedy.set_fixed_image(self.patient_image)

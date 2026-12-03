@@ -302,7 +302,7 @@ def test_s2_ac4_mask_labelmap_policy(known_shift_case: KnownShiftCase) -> None:
         registrar = RegisterImagesFireants()
         registrar.set_modality("ct")
         registrar.set_transform_type("Affine")
-        registrar.set_mask_dilation(0.0)
+        registrar.set_mask_dilation_mm(0.0)
         registrar.set_number_of_iterations([200, 100, 50])
         registrar.set_fixed_image(known_shift_case.fixed)
         if masked:
