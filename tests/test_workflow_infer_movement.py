@@ -131,6 +131,68 @@ def test_time_series_can_release_dense_fields_between_stages(
         )
 
 
+def test_zero_displacement_map_covers_every_stage_and_feeds_the_series(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The shared boundary encloses what every stage displaces and the organ.
+
+    Same 16-cubed stub warp as above. The union the map is built from must
+    contain each stage's own displaced voxels under the distance ratio and the
+    organ mask, and the series must then run with the map.
+    """
+    mesh = pv.Octahedron(radius=3)
+    mesh_file = tmp_path / "fitted.vtp"
+    mesh.save(str(mesh_file))
+    coeff_file = tmp_path / "subject.json"
+    coeff_file.write_text(json.dumps([0.0, 0.0]), encoding="utf-8")
+    values = np.indices((16, 16, 16)).sum(axis=0).astype(np.float32)
+    image = itk.image_from_array(values)
+    image.SetOrigin([-8.0, -8.0, -8.0])
+    mask = itk.image_from_array((values < 24).astype(np.uint8))
+    mask.CopyInformation(image)
+    workflow = WorkflowInferMovement(cast(Any, _StubInference(mesh, tmp_path)))
+    options: dict[str, Any] = {
+        "shape_parameters": coeff_file,
+        "stages": [0.0, 0.5, 1.0],
+        "fitted_reference_mesh": mesh_file,
+        "reference_image": image,
+        "smoothing_sigma_mm": 2.0,
+        "exterior_mask": mask,
+    }
+    by_ratio = workflow.process_time_series(
+        output_directory=tmp_path / "ratio", **options
+    )
+
+    unions: list[np.ndarray] = []
+    interior_distance_map = ProcessTransforms.interior_distance_map
+
+    def capture(self: ProcessTransforms, union: Any, reference: Any) -> itk.Image:
+        unions.append(union)
+        return interior_distance_map(self, union, reference)
+
+    monkeypatch.setattr(ProcessTransforms, "interior_distance_map", capture)
+    progress: list[float] = []
+    workflow.set_progress_callback(lambda f, m: progress.append(f))
+    distance_map = workflow.create_zero_displacement_distance_map(**options)
+    assert progress[-1] == 1.0
+    assert len(unions) == 1
+    union = unions[0]
+    assert np.all(union[itk.array_from_image(mask) > 0])
+    for transform in by_ratio["transforms"]:
+        displaced = ProcessTransforms.displaced_voxel_mask(
+            transform.GetDisplacementField()
+        )
+        assert np.all(union[displaced])
+    assert np.all(itk.array_from_image(distance_map)[~union] == 0.0)
+
+    by_map = workflow.process_time_series(
+        output_directory=tmp_path / "map",
+        zero_displacement_distance_map=distance_map,
+        **options,
+    )
+    assert len(by_map["warped_images"]) == 3
+
+
 def test_process_time_series_reports_each_stage_and_usd(tmp_path: Path) -> None:
     sphere = pv.Sphere(radius=6.0, theta_resolution=16, phi_resolution=16)
     mesh_file = tmp_path / "fitted.vtp"
