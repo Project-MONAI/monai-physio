@@ -243,7 +243,8 @@ pytest tests/ --run-all
 Coverage reports are:
 1. Uploaded to Codecov (if configured)
 2. Stored as artifacts for 7 days
-3. Available as HTML reports in the `htmlcov/` directory
+3. Written as HTML to `htmlcov/` when pytest runs with `--cov=monai_physio
+   --cov-report=html`, as CI does; plain local `pytest` runs skip coverage
 
 ## Troubleshooting
 

@@ -375,13 +375,11 @@ reportMissingImports = false
 
 [tool.pytest.ini_options]
 minversion = "7.0"
+# Coverage is opt-in (--cov=monai_physio, as CI passes it) so that running a
+# single test does not also rewrite htmlcov/ and coverage.xml.
 addopts = [
   "--strict-markers",
   "--strict-config",
-  "--cov=monai_physio",
-  "--cov-report=term-missing",
-  "--cov-report=html",
-  "--cov-report=xml",
 ]
 testpaths = ["tests"]
 pythonpath = [".", "tutorials"]
