@@ -43,7 +43,7 @@ from .monai_physio_base import MONAIPhysioBase
 from .process_physicsnemo import (
     DistributedContext,
     PhaseSampleDataset,
-    ProcessPhysicsNemo,
+    ProcessPhysicsNeMo,
     SubjectManifest,
     _Sample,
 )
@@ -176,7 +176,7 @@ class WorkflowTrainPhysicsNeMo(MONAIPhysioBase):
 
         # Picks up torchrun, SLURM or OpenMPI, and reports one rank of one when
         # the process was started without any of them.
-        context = ProcessPhysicsNemo.distributed_context()
+        context = ProcessPhysicsNeMo.distributed_context()
 
         output_dir = self._resolve_output_dir(context)
         if context.is_main:
@@ -263,7 +263,7 @@ class WorkflowTrainPhysicsNeMo(MONAIPhysioBase):
 
         def _load(paths: list[Path], split: str) -> None:
             for manifest_path in paths:
-                manifest: SubjectManifest = ProcessPhysicsNemo.parse_manifest(
+                manifest: SubjectManifest = ProcessPhysicsNeMo.parse_manifest(
                     manifest_path
                 )
                 if manifest.subject_id in subjects:
@@ -281,7 +281,7 @@ class WorkflowTrainPhysicsNeMo(MONAIPhysioBase):
                     )
                 subjects[manifest.subject_id] = {
                     "split": split,
-                    "pca_coeffs": ProcessPhysicsNemo.load_pca_coefficients(
+                    "pca_coeffs": ProcessPhysicsNeMo.load_pca_coefficients(
                         manifest.pca_coefficients
                     ),
                     "target_array": manifest.target_array,
@@ -376,7 +376,7 @@ class WorkflowTrainPhysicsNeMo(MONAIPhysioBase):
             if data["split"] != "train":
                 continue
             for phase in data["phases"]:
-                values = ProcessPhysicsNemo.load_target_array(
+                values = ProcessPhysicsNeMo.load_target_array(
                     phase.mesh, data["target_array"]
                 )
                 if values.shape[0] != n_points:

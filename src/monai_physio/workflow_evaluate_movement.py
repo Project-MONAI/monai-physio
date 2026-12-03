@@ -41,7 +41,7 @@ import pyvista as pv
 from .evaluate_movement_base import EvaluateMovementBase, MovementGroundTruth
 from .monai_physio_base import MONAIPhysioBase
 from .process_mesh_kernels import ProcessMeshKernels
-from .process_physicsnemo import ProcessPhysicsNemo
+from .process_physicsnemo import ProcessPhysicsNeMo
 from .process_surface_mesh import ProcessSurfaceMesh
 from .report_evaluate_movement import ReportEvaluateMovement
 from .workflow_infer_movement import WorkflowInferMovement
@@ -759,7 +759,7 @@ class WorkflowEvaluateMovement(MONAIPhysioBase):
         inference = self.movement_workflow.inference_workflow
         checkpoint = Path(inference.checkpoint_file)
         info = checkpoint.stat()
-        coefficients = ProcessPhysicsNemo.load_pca_coefficients(shape_parameters)
+        coefficients = ProcessPhysicsNeMo.load_pca_coefficients(shape_parameters)
         provenance: dict[str, Any] = {
             "case_id": case_id,
             "shape_parameters_file": str(shape_parameters),

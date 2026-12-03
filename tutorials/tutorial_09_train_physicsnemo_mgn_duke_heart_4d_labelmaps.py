@@ -86,7 +86,7 @@ from parameters_duke_heart_4d_labelmaps import DUKE_HEART_4D_LABELMAPS
 from monai_physio import (
     EvaluateMovementDukeHeart,
     MONAIPhysioBase,
-    ProcessPhysicsNemo,
+    ProcessPhysicsNeMo,
     ProcessTests,
     TrainPhysicsNeMoMGN,
     WorkflowInferMovement,
@@ -129,7 +129,7 @@ def _write_case_manifest(
         logger.log_warning("Skipping %s: missing %s", case_id, "; ".join(missing))
         return None
 
-    manifest_path: Path = ProcessPhysicsNemo.write_manifest(
+    manifest_path: Path = ProcessPhysicsNeMo.write_manifest(
         subject_id=case_id,
         fitted_reference_mesh=fitted_reference_mesh_file,
         pca_coefficients=pca_file,

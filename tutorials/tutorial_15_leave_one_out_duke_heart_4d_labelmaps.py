@@ -112,7 +112,7 @@ from monai_physio import (
     DistributedContext,
     EvaluateMovementDukeHeart,
     MONAIPhysioBase,
-    ProcessPhysicsNemo,
+    ProcessPhysicsNeMo,
     ProcessSurfaceMesh,
     TrainPhysicsNeMoMGN,
     WorkflowCreateMeanSurface,
@@ -366,7 +366,7 @@ if __name__ == "__main__":
     # Under torchrun / SLURM / mpirun this is one rank of many; started plainly
     # it reports a world of one and every branch below collapses to a single
     # process.
-    context = ProcessPhysicsNemo.distributed_context()
+    context = ProcessPhysicsNeMo.distributed_context()
 
     data_dir = DUKE_HEART_4D_LABELMAPS.hold_out_directory(test_mode=False)
     number_of_pca_components = DUKE_HEART_4D_LABELMAPS.pca_components(test_mode=False)
@@ -643,7 +643,7 @@ if __name__ == "__main__":
         for case_id in _rank_share(case_ids, context):
             case_fit_dir = fits_dir / case_id
             phase_files = sorted(case_fit_dir.glob(PHASE_SURFACE_PATTERN))
-            ProcessPhysicsNemo.write_manifest(
+            ProcessPhysicsNeMo.write_manifest(
                 subject_id=case_id,
                 fitted_reference_mesh=case_fit_dir / f"{case_id}_ssm_surface.vtp",
                 pca_coefficients=case_fit_dir / f"{case_id}_ssm_pca_coefficients.json",

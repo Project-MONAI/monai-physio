@@ -84,7 +84,7 @@ dependencies = [
   # monai-physio attempt that build whenever no matching wheel was
   # preinstalled. The user installs the build matching their torch, as
   # PhysicsNeMo's own "gnns" extra expects; see the installation guide and
-  # ProcessPhysicsNemo.import_meshgraphnet, which reports it missing.
+  # ProcessPhysicsNeMo.import_meshgraphnet, which reports it missing.
   #
   # Capped below 2.3: nvidia-physicsnemo 2.3 requires torch>=2.13, so with
   # an older user-installed torch (e.g. 2.11, the newest with torch-scatter

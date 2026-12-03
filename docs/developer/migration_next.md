@@ -264,3 +264,56 @@ count by the image spacing.
 git grep -lzI --untracked -E 'dilation_in_mm=|\.set_mask_dilation\(' | xargs -0 -r sed -b -i -E 's/\bdilation_in_mm=/mask_dilation_mm=/g; s/\.set_mask_dilation\(/.set_mask_dilation_mm(/g'
 git grep -n --untracked 'mask_dilation_radius'
 ```
+
+## Name casing - ProcessPhysicsNeMo, lowercase ICON and Greedy names and flags
+
+**Change:**
+
+| Old | New |
+| --- | --- |
+| `ProcessPhysicsNemo` | `ProcessPhysicsNeMo` (module `process_physicsnemo` unchanged) |
+| `WorkflowFitStatisticalModelToPatient.process(use_ICON_registration_refinement=...)` and its attribute | `use_icon_registration_refinement` |
+| `WorkflowFitStatisticalModelToPatient.register_labelmap_to_image(use_ICON_refinement=...)` | `use_icon_refinement` |
+| `.registrar_ICON`, `.registrar_Greedy` (`WorkflowFitStatisticalModelToPatient`, `RegisterModelsDistanceMaps`) | `.registrar_icon`, `.registrar_greedy` |
+| `ProcessImages.imreadVD3`, `.imwriteVD3` | `imread_vd3`, `imwrite_vd3` |
+| CLI `--use-ICON-refinement` (`monai-physio-fit-statistical-model-to-patient`) | `--use-icon-refinement` |
+| CLI `--Greedy-iterations`, `--ICON-iterations` (`monai-physio-reconstruct-4d`) | `--greedy-iterations`, `--icon-iterations` |
+
+The `--method` values `Greedy`, `ICON` and `Greedy_ICON` are unchanged.
+
+**Why:** every other PhysicsNeMo class is spelled `...PhysicsNeMo...`, and
+Python names and CLI flags are otherwise lowercase; the exceptions had to be
+remembered one by one.
+
+**Before**
+
+```python
+from monai_physio import ProcessPhysicsNemo
+
+workflow.registrar_ICON.set_number_of_iterations(50)
+result = workflow.process(use_ICON_registration_refinement=True)
+```
+
+```bash
+monai-physio-reconstruct-4d ... --Greedy-iterations 30 15 7 3 --ICON-iterations 20
+```
+
+**After**
+
+```python
+from monai_physio import ProcessPhysicsNeMo
+
+workflow.registrar_icon.set_number_of_iterations(50)
+result = workflow.process(use_icon_registration_refinement=True)
+```
+
+```bash
+monai-physio-reconstruct-4d ... --greedy-iterations 30 15 7 3 --icon-iterations 20
+```
+
+**Automated conversion:** run from the root of the code to convert (GNU sed,
+as for the entries above):
+
+```bash
+git grep -lzI --untracked -E 'ProcessPhysicsNemo|use_ICON_|registrar_ICON|registrar_Greedy|use-ICON-refinement|Greedy[-_]iterations|ICON[-_]iterations|imreadVD3|imwriteVD3' | xargs -0 -r sed -b -i -E 's/\bProcessPhysicsNemo\b/ProcessPhysicsNeMo/g; s/\buse_ICON_registration_refinement\b/use_icon_registration_refinement/g; s/\buse_ICON_refinement\b/use_icon_refinement/g; s/\bregistrar_ICON\b/registrar_icon/g; s/\bregistrar_Greedy\b/registrar_greedy/g; s/--use-ICON-refinement/--use-icon-refinement/g; s/--Greedy-iterations/--greedy-iterations/g; s/--ICON-iterations/--icon-iterations/g; s/\bargs\.Greedy_iterations\b/args.greedy_iterations/g; s/\bargs\.ICON_iterations\b/args.icon_iterations/g; s/\bimreadVD3\b/imread_vd3/g; s/\bimwriteVD3\b/imwrite_vd3/g'
+```

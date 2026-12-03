@@ -229,7 +229,7 @@ For ICON registration:
 - Verify average surface looks reasonable before step 3
 - If Greedy affine fails, check input mesh quality and topology
 - If ICON deformable quality is poor, increase the iteration count on the
-  registrar's ICON instance: `registrar.registrar_ICON.set_number_of_iterations(...)`
+  registrar's ICON instance: `registrar.registrar_icon.set_number_of_iterations(...)`
 
 ### Import Errors
 - Ensure all MONAI Physio dependencies are installed

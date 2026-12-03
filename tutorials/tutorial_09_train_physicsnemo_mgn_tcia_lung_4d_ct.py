@@ -102,7 +102,7 @@ from parameters_tcia_lung_4d_ct import TCIA_LUNG_4D_CT
 from monai_physio import (
     EvaluateMovementLung,
     MONAIPhysioBase,
-    ProcessPhysicsNemo,
+    ProcessPhysicsNeMo,
     ProcessTests,
     TrainPhysicsNeMoMGN,
     WorkflowInferMovement,
@@ -141,7 +141,7 @@ def _write_case_manifest(
         logger.log_warning("Skipping %s: missing %s", case_id, "; ".join(missing))
         return None
 
-    manifest_path: Path = ProcessPhysicsNemo.write_manifest(
+    manifest_path: Path = ProcessPhysicsNeMo.write_manifest(
         subject_id=case_id,
         fitted_reference_mesh=fitted_reference_mesh_file,
         pca_coefficients=pca_file,

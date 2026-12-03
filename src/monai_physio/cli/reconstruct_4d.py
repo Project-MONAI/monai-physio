@@ -50,8 +50,8 @@ Examples:
     --time-series-images frame_*.mha \\
     --fixed-image reference.mha \\
     --registration-method Greedy_ICON \\
-    --Greedy-iterations 30 15 7 3 \\
-    --ICON-iterations 20 \\
+    --greedy-iterations 30 15 7 3 \\
+    --icon-iterations 20 \\
     --output-dir ./results
 
   # Reconstruction with ICON only
@@ -59,7 +59,7 @@ Examples:
     --time-series-images frame_*.mha \\
     --fixed-image reference.mha \\
     --registration-method ICON \\
-    --ICON-iterations 50 \\
+    --icon-iterations 50 \\
     --output-dir ./results
 
   # Reconstruction using a mean composite instead of the reference image
@@ -111,13 +111,13 @@ Examples:
     )
     # Registration iterations
     parser.add_argument(
-        "--Greedy-iterations",
+        "--greedy-iterations",
         nargs="+",
         type=int,
         help="Greedy multi-resolution iterations (e.g., 30 15 7 3). Default: [30, 15, 7, 3]",
     )
     parser.add_argument(
-        "--ICON-iterations",
+        "--icon-iterations",
         type=int,
         default=None,
         help="ICON finetuning iterations. Default: None",
@@ -290,9 +290,9 @@ Examples:
         registration_method = build_registration_method(args.registration_method)
 
         # Set number of iterations based on registration method and CLI arguments
-        greedy_iterations = args.Greedy_iterations or [30, 15, 7, 3]
-        if args.ICON_iterations is None or args.ICON_iterations > 0:
-            icon_iterations = args.ICON_iterations
+        greedy_iterations = args.greedy_iterations or [30, 15, 7, 3]
+        if args.icon_iterations is None or args.icon_iterations > 0:
+            icon_iterations = args.icon_iterations
         else:
             icon_iterations = None
         if isinstance(registration_method, RegisterImagesGreedyICON):

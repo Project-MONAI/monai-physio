@@ -119,7 +119,7 @@ Registration Configuration
    Enable labelmap-to-image refinement registration. Requires
    ``--template-labelmap`` and template label IDs. Disabled by default.
 
-``--use-ICON-refinement``
+``--use-icon-refinement``
    Enable ICON deep learning refinement in the labelmap-to-image stage (Stage 4).
    The labelmap-to-labelmap stage always uses Greedy affine + ICON deformable.
    Default: disabled

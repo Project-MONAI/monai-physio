@@ -53,7 +53,7 @@ Registration Options
        --time-series-images frame_*.mha \
        --fixed-image reference.mha \
        --registration-method Greedy_ICON \
-       --Greedy-iterations 30 15 7 3 \
+       --greedy-iterations 30 15 7 3 \
        --output-dir ./results
 
 Composite Mode

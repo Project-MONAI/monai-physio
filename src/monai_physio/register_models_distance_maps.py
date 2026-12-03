@@ -89,8 +89,8 @@ class RegisterModelsDistanceMaps(MONAIPhysioBase):
         distance_squared_max (float): Maximum squared distance for distance map normalization
         transform_tools (ProcessTransforms): Transform utility instance
         contour_tools (ProcessSurfaceMesh): Model utility instance
-        registrar_Greedy (RegisterImagesGreedy): Greedy registration instance
-        registrar_ICON (RegisterImagesICON): ICON registration instance
+        registrar_greedy (RegisterImagesGreedy): Greedy registration instance
+        registrar_icon (RegisterImagesICON): ICON registration instance
         fixed_to_moving_transform (itk.CompositeTransform): Optimized fixed-to-moving transform
         moving_to_fixed_transform (itk.CompositeTransform): Optimized moving-to-fixed transform
         registered_model (pv.PolyData): Aligned moving model
@@ -160,10 +160,10 @@ class RegisterModelsDistanceMaps(MONAIPhysioBase):
         self.labelmap_tools = ProcessLabelmaps(log_level=log_level)
 
         # Registration instances
-        self.registrar_Greedy = RegisterImagesGreedy(log_level=log_level)
-        self.registrar_ICON = RegisterImagesICON(log_level=log_level)
-        self.registrar_ICON.set_modality("ct")
-        self.registrar_ICON.set_multi_modality(False)
+        self.registrar_greedy = RegisterImagesGreedy(log_level=log_level)
+        self.registrar_icon = RegisterImagesICON(log_level=log_level)
+        self.registrar_icon.set_modality("ct")
+        self.registrar_icon.set_multi_modality(False)
 
         # Generated distance maps and binary registration masks (created during registration)
         self.fixed_distance_map_image: Optional[itk.Image] = None
@@ -195,7 +195,7 @@ class RegisterModelsDistanceMaps(MONAIPhysioBase):
         Raises:
             FileNotFoundError: If weights_path does not exist.
         """
-        self.registrar_ICON.set_weights_path(weights_path)
+        self.registrar_icon.set_weights_path(weights_path)
 
     @staticmethod
     def _require_non_constant(
@@ -418,13 +418,13 @@ class RegisterModelsDistanceMaps(MONAIPhysioBase):
         greedy_loss: Optional[float] = None
         if greedy_type != "None":
             self.log_info("Performing Greedy %s registration...", greedy_type)
-            self.registrar_Greedy.set_fixed_image(self.fixed_distance_map_image)
-            self.registrar_Greedy.set_fixed_mask(self.fixed_mask_image)
-            self.registrar_Greedy.set_transform_type(greedy_type)
-            self.registrar_Greedy.set_metric("CC")
+            self.registrar_greedy.set_fixed_image(self.fixed_distance_map_image)
+            self.registrar_greedy.set_fixed_mask(self.fixed_mask_image)
+            self.registrar_greedy.set_transform_type(greedy_type)
+            self.registrar_greedy.set_metric("CC")
 
             with self._progress_range(0.27, 0.79, f"Greedy {greedy_type}"):
-                result_Greedy = self.registrar_Greedy.register(
+                result_Greedy = self.registrar_greedy.register(
                     moving_image=self.moving_distance_map_image,
                     moving_mask=self.moving_mask_image,
                 )
@@ -475,12 +475,12 @@ class RegisterModelsDistanceMaps(MONAIPhysioBase):
             # )
 
             # Configure and run ICON. Iteration count and any other ICON tuning
-            # come from registrar_ICON itself, configured by the caller.
-            self.registrar_ICON.set_fixed_image(self.fixed_distance_map_image)
-            # self.registrar_ICON.set_fixed_mask(self.fixed_mask_image)
+            # come from registrar_icon itself, configured by the caller.
+            self.registrar_icon.set_fixed_image(self.fixed_distance_map_image)
+            # self.registrar_icon.set_fixed_mask(self.fixed_mask_image)
 
             with self._progress_range(0.79, 0.97, "ICON deformable"):
-                result_ICON = self.registrar_ICON.register(
+                result_ICON = self.registrar_icon.register(
                     moving_image=moving_distance_map_affine_transformed,
                     # moving_mask=moving_mask_affine_transformed,
                 )
@@ -553,7 +553,7 @@ class RegisterModelsDistanceMaps(MONAIPhysioBase):
         self.moving_distance_map_image = None
         self.fixed_mask_image = None
         self.moving_mask_image = None
-        for registrar in (self.registrar_Greedy, self.registrar_ICON):
+        for registrar in (self.registrar_greedy, self.registrar_icon):
             registrar.fixed_image = None
             registrar.fixed_image_pre = None
             registrar.fixed_mask = None

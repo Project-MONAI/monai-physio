@@ -89,8 +89,8 @@ class WorkflowFitStatisticalModelToPatient(MONAIPhysioBase):
             labelmap-to-labelmap distance maps, in squared millimeters. None
             means derive it from mask_dilation_mm as (1.25 * mask_dilation_mm)**2
         transform_tools (ProcessTransforms): Transform utilities
-        registrar_ICON (RegisterImagesICON): ICON registration instance
-        registrar_Greedy (RegisterImagesGreedy): Greedy registration instance
+        registrar_icon (RegisterImagesICON): ICON registration instance
+        registrar_greedy (RegisterImagesGreedy): Greedy registration instance
         use_pca_registration (bool): Whether PCA registration is enabled (set via set_use_pca_registration)
         pca_model (dict): PCA model dict when PCA enabled; same structure as WorkflowCreateStatisticalModel output
         number_of_pca_components (int): Number of PCA components when PCA enabled
@@ -283,14 +283,14 @@ class WorkflowFitStatisticalModelToPatient(MONAIPhysioBase):
         if self._custom_fitting_grid and self.patient_labelmap is not None:
             self.patient_labelmap = self._resample_fitting_labelmap(self.patient_image)
 
-        self.registrar_Greedy = RegisterImagesGreedy(log_level=self.log_level)
-        self.registrar_Greedy.set_number_of_iterations([5, 2, 5])
+        self.registrar_greedy = RegisterImagesGreedy(log_level=self.log_level)
+        self.registrar_greedy.set_number_of_iterations([5, 2, 5])
         # Icon registration for final labelmap-to-image step
-        self.registrar_ICON = RegisterImagesICON(log_level=self.log_level)
-        self.registrar_ICON.set_modality("ct")
-        self.registrar_ICON.set_mass_preservation(False)
-        self.registrar_ICON.set_multi_modality(True)
-        self.registrar_ICON.set_number_of_iterations(50)
+        self.registrar_icon = RegisterImagesICON(log_level=self.log_level)
+        self.registrar_icon.set_modality("ct")
+        self.registrar_icon.set_mass_preservation(False)
+        self.registrar_icon.set_multi_modality(True)
+        self.registrar_icon.set_number_of_iterations(50)
 
         # Labelmap/mask configuration (auto-generated)
         self.template_mask: Optional[itk.Image] = None
@@ -347,7 +347,7 @@ class WorkflowFitStatisticalModelToPatient(MONAIPhysioBase):
         self.l2i_template_model_surface: Optional[pv.PolyData] = None
         self.l2i_template_labelmap: Optional[itk.Image] = None
 
-        self.use_ICON_registration_refinement = False
+        self.use_icon_registration_refinement = False
 
         # Final result
         self.fitted_reference_model: Optional[pv.DataSet] = None
@@ -985,7 +985,7 @@ class WorkflowFitStatisticalModelToPatient(MONAIPhysioBase):
         }
 
     def register_labelmap_to_image(
-        self, use_ICON_refinement: bool = False
+        self, use_icon_refinement: bool = False
     ) -> Optional[dict]:
         """Perform labelmap-to-image refinement.
 
@@ -1061,24 +1061,24 @@ class WorkflowFitStatisticalModelToPatient(MONAIPhysioBase):
             patient_mask, mask_dilation_mm=self.mask_dilation_mm
         )
 
-        self.registrar_Greedy.set_fixed_image(self.patient_image)
-        self.registrar_Greedy.set_fixed_mask(patient_mask)
+        self.registrar_greedy.set_fixed_image(self.patient_image)
+        self.registrar_greedy.set_fixed_mask(patient_mask)
 
         with self._progress_range(0.1, 0.4, "Greedy"):
-            result = self.registrar_Greedy.register(
+            result = self.registrar_greedy.register(
                 moving_image=template_labelmap, moving_mask=template_mask
             )
         self.l2i_moving_to_fixed_transform = result["moving_to_fixed_transform"]
         self.l2i_fixed_to_moving_transform = result["fixed_to_moving_transform"]
 
-        if use_ICON_refinement:
+        if use_icon_refinement:
             # Configure Icon registration
-            self.registrar_ICON.set_fixed_image(self.patient_image)
-            self.registrar_ICON.set_fixed_mask(patient_mask)
+            self.registrar_icon.set_fixed_image(self.patient_image)
+            self.registrar_icon.set_fixed_mask(patient_mask)
 
             # Perform Icon registration, refining the alignment found so far
             with self._progress_range(0.4, 0.9, "ICON refinement"):
-                result = self.registrar_ICON.register_from(
+                result = self.registrar_icon.register_from(
                     self.l2i_fixed_to_moving_transform,
                     template_labelmap,
                     moving_mask=template_mask,
@@ -1204,7 +1204,7 @@ class WorkflowFitStatisticalModelToPatient(MONAIPhysioBase):
 
     def process(
         self,
-        use_ICON_registration_refinement: bool = False,
+        use_icon_registration_refinement: bool = False,
     ) -> dict:
         """Execute the complete multi-stage registration workflow.
 
@@ -1217,7 +1217,7 @@ class WorkflowFitStatisticalModelToPatient(MONAIPhysioBase):
             set via set_use_labelmap_to_image_registration(True, ...).
 
         Args:
-            use_ICON_registration_refinement: Whether to apply ICON refinement in the
+            use_icon_registration_refinement: Whether to apply ICON refinement in the
                 labelmap-to-image stage (Stage 4). The labelmap-to-labelmap stage always
                 uses Greedy affine + ICON deformable. Default: False
 
@@ -1232,7 +1232,7 @@ class WorkflowFitStatisticalModelToPatient(MONAIPhysioBase):
         """
         self.log_section("STARTING COMPLETE MODEL REGISTRATION WORKFLOW", width=70)
 
-        self.use_ICON_registration_refinement = use_ICON_registration_refinement
+        self.use_icon_registration_refinement = use_icon_registration_refinement
 
         # Progress shares follow each stage's run time in Tutorial 0's lung fit
         # on a GPU; labelmap-to-image is not part of that fit, so its share is
@@ -1256,7 +1256,7 @@ class WorkflowFitStatisticalModelToPatient(MONAIPhysioBase):
         if self.use_l2i_registration:
             with self._progress_range(0.75, 0.98, "Labelmap-to-image"):
                 self.register_labelmap_to_image(
-                    use_ICON_refinement=use_ICON_registration_refinement
+                    use_icon_refinement=use_icon_registration_refinement
                 )
 
         with self._progress_range(0.98, 1.0, "Apply transforms"):

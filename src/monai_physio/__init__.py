@@ -45,7 +45,7 @@ from .process_landmarks import ProcessLandmarks
 from .process_mesh_kernels import ProcessMeshKernels
 from .process_physicsnemo import (
     DistributedContext,
-    ProcessPhysicsNemo,
+    ProcessPhysicsNeMo,
     distributed_context,
 )
 from .process_surface_mesh import ProcessSurfaceMesh
@@ -132,7 +132,7 @@ __all__ = [
     "ProcessLabelmaps",
     "ProcessLandmarks",
     "ProcessMeshKernels",
-    "ProcessPhysicsNemo",
+    "ProcessPhysicsNeMo",
     "ProcessSurfaceMesh",
     "ProcessTests",
     "ProcessTransforms",

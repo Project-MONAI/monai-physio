@@ -324,7 +324,7 @@ class ParametersDukeHeart4DLabelmaps(ParametersBase):
         if test_mode:
             # A test run registers many frames, so the affine stage is kept as
             # light as the other test-mode registrars.
-            registrar.registrar_Greedy.set_number_of_iterations([1, 0])
+            registrar.registrar_greedy.set_number_of_iterations([1, 0])
         return cast(
             pv.DataSet,
             registrar.register(transform_type="Deformable")["registered_model"],

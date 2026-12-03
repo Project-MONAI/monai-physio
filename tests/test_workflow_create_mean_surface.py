@@ -139,8 +139,8 @@ def test_correspondence_tuning_reaches_the_registrar(monkeypatch: Any) -> None:
         def __init__(self, **kwargs: Any) -> None:
             self.kwargs = kwargs
             self.weights_path: Optional[str] = None
-            self.registrar_Greedy = _SubRegistrar()
-            self.registrar_ICON = _SubRegistrar()
+            self.registrar_greedy = _SubRegistrar()
+            self.registrar_icon = _SubRegistrar()
             seen.append(self)
 
         def set_icon_weights_path(self, weights_path: str) -> None:
@@ -164,7 +164,7 @@ def test_correspondence_tuning_reaches_the_registrar(monkeypatch: Any) -> None:
         assert registrar.kwargs["distance_squared_max"] == (1.25 * 10.0) ** 2
         assert registrar.weights_path == "finetuned.trch"
         assert (
-            registrar.registrar_Greedy.number_of_iterations
+            registrar.registrar_greedy.number_of_iterations
             == workflow.greedy_iterations
         )
-        assert registrar.registrar_ICON.number_of_iterations == workflow.icon_iterations
+        assert registrar.registrar_icon.number_of_iterations == workflow.icon_iterations
