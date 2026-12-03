@@ -183,6 +183,9 @@ jobs:
             --max-test-seconds=400 `
             --timeout=900 `
             --cov=monai_physio `
+            --cov-report=term-missing `
+            --cov-report=html `
+            --cov-report=xml `
             --junitxml=test-results-core.xml
         env:
           CUDA_VISIBLE_DEVICES: 0
