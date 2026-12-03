@@ -150,18 +150,66 @@ def test_restrict_deformation_field_drops_sliding_within_band(
     assert np.abs(restricted[..., 42:, 1]).max() < 1e-3
     assert np.abs(restricted[..., 32:, 2]).max() < 1e-6
     assert (direction_sign * restricted[..., 32:35, 0]).min() > 1.9
-    # Gone 3 mm past the slip layer, plus the outside smoothing.
-    assert np.abs(restricted[..., 44:, 0]).max() < 1e-3
+    # Gone 6 mm (3 x 2 mm) past the slip layer, plus the outside smoothing.
+    assert np.abs(restricted[..., 50:, 0]).max() < 1e-3
+
+
+@pytest.mark.parametrize(
+    ("spacing", "axis"),
+    [((2.0, 2.0, 2.0), 0), ((2.7, 2.7, 6.7), 0), ((2.7, 2.7, 6.7), 2)],
+)
+def test_restrict_deformation_field_slides_over_two_voxels_on_a_coarse_grid(
+    spacing: tuple[float, float, float], axis: int
+) -> None:
+    """On a grid coarser than the slip layer, sliding still fades over two voxels.
+
+    The synthetic volume is 24 voxels per side, the mask the half below index
+    12 along ``axis`` (x or z), sliding 3 mm along y. Two voxels along the
+    normal are 4 to 13.4 mm here, wider than the 2 mm slip layer, so the first
+    voxel outside keeps part of the slide instead of none of it.
+    """
+    shape = (24, 24, 24)
+    field_arr = np.zeros(shape + (3,), dtype=np.float32)
+    field_arr[..., 1] = 3.0
+    mask_arr = np.zeros(shape, dtype=np.uint8)
+    array_axis = 2 - axis
+    index = [slice(None)] * 3
+    index[array_axis] = slice(0, 12)
+    mask_arr[tuple(index)] = 1
+
+    def _image(array: Any, is_vector: bool = False) -> Any:
+        image = itk.image_from_array(array, is_vector=is_vector)
+        image.SetSpacing(spacing)
+        return image
+
+    restricted = itk.array_from_image(
+        ProcessTransforms()
+        .restrict_deformation_field_to_normal_falloff_outside_mask(
+            _image(field_arr, True),
+            _image(np.zeros_like(field_arr), True),
+            _image(mask_arr),
+        )
+        .GetDisplacementField()
+    )
+    slide = np.moveaxis(restricted[..., 1], array_axis, 0)[:, 8:16, 8:16]
+    first_outside = slide[12]
+    assert first_outside.min() > 0.3
+    assert first_outside.max() < 2.7
+    assert np.abs(slide[16:]).max() < 1e-3
 
 
 def test_restrict_deformation_field_rejects_non_positive_distances() -> None:
     """Both fade distances must be positive."""
     field = _as_field(np.zeros((4, 4, 4, 3)))
     mask = itk.image_from_array(np.ones((4, 4, 4), dtype=np.uint8))
-    for normal_only_mm, per_displacement in ((0.0, 1.0), (2.0, 0.0)):
+    for slip_layer_mm, normal_fade_ratio in ((0.0, 1.0), (2.0, 0.0)):
         with pytest.raises(ValueError, match="must be finite and > 0"):
             ProcessTransforms().restrict_deformation_field_to_normal_falloff_outside_mask(
-                field, field, mask, normal_only_mm, per_displacement
+                field,
+                field,
+                mask,
+                slip_layer_mm=slip_layer_mm,
+                normal_fade_ratio=normal_fade_ratio,
             )
 
 
@@ -170,7 +218,7 @@ def test_restrict_deformation_field_to_normal_falloff_outside_mask_decays_to_zer
 ):
     """The normal-only displacement outside the mask fades to zero with distance.
 
-    The push fades over 1.5 times its size past the 2 mm slip layer, so it reaches
+    The push fades over 3 times its size past the 2 mm slip layer, so it reaches
     no further than that.
     """
     radius_mm, sigma_mm = 12.0, 4.0
@@ -198,7 +246,7 @@ def test_restrict_deformation_field_to_normal_falloff_outside_mask_decays_to_zer
     )
     near = (distance > radius_mm + 1.0) & (distance < radius_mm + 2.0)
     boundary = np.abs(distance - radius_mm) <= 0.5
-    reach_mm = 2.0 + 1.5 * np.linalg.norm(smoothed_arr[boundary], axis=1).max()
+    reach_mm = 2.0 + 3.0 * np.linalg.norm(smoothed_arr[boundary], axis=1).max()
     # Plus the one-voxel smoothing of the outside field.
     far = distance > radius_mm + reach_mm + 4.0
 
@@ -235,20 +283,8 @@ def _restrict_radial(
     )
 
 
-def test_restrict_deformation_field_falloff_never_folds_a_shrinking_organ() -> None:
-    """The tissue around a shrinking organ follows it without the warp folding.
-
-    The warp samples the image at x + u(x). A fold (a non-positive Jacobian
-    determinant) would fill the space the organ vacates with its own unmoved
-    tissue instead of the tissue around it; a pull that fades with distance
-    stretches that tissue instead. The synthetic volume is 64 voxels per side.
-    """
-    radius_mm, sigma_mm, size = 8.0, 4.0, 64
-    normals, radial, _, weights, interior = _sphere_shell_samples(radius_mm, size)
-    # 5 mm inward at the surface, over half the radius: a hard test for the fade.
-    restricted, _ = _restrict_radial(
-        radial * (-5.0 / 3.0), normals, weights, interior, sigma_mm
-    )
+def _outward_field_jacobian(restricted: Any, size: int, radius_mm: float) -> Any:
+    """Jacobian determinant of a 1 mm field outside a centered sphere."""
     # du_i/dx_j, with the array axes (z, y, x) reversed relative to (x, y, z).
     gradient = np.stack(
         [
@@ -264,7 +300,25 @@ def test_restrict_deformation_field_falloff_never_folds_a_shrinking_organ() -> N
     )
     outside = (distance > radius_mm + 1.0) & (distance < 0.5 * size - 2.0)
     assert np.abs(restricted[outside]).max() > 1.0
-    assert jacobian[outside].min() > 0.3
+    return jacobian[outside]
+
+
+def test_restrict_deformation_field_falloff_never_folds_a_shrinking_organ() -> None:
+    """The tissue around a shrinking organ follows it without the warp folding.
+
+    The warp samples the image at x + u(x), so a field pointing outward makes
+    the organ shrink in the warped image and compresses the tissue the fade
+    spans: the direction that can fold. Faded over 3 times its size, a flat
+    push keeps a Jacobian determinant of about 1 - 1.5 / 3 = 0.5. The
+    synthetic volume is 64 voxels per side.
+    """
+    radius_mm, sigma_mm, size = 8.0, 4.0, 64
+    normals, radial, _, weights, interior = _sphere_shell_samples(radius_mm, size)
+    # 5 mm outward at the surface, over half the radius: a hard test for the fade.
+    restricted, _ = _restrict_radial(
+        radial * (5.0 / 3.0), normals, weights, interior, sigma_mm
+    )
+    assert _outward_field_jacobian(restricted, size, radius_mm).min() > 0.4
 
 
 def test_restrict_deformation_field_does_not_fold_at_boundary_on_anisotropic_grid() -> (
@@ -276,8 +330,7 @@ def test_restrict_deformation_field_does_not_fold_at_boundary_on_anisotropic_gri
     2 mm outward normal displacement is smoothed outside the mask only; blurring
     the fine x axis over the coarse z spacing would pull the first outside
     samples back across the restored interior and fold the field there. The
-    push is kept whole across the 2 mm slip layer, so only its first voxels
-    are checked; the 1-for-1 fade beyond them compresses the tissue.
+    whole fade, from the mask edge to where the push is gone, is checked.
     """
     shape = (8, 8, 64)
     spacing = (0.5, 0.5, 5.0)
@@ -302,7 +355,7 @@ def test_restrict_deformation_field_does_not_fold_at_boundary_on_anisotropic_gri
     jacobian = itk.array_from_image(
         tools.compute_jacobian_determinant_from_field(restricted)
     )
-    assert jacobian[2:-2, 2:-2, 28:35].min() > 0.0
+    assert jacobian[2:-2, 2:-2, 28:48].min() > 0.4
     # The interior keeps its motion and the outside is still pushed.
     array = itk.array_from_image(restricted)
     assert np.allclose(array[..., :32, 0], 2.0)
@@ -351,14 +404,19 @@ def test_restrict_deformation_field_does_not_fold_between_slabs_on_coarse_axis()
 def _box_mask_image(spacing: tuple[float, float, float]) -> tuple[Any, Any]:
     """A 10 x 12 x 14 voxel box inside a 20 x 22 x 24 grid with ``spacing``.
 
-    Returns the box as a (z, y, x) boolean array and an image on the grid.
+    Returns the box as a (z, y, x) boolean array and as a mask image.
     """
     shape = (20, 22, 24)
     mask = np.zeros(shape, dtype=bool)
     mask[3:13, 4:16, 5:19] = True
-    image = itk.image_from_array(np.zeros(shape, dtype=np.float32))
+    return mask, _mask_image(mask, spacing)
+
+
+def _mask_image(mask: Any, spacing: tuple[float, float, float]) -> Any:
+    """Wrap a (z, y, x) boolean array as a uint8 mask image with ``spacing``."""
+    image = itk.image_from_array(np.asarray(mask, dtype=np.uint8))
     image.SetSpacing(spacing)
-    return mask, image
+    return image
 
 
 def _box_edge_distance(mask: Any, spacing: tuple[float, float, float]) -> Any:
@@ -375,53 +433,32 @@ def _box_edge_distance(mask: Any, spacing: tuple[float, float, float]) -> Any:
     return expected
 
 
-def test_interior_distance_map_measures_to_the_mask_edge(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_interior_distance_map_measures_to_the_mask_edge() -> None:
     """Inside a box the map is the distance to its nearest face, zero outside.
 
     The synthetic grid is 24 x 22 x 20 voxels at 0.7 x 1.0 x 2.5 mm, so a
-    spacing mix-up between axes changes the answer. This is the CPU path.
+    spacing mix-up between axes changes the answer.
     """
-    import torch
-
-    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     spacing = (0.7, 1.0, 2.5)
     mask, image = _box_mask_image(spacing)
-    distance = itk.array_from_image(
-        ProcessTransforms().interior_distance_map(mask, image)
-    )
+    distance_map = ProcessTransforms.interior_distance_map(image)
+    distance = itk.array_from_image(distance_map)
     np.testing.assert_allclose(distance, _box_edge_distance(mask, spacing), atol=1e-5)
     assert np.all(distance[~mask] == 0.0)
+    assert tuple(distance_map.GetSpacing()) == spacing
 
 
-@pytest.mark.requires_gpu
-def test_interior_distance_map_on_gpu_matches_cpu(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The GPU path measures to the same edge voxels as the CPU path."""
-    import torch
-
-    spacing = (0.7, 1.0, 2.5)
-    mask, image = _box_mask_image(spacing)
-    # A ball cut out of the box makes the edge curved, not only planar.
-    z, y, x = np.indices(mask.shape)
-    mask &= (x - 12.0) ** 2 + (y - 10.0) ** 2 + (2 * (z - 8.0)) ** 2 > 16.0
-    tools = ProcessTransforms()
-    gpu = itk.array_from_image(tools.interior_distance_map(mask, image))
-    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
-    cpu = itk.array_from_image(tools.interior_distance_map(mask, image))
-    np.testing.assert_allclose(gpu, cpu, atol=1e-4)
-
-
-def test_interior_distance_map_rejects_empty_or_misplaced_masks() -> None:
-    """The mask must mark a voxel and lie on the reference grid."""
-    mask, image = _box_mask_image((1.0, 1.0, 1.0))
-    tools = ProcessTransforms()
+def test_interior_distance_map_rejects_masks_without_an_edge() -> None:
+    """An empty mask, or one covering the whole grid, has no edge to measure to."""
+    mask, _ = _box_mask_image((1.0, 1.0, 1.0))
     with pytest.raises(ValueError, match="at least one voxel"):
-        tools.interior_distance_map(np.zeros_like(mask), image)
-    with pytest.raises(ValueError, match="must lie on the reference grid"):
-        tools.interior_distance_map(mask[:-1], image)
+        ProcessTransforms.interior_distance_map(
+            _mask_image(np.zeros_like(mask), (1.0, 1.0, 1.0))
+        )
+    with pytest.raises(ValueError, match="covers the whole grid"):
+        ProcessTransforms.interior_distance_map(
+            _mask_image(np.ones_like(mask), (1.0, 1.0, 1.0))
+        )
 
 
 def test_displaced_voxel_mask_applies_the_threshold() -> None:
@@ -431,9 +468,9 @@ def test_displaced_voxel_mask_applies_the_threshold() -> None:
     field[0, 0, 1] = (0.005, 0.0, 0.0)
     field[1, 1, 2] = (3.0, -4.0, 0.0)
     marked = ProcessTransforms.displaced_voxel_mask(_as_field(field), 0.01)
-    expected = np.zeros((2, 2, 3), dtype=bool)
-    expected[0, 0, 0] = expected[1, 1, 2] = True
-    np.testing.assert_array_equal(marked, expected)
+    expected = np.zeros((2, 2, 3), dtype=np.uint8)
+    expected[0, 0, 0] = expected[1, 1, 2] = 1
+    np.testing.assert_array_equal(itk.array_from_image(marked), expected)
 
 
 def test_restrict_with_zero_displacement_map_fades_to_its_edge() -> None:
@@ -457,7 +494,7 @@ def test_restrict_with_zero_displacement_map_fades_to_its_edge() -> None:
 
     tools = ProcessTransforms()
     mask_image = itk.image_from_array(mask_arr)
-    distance_map = tools.interior_distance_map(union, mask_image)
+    distance_map = tools.interior_distance_map(_mask_image(union, (1.0, 1.0, 1.0)))
     np.testing.assert_allclose(
         itk.array_from_image(distance_map)[0, 0, 33:50], 49.0 - np.arange(33, 50)
     )
@@ -479,6 +516,44 @@ def test_restrict_with_zero_displacement_map_fades_to_its_edge() -> None:
     assert np.abs(pushed[52:]).max() < 1e-3
 
 
+def test_restrict_with_zero_displacement_map_stops_a_wider_slip_layer_at_its_edge() -> (
+    None
+):
+    """Nothing moves past the map's edge, even with a slip layer reaching beyond it.
+
+    The synthetic volume is 64 x 8 x 8 voxels at 1 mm, the mask the half with
+    x index below 32 pushing 2 mm along +x, and the map's edge at x index 39.
+    A 12 mm slip layer, wider than the one such a map is built with, keeps the
+    push whole out to x index 43; the map's edge must still stop it.
+    """
+    shape = (8, 8, 64)
+    field_arr = np.zeros(shape + (3,), dtype=np.float32)
+    field_arr[..., 0] = 2.0
+    normal_arr = np.zeros_like(field_arr)
+    normal_arr[..., 0] = 1.0
+    mask_arr = np.zeros(shape, dtype=np.uint8)
+    mask_arr[..., :32] = 1
+    union = np.zeros(shape, dtype=bool)
+    union[..., :40] = True
+
+    tools = ProcessTransforms()
+    pushed = itk.array_from_image(
+        tools.restrict_deformation_field_to_normal_falloff_outside_mask(
+            _as_field(field_arr),
+            _as_field(normal_arr),
+            itk.image_from_array(mask_arr),
+            slip_layer_mm=12.0,
+            zero_displacement_distance_map=tools.interior_distance_map(
+                _mask_image(union, (1.0, 1.0, 1.0))
+            ),
+        ).GetDisplacementField()
+    )[..., 0].mean(axis=(0, 1))
+
+    assert pushed[32:36].min() > 1.9
+    # The one-voxel outside smoothing softens the stop over a few voxels.
+    assert np.abs(pushed[42:]).max() < 0.05
+
+
 def test_restrict_with_shared_map_gives_every_stage_one_boundary() -> None:
     """A small and a large stage fade to zero on the same, union boundary.
 
@@ -496,9 +571,12 @@ def test_restrict_with_shared_map_gives_every_stage_one_boundary() -> None:
         _restrict_radial(stage, normals, weights, interior, sigma_mm)[0]
         for stage in stages
     ]
-    displaced = [tools.displaced_voxel_mask(_as_field(field)) for field in by_ratio]
+    displaced = [
+        itk.array_from_image(tools.displaced_voxel_mask(_as_field(field))) > 0
+        for field in by_ratio
+    ]
     union = displaced[0] | displaced[1] | (interior > 0.5)
-    distance_map = tools.interior_distance_map(union, itk.image_from_array(interior))
+    distance_map = tools.interior_distance_map(_mask_image(union, (1.0, 1.0, 1.0)))
     by_map = [
         _restrict_radial(stage, normals, weights, interior, sigma_mm, distance_map)[0]
         for stage in stages
@@ -520,40 +598,29 @@ def test_restrict_with_shared_map_gives_every_stage_one_boundary() -> None:
 
 
 def test_restrict_with_shared_map_never_folds_a_shrinking_organ() -> None:
-    """A shrinking organ's pull, faded to a shared boundary, does not fold the warp.
+    """A shrinking organ's push, faded to a shared boundary, does not fold the warp.
 
-    Same 5 mm pull on an 8 mm sphere in a 64-voxel volume as the ratio-rule
-    test, with the boundary taken from what that stage displaces itself.
+    Same 5 mm outward field on an 8 mm sphere in a 64-voxel volume as the
+    ratio-rule test, with the boundary taken from what that stage displaces
+    itself.
     """
     radius_mm, sigma_mm, size = 8.0, 4.0, 64
     normals, radial, _, weights, interior = _sphere_shell_samples(radius_mm, size)
-    pull = radial * (-5.0 / 3.0)
+    push = radial * (5.0 / 3.0)
     tools = ProcessTransforms()
-    by_ratio, _ = _restrict_radial(pull, normals, weights, interior, sigma_mm)
-    union = tools.displaced_voxel_mask(_as_field(by_ratio)) | (interior > 0.5)
+    by_ratio, _ = _restrict_radial(push, normals, weights, interior, sigma_mm)
+    union = (
+        itk.array_from_image(tools.displaced_voxel_mask(_as_field(by_ratio))) > 0
+    ) | (interior > 0.5)
     restricted, _ = _restrict_radial(
-        pull,
+        push,
         normals,
         weights,
         interior,
         sigma_mm,
-        tools.interior_distance_map(union, itk.image_from_array(interior)),
+        tools.interior_distance_map(_mask_image(union, (1.0, 1.0, 1.0))),
     )
-    gradient = np.stack(
-        [
-            np.stack(np.gradient(restricted[..., i]), axis=-1)[..., ::-1]
-            for i in range(3)
-        ],
-        axis=-2,
-    )
-    jacobian = np.linalg.det(np.eye(3) + gradient)
-    grid = np.arange(float(size)) - 0.5 * (size - 1)
-    distance = np.linalg.norm(
-        np.stack(np.meshgrid(grid, grid, grid, indexing="ij"), axis=3), axis=3
-    )
-    outside = (distance > radius_mm + 1.0) & (distance < 0.5 * size - 2.0)
-    assert np.abs(restricted[outside]).max() > 1.0
-    assert jacobian[outside].min() > 0.3
+    assert _outward_field_jacobian(restricted, size, radius_mm).min() > 0.4
 
 
 def test_restrict_rejects_a_distance_map_off_the_field_grid() -> None:

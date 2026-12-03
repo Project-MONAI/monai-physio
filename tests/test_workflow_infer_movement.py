@@ -131,15 +131,10 @@ def test_time_series_can_release_dense_fields_between_stages(
         )
 
 
-def test_zero_displacement_map_covers_every_stage_and_feeds_the_series(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The shared boundary encloses what every stage displaces and the organ.
-
-    Same 16-cubed stub warp as above. The union the map is built from must
-    contain each stage's own displaced voxels under the distance ratio and the
-    organ mask, and the series must then run with the map.
-    """
+def _octahedron_case(
+    tmp_path: Path,
+) -> tuple[WorkflowInferMovement, dict[str, Any], itk.Image]:
+    """The 16-cubed stub warp above: a workflow, its series options, its mask."""
     mesh = pv.Octahedron(radius=3)
     mesh_file = tmp_path / "fitted.vtp"
     mesh.save(str(mesh_file))
@@ -159,38 +154,117 @@ def test_zero_displacement_map_covers_every_stage_and_feeds_the_series(
         "smoothing_sigma_mm": 2.0,
         "exterior_mask": mask,
     }
-    by_ratio = workflow.process_time_series(
-        output_directory=tmp_path / "ratio", **options
-    )
+    return workflow, options, mask
+
+
+@pytest.mark.parametrize("direction", ["inverse", "forward"])
+def test_zero_displacement_map_covers_every_stage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, direction: str
+) -> None:
+    """The shared boundary encloses what every stage displaces and the organ.
+
+    The union the map is built from must contain the organ mask and each
+    stage's own displaced voxels under the fade ratio, in the direction the
+    map is built for, and the map must be zero outside that union.
+    """
+    workflow, options, mask = _octahedron_case(tmp_path)
+    stage_options = {
+        key: options[key]
+        for key in (
+            "shape_parameters",
+            "reference_image",
+            "fitted_reference_mesh",
+            "smoothing_sigma_mm",
+            "exterior_mask",
+        )
+    }
+    displaced_by_stage = [
+        itk.array_from_image(
+            ProcessTransforms.displaced_voxel_mask(
+                workflow.stage_transform(
+                    stage=stage, direction=cast(Any, direction), **stage_options
+                )[0].GetDisplacementField()
+            )
+        )
+        > 0
+        for stage in options["stages"]
+    ]
 
     unions: list[np.ndarray] = []
     interior_distance_map = ProcessTransforms.interior_distance_map
 
-    def capture(self: ProcessTransforms, union: Any, reference: Any) -> itk.Image:
-        unions.append(union)
-        return interior_distance_map(self, union, reference)
+    def capture(union: itk.Image) -> itk.Image:
+        unions.append(itk.array_from_image(union) > 0)
+        return interior_distance_map(union)
 
-    monkeypatch.setattr(ProcessTransforms, "interior_distance_map", capture)
+    monkeypatch.setattr(
+        ProcessTransforms, "interior_distance_map", staticmethod(capture)
+    )
     progress: list[float] = []
     workflow.set_progress_callback(lambda f, m: progress.append(f))
-    distance_map = workflow.create_zero_displacement_distance_map(**options)
+    distance_map = workflow.create_zero_displacement_distance_map(
+        direction=cast(Any, direction), **options
+    )
     assert progress[-1] == 1.0
     assert len(unions) == 1
     union = unions[0]
-    assert np.all(union[itk.array_from_image(mask) > 0])
-    for transform in by_ratio["transforms"]:
-        displaced = ProcessTransforms.displaced_voxel_mask(
-            transform.GetDisplacementField()
-        )
+    if direction == "forward":
+        assert np.all(union[itk.array_from_image(mask) > 0])
+    for displaced in displaced_by_stage:
         assert np.all(union[displaced])
     assert np.all(itk.array_from_image(distance_map)[~union] == 0.0)
 
-    by_map = workflow.process_time_series(
-        output_directory=tmp_path / "map",
+
+def test_shared_fade_boundary_matches_an_explicit_map(tmp_path: Path) -> None:
+    """``shared_fade_boundary=True`` is the map built first and passed in."""
+    workflow, options, _ = _octahedron_case(tmp_path)
+    series_options = {key: value for key, value in options.items() if key != "stages"}
+    distance_map = workflow.create_zero_displacement_distance_map(**options)
+    explicit = workflow.process_time_series(
+        output_directory=tmp_path / "explicit",
         zero_displacement_distance_map=distance_map,
-        **options,
+        stages=options["stages"],
+        **series_options,
     )
-    assert len(by_map["warped_images"]) == 3
+    progress: list[float] = []
+    workflow.set_progress_callback(lambda f, m: progress.append(f))
+    shared = workflow.process_time_series(
+        output_directory=tmp_path / "shared",
+        shared_fade_boundary=True,
+        stages=options["stages"],
+        **series_options,
+    )
+    assert progress == sorted(progress)
+    assert progress[-1] == 1.0
+    for explicit_path, shared_path in zip(
+        explicit["warped_images"], shared["warped_images"]
+    ):
+        np.testing.assert_array_equal(
+            itk.array_from_image(itk.imread(str(explicit_path))),
+            itk.array_from_image(itk.imread(str(shared_path))),
+        )
+
+
+def test_shared_fade_boundary_rejects_conflicting_or_missing_inputs(
+    tmp_path: Path,
+) -> None:
+    workflow, options, mask = _octahedron_case(tmp_path)
+    with pytest.raises(ValueError, match="not both"):
+        workflow.process_time_series(
+            output_directory=tmp_path / "both",
+            shared_fade_boundary=True,
+            zero_displacement_distance_map=mask,
+            **options,
+        )
+    without_mask = {**options, "exterior_mask": None}
+    with pytest.raises(ValueError, match="needs exterior_mask"):
+        workflow.process_time_series(
+            output_directory=tmp_path / "no_mask",
+            shared_fade_boundary=True,
+            **without_mask,
+        )
+    with pytest.raises(ValueError, match="needs a stage"):
+        workflow.create_zero_displacement_distance_map(**{**options, "stages": []})
 
 
 def test_process_time_series_reports_each_stage_and_usd(tmp_path: Path) -> None:
