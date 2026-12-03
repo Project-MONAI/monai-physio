@@ -62,18 +62,18 @@ therefore smoothed once with
 ``ProcessTransforms.smooth_deformation_field_transform``, then restricted with
 ``ProcessTransforms.restrict_deformation_field_to_normal_falloff_outside_mask``,
 which splits it into its normal and tangential components -- outside the organ
-only the normal component survives -- and fades that component to zero, so the
-push stays local. Inside the organ mask the whole field passes through
-unchanged, so the parenchyma and the myocardium still follow their own
-surfaces. The sliding dies out across a 2 mm slip layer just outside the labels
--- the pleura and the pericardium -- rather than at a step that would tear the
-warped volumes; the normal motion then fades to zero on one boundary shared by
-every stage of a rhythm. ``WorkflowInferMovement.create_zero_displacement_distance_map``
-finds it: it restricts each stage once with a fade 1.5 (lungs) or 3 (heart)
-times as long as the organ's surface moves along its normal there, and takes
-the edge of everything any stage displaced. Each stage then fades, voxel by
-voxel, from the slip layer to that edge, so the zero boundary stays put while
-the organ moves.
+only the normal component survives -- and fades that component to zero.
+Inside the organ mask the whole field passes through unchanged, so the
+parenchyma and the myocardium still follow their own surfaces. The sliding
+dies out across a slip layer just outside the labels -- the pleura and the
+pericardium, 2 mm but at least two voxels of the deformation grid -- rather
+than at a step that would tear the warped volumes; the normal motion then
+fades to zero on one boundary shared by every stage of a rhythm.
+``WorkflowInferMovement.create_zero_displacement_distance_map`` finds it: it
+restricts each stage once with a fade three times as long as the organ's
+surface moves along its normal there, and takes the edge of everything any
+stage displaced. Each stage then fades, voxel by voxel, from the slip layer to
+that edge, so the zero boundary stays put while the organ moves.
 
 Reference stage
 ---------------
@@ -248,13 +248,6 @@ if __name__ == "__main__":
     # to the thorax it has to fill, so it is spread further than the heart.
     respiratory_sigma_mm = 15.0
     cardiac_sigma_mm = 10.0
-    # Length of the normal fade outside each organ, beyond its 2 mm slip layer,
-    # per millimeter the organ's surface moves along its normal, in the first
-    # pass that finds each rhythm's shared fade boundary: the farthest any
-    # stage reaches with it is where every stage's motion reaches zero. The
-    # heart's larger, faster motion is faded more gradually than the lungs'.
-    respiratory_distance_ratio = 1.5
-    cardiac_distance_ratio = 3.0
     # Grid every deformation field is sampled on, as a fraction of the CT's own
     # voxel pitch per axis. The fields are Gaussian-smoothed by the sigmas above,
     # so they carry no detail a sub-millimeter grid could resolve, while a
@@ -562,34 +555,25 @@ if __name__ == "__main__":
         sigma_mm: float,
         tag: str,
         interior_mask: itk.Image,
-        distance_ratio: float,
     ) -> tuple[list[itk.Transform], list[itk.Transform], list[pv.DataSet]]:
         """Infer one rhythm across ``stages`` as smoothed, normal-restricted fields.
 
         Each stage is rasterized twice: the forward field, which moves mesh
         vertices from the reference frame to the stage, and the inverse field,
-        which is what resampling an image into that stage's frame needs. Both
-        are spread into continuous fields by the vertex counts the rasterization
-        reports (:meth:`ProcessTransforms.smooth_deformation_field_transform`),
-        which keeps the displacement magnitude the network predicted, and the
-        per-vertex surface normals are spread the same way to give a dense
-        normal field on the same grid.
+        which is what resampling an image into that stage's frame needs.
+        ``WorkflowInferMovement.stage_transform`` turns each into a transform:
+        it spreads the field into a continuous one by the vertex counts the
+        rasterization reports, which keeps the displacement magnitude the
+        network predicted, spreads the per-vertex surface normals the same way,
+        and restricts the field outside ``interior_mask`` to the motion along
+        those normals, so surrounding tissue is pushed and pulled by the organ
+        without being dragged along it.
 
-        Both are then restricted with ProcessTransforms'
-        ``restrict_deformation_field_to_normal_falloff_outside_mask``
-        against ``interior_mask``, so beyond the organ only the motion along
-        those normals survives: surrounding tissue is pushed and pulled by the
-        organ without being dragged along it. That motion fades to zero on one
-        boundary per direction shared by every stage, from
+        That motion fades to zero on one boundary per direction shared by
+        every stage, from
         ``WorkflowInferMovement.create_zero_displacement_distance_map``: the
-        edge of everything any stage displaces when faded over
-        ``distance_ratio`` times as many millimeters past the slip layer as
-        the surface moves along its normal. Building it rebuilds and
-        restricts each stage's fields once more first.
-        The mask arrives in the reference
-        frame, which is the frame the forward field is indexed in; the inverse
-        field is indexed in the stage's own frame, so the mask is resampled into
-        it first through the unrestricted inverse deformation.
+        edge of everything any stage displaces. Building it predicts and
+        restricts each stage once more first.
         """
         infer = WorkflowInferMovement(
             WorkflowInferPhysicsNeMo(
@@ -604,18 +588,14 @@ if __name__ == "__main__":
         inverse_transforms: list[itk.Transform] = []
         deformed_surfaces: list[pv.DataSet] = []
         directions: tuple[Literal["forward", "inverse"], ...] = ("forward", "inverse")
-        restrict = (
-            transform_tools.restrict_deformation_field_to_normal_falloff_outside_mask
-        )
         zero_displacement_maps = {
             direction: infer.create_zero_displacement_distance_map(
-                shape_parameters=coefficients_file,
-                stages=stages,
-                reference_image=deformation_grid,
-                fitted_reference_mesh=fitted_reference_mesh_file,
-                exterior_mask=interior_mask,
+                coefficients_file,
+                stages,
+                deformation_grid,
+                fitted_reference_mesh_file,
+                interior_mask,
                 smoothing_sigma_mm=sigma_mm,
-                distance_ratio_from_normal_only_to_zero_displacement=distance_ratio,
                 direction=direction,
             )
             for direction in directions
@@ -647,52 +627,23 @@ if __name__ == "__main__":
             )
             deformed_surfaces.append(fields["forward"]["deformed_surface"])
 
-            smoothed_forward = transform_tools.smooth_deformation_field_transform(
-                fields["forward"]["deformation_field"],
-                sigma_mm,
-                fields["forward"]["weight_image"],
-            )
-            # The raw per-vertex normals live only where a vertex was binned,
-            # same as the raw displacements; spreading them the same way makes
-            # them dense over the same reach the restriction needs them on.
-            forward_normals = transform_tools.smooth_deformation_field_transform(
-                fields["forward"]["normal_image"],
-                sigma_mm,
-                fields["forward"]["weight_image"],
-            )
-            forward_transforms.append(
-                restrict(
-                    smoothed_forward.GetDisplacementField(),
-                    forward_normals.GetDisplacementField(),
-                    interior_mask,
-                    zero_displacement_distance_map=zero_displacement_maps["forward"],
-                )
-            )
-
-            # The inverse field maps points in this stage's frame back to the
-            # reference frame, which is exactly the mapping resampling the
-            # reference mask into that frame needs. Spreading it unrestricted
-            # first is what makes the mask available to restrict it with.
-            unrestricted_inverse = transform_tools.smooth_deformation_field_transform(
-                fields["inverse"]["deformation_field"],
-                sigma_mm,
-                fields["inverse"]["weight_image"],
-            )
-            inverse_normals = transform_tools.smooth_deformation_field_transform(
-                fields["inverse"]["normal_image"],
-                sigma_mm,
-                fields["inverse"]["weight_image"],
-            )
-            inverse_transforms.append(
-                restrict(
-                    unrestricted_inverse.GetDisplacementField(),
-                    inverse_normals.GetDisplacementField(),
-                    transform_tools.transform_image(
-                        interior_mask, unrestricted_inverse, deformation_grid
-                    ),
-                    zero_displacement_distance_map=zero_displacement_maps["inverse"],
-                )
-            )
+            # The fields just built are reused rather than predicted again.
+            transforms = {
+                direction: infer.stage_transform(
+                    coefficients_file,
+                    float(stage),
+                    deformation_grid,
+                    fitted_reference_mesh_file,
+                    direction=direction,
+                    smoothing_sigma_mm=sigma_mm,
+                    exterior_mask=interior_mask,
+                    zero_displacement_distance_map=zero_displacement_maps[direction],
+                    fields=fields[direction],
+                )[0]
+                for direction in directions
+            }
+            forward_transforms.append(transforms["forward"])
+            inverse_transforms.append(transforms["inverse"])
 
             # The magnitude that survives the smoothing, beside the magnitude
             # the network predicted: they should be close.
@@ -722,7 +673,6 @@ if __name__ == "__main__":
         respiratory_sigma_mm,
         "respiratory",
         lung_interior_mask,
-        respiratory_distance_ratio,
     )
     cardiac_forward, cardiac_inverse, heart_surfaces = stage_transforms(
         heart_model_dir,
@@ -732,7 +682,6 @@ if __name__ == "__main__":
         cardiac_sigma_mm,
         "cardiac",
         heart_interior_mask,
-        cardiac_distance_ratio,
     )
 
     # Each rhythm on its own, as a reference for the combined animation below.

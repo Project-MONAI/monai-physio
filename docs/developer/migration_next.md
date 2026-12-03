@@ -105,45 +105,55 @@ find . -depth -name 'tutorial_03_reconstruct_highres_*' -not -path './.git/*' |
   done
 ```
 
-## restrict_deformation_field_to_normal_falloff_outside_mask - sliding stops in a 2 mm slip layer
+## restrict_deformation_field_to_normal_falloff_outside_mask - sliding stops in a slip layer
 
 **Change:** `ProcessTransforms.restrict_deformation_field_to_normal_falloff_outside_mask`
-takes two fade parameters instead of three:
+takes two keyword-only fade parameters instead of three:
 
 | Old | New |
 | --- | --- |
-| `direction_offset_mm` (0) and `direction_transition_mm` (5, widened to 3 x the tangential motion) | `mm_to_normal_only_displacement` (2): absolute distance from the mask at which only the normal displacement remains |
-| `falloff_length_per_displacement` (3: fade length per mm of the whole displacement, from the mask) | `distance_ratio_from_normal_only_to_zero_displacement` (1.5: fade length per mm of the normal displacement, past `mm_to_normal_only_displacement`) |
+| `direction_offset_mm` (0) and `direction_transition_mm` (5, widened to 3 x the tangential motion) | `slip_layer_mm` (2): thickness of the slip layer outside the mask across which the tangential motion fades out, widened to two voxels along the local normal on coarser grids |
+| `falloff_length_per_displacement` (3: fade length per mm of the whole displacement, from the mask) | `normal_fade_ratio` (3: fade length per mm of the normal displacement, past the slip layer) |
 
 `WorkflowInferMovement.process_time_series` follows with the same two names:
 `exterior_direction_offset_mm` and `exterior_direction_transition_mm` are
-replaced by `mm_to_normal_only_displacement` (2), and
-`exterior_falloff_length_per_displacement` by
-`distance_ratio_from_normal_only_to_zero_displacement` (1.5). Where no spread
-surface normal reaches a boundary voxel, the mask's own outward direction is
-used instead of keeping the full vector. Exterior warps change accordingly; the
-`movement_time_series_exterior` test baselines were regenerated.
+replaced by `slip_layer_mm`, and `exterior_falloff_length_per_displacement` by
+`normal_fade_ratio`. Its arguments after `fitted_reference_mesh` are now
+keyword-only. Where no spread surface normal reaches a boundary voxel, the
+mask's own outward direction is used instead of keeping the full vector.
+Exterior warps change accordingly; the `movement_time_series_exterior` test
+baselines were regenerated.
+
+Also new, with no old counterpart: `process_time_series(shared_fade_boundary=True)`
+fades every stage to one boundary shared by all stages, built by the new
+`WorkflowInferMovement.create_zero_displacement_distance_map` from
+`ProcessTransforms.displaced_voxel_mask` and
+`ProcessTransforms.interior_distance_map`; `WorkflowInferMovement.stage_transform`
+builds one stage's restricted transform.
 
 **Why:** the old band carried an organ's tangential sliding many millimeters
-into the surrounding tissue (at least 8 mm in Tutorial 13), and its push
-reached three times as far as the organ moved. A slip interface such as the
-pericardium transmits only the motion along the surface normal, so tissue
-outside the organ is dragged along only within the slip layer, and the push
-should stay as local as the organ's own motion; 1.5 is the shortest fade that
-does not fold an outward push. A large slip across the thin layer can still
-fold the warp near the boundary; the existing fold warning reports it.
+into the surrounding tissue (at least 8 mm in Tutorial 13). A slip interface
+such as the pericardium transmits only the motion along the surface normal, so
+tissue outside the organ is dragged along only within the slip layer. The
+normal fade is now measured from the normal motion, past the slip layer. Its
+smoothstep is steepest at 1.5 times its mean slope, so a flat push keeps a
+Jacobian determinant of about `1 - 1.5 / normal_fade_ratio`; the default 3
+keeps at least half of every tissue layer. A large slip across the layer can
+still fold the warp near the boundary; the fold warning reports how many voxels
+fold.
 
 **Before**
 
 ```python
 transform = transform_tools.restrict_deformation_field_to_normal_falloff_outside_mask(
-    field, normals, mask, direction_offset_mm=3.0, direction_transition_mm=5.0
+    field, normals, mask, 3.0, 5.0, 3.0
 )
 workflow.process_time_series(
     ...,
     exterior_mask=mask,
     exterior_direction_offset_mm=3.0,
     exterior_direction_transition_mm=5.0,
+    exterior_falloff_length_per_displacement=3.0,
 )
 ```
 
@@ -151,16 +161,17 @@ workflow.process_time_series(
 
 ```python
 transform = transform_tools.restrict_deformation_field_to_normal_falloff_outside_mask(
-    field, normals, mask, mm_to_normal_only_displacement=2.0
+    field, normals, mask, slip_layer_mm=2.0, normal_fade_ratio=3.0
 )
 workflow.process_time_series(
-    ..., exterior_mask=mask, mm_to_normal_only_displacement=2.0
+    ..., exterior_mask=mask, slip_layer_mm=2.0, normal_fade_ratio=3.0
 )
 ```
 
 **Automated conversion:** None needed. Replace the offset and transition
 arguments (by keyword, or the fourth and fifth positional arguments) with one
-`mm_to_normal_only_displacement`, and rename `falloff_length_per_displacement`
-(and `exterior_falloff_length_per_displacement`) to
-`distance_ratio_from_normal_only_to_zero_displacement`; pass 3.0 to keep the
-old fade reach.
+`slip_layer_mm` keyword, and rename `falloff_length_per_displacement` (and
+`exterior_falloff_length_per_displacement`) to `normal_fade_ratio`, passed by
+keyword. The old and new fades are measured differently (from the mask, by the
+whole displacement; past the slip layer, by its normal part), so no value
+reproduces the old reach exactly.

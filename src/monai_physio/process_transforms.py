@@ -19,7 +19,7 @@ import numpy as np
 import pyvista as pv
 import SimpleITK as sitk
 import vtk
-from scipy.ndimage import binary_erosion, distance_transform_edt, map_coordinates
+from scipy.ndimage import distance_transform_edt, map_coordinates
 
 from .monai_physio_base import MONAIPhysioBase
 from .process_images import ProcessImages
@@ -781,16 +781,15 @@ class ProcessTransforms(MONAIPhysioBase):
         return cast(np.ndarray, ramp * ramp * (3.0 - 2.0 * ramp))
 
     @staticmethod
-    def displaced_voxel_mask(
-        field: itk.Image, threshold_mm: float = 0.01
-    ) -> np.ndarray:
+    def displaced_voxel_mask(field: itk.Image, threshold_mm: float = 0.01) -> itk.Image:
         """Mark the voxels a deformation field moves by more than ``threshold_mm``.
 
         :meth:`restrict_deformation_field_to_normal_falloff_outside_mask` ends
-        by averaging the field outside its mask over about one voxel, which
-        leaves a tail of tiny displacements just past where the fade reached
-        zero; ``threshold_mm`` keeps that tail out. Combine the masks of
-        several stages with ``|`` and pass the union to
+        by averaging the field outside its mask over about one voxel, so its
+        displacement does not stop exactly where its fade does but decays over
+        about one more voxel. ``threshold_mm`` sets where that decay is cut,
+        so a mask of a restricted field reaches about one voxel past the fade.
+        Combine the masks of several stages and pass the union to
         :meth:`interior_distance_map`.
 
         Args:
@@ -799,79 +798,63 @@ class ProcessTransforms(MONAIPhysioBase):
                 voxel must exceed to be marked.
 
         Returns:
-            np.ndarray: Boolean array in ITK array order (z, y, x).
+            itk.Image: Binary mask (1 = displaced) on ``field``'s grid.
         """
         displacement = itk.array_from_image(field)
-        return cast(np.ndarray, np.linalg.norm(displacement, axis=3) > threshold_mm)
+        displaced = np.linalg.norm(displacement, axis=3) > threshold_mm
+        mask = itk.image_from_array(displaced.astype(np.uint8))
+        mask.CopyInformation(field)
+        return mask
 
-    def interior_distance_map(
-        self, mask: np.ndarray, reference_image: itk.Image
-    ) -> itk.Image:
+    @staticmethod
+    def interior_distance_map(mask: itk.Image) -> itk.Image:
         """Distance, in millimeters, from each voxel of ``mask`` to the mask's edge.
 
-        The edge is every mask voxel with a face neighbor outside the mask; it
-        is at distance zero, as in ITK's signed Maurer map, and every voxel
-        outside the mask is zero too. The distance is the exact Euclidean one
-        between voxel centers, computed on the GPU with
-        :meth:`ProcessMeshKernels.squared_distance_to_features` when CUDA is
-        available and with SciPy on the CPU otherwise; both measure to the same
-        edge voxels and agree.
+        ITK's signed Maurer distance map, inside positive and clipped at zero:
+        the mask voxels on its edge and every voxel outside it are zero. It is
+        the same map
+        :meth:`restrict_deformation_field_to_normal_falloff_outside_mask`
+        measures distance beyond its own mask with, so both measure to the
+        same edge.
 
-        Used with
-        :meth:`restrict_deformation_field_to_normal_falloff_outside_mask`'s
-        ``zero_displacement_distance_map``: built from the union of the voxels
-        every stage displaces (:meth:`displaced_voxel_mask`), it gives each
-        stage the same boundary at which displacement reaches zero.
+        Used with that method's ``zero_displacement_distance_map``: built from
+        the union of the voxels every stage displaces
+        (:meth:`displaced_voxel_mask`), it gives each stage the same boundary
+        at which displacement reaches zero.
 
         Args:
-            mask (np.ndarray): Boolean array in ITK array order (z, y, x) on
-                ``reference_image``'s grid.
-            reference_image (itk.Image): Image whose grid ``mask`` lies on.
+            mask (itk.Image): Binary or label image; any non-zero value is
+                inside.
 
         Returns:
-            itk.Image: Float distance map on ``reference_image``'s grid.
+            itk.Image: Float distance map on ``mask``'s grid.
 
         Raises:
-            ValueError: If ``mask`` does not match the grid or marks no voxel.
+            ValueError: If ``mask`` marks no voxel, or every voxel, which
+                leaves no edge to measure to.
         """
-        inside = np.asarray(mask, dtype=bool)
-        grid_shape = tuple(
-            reversed(reference_image.GetLargestPossibleRegion().GetSize())
-        )
-        if inside.shape != grid_shape:
-            raise ValueError(
-                f"mask {inside.shape} must lie on the reference grid {grid_shape}."
-            )
+        inside = itk.array_from_image(mask) > 0
         if not inside.any():
             raise ValueError("mask must mark at least one voxel.")
-        # Face connectivity, and voxels on the image's border are not edges
-        # merely for touching it: the region beyond the grid is unknown.
-        edge = inside & ~binary_erosion(inside, border_value=1)
-        spacing_mm = np.asarray(reference_image.GetSpacing(), dtype=np.float64)[::-1]
-
-        import torch
-
-        distance: np.ndarray
-        if not edge.any():
-            # The mask fills the whole grid: no edge to measure to.
-            distance = np.full(inside.shape, np.inf)
-        elif torch.cuda.is_available():
-            from .process_mesh_kernels import ProcessMeshKernels
-
-            kernels = ProcessMeshKernels(log_level=self.log_level)
-            squared = kernels.squared_distance_to_features(
-                torch.as_tensor(edge, device=kernels.device), spacing_mm.tolist()
+        if inside.all():
+            raise ValueError(
+                "mask covers the whole grid, so it has no edge to measure to; "
+                "use a grid that extends past it."
             )
-            distance = torch.sqrt(squared).cpu().numpy().astype(np.float64)
-            del squared
-        else:
-            distance = cast(
-                np.ndarray, distance_transform_edt(~edge, sampling=spacing_mm)
+        binary = itk.image_from_array(inside.astype(np.uint8))
+        binary.CopyInformation(mask)
+        distance = itk.array_from_image(
+            itk.signed_maurer_distance_map_image_filter(
+                binary,
+                InsideIsPositive=True,
+                SquaredDistance=False,
+                UseImageSpacing=True,
             )
-        distance = np.where(inside, distance, 0.0).astype(np.float32)
-
-        distance_image = itk.image_from_array(distance)
-        distance_image.CopyInformation(reference_image)
+        )
+        distance_image = itk.image_from_array(
+            np.maximum(distance, 0.0).astype(np.float32)
+        )
+        distance_image.CopyInformation(mask)
         return distance_image
 
     def restrict_deformation_field_to_normal_falloff_outside_mask(
@@ -879,8 +862,9 @@ class ProcessTransforms(MONAIPhysioBase):
         field: itk.Image,
         normal_image: itk.Image,
         mask: itk.Image,
-        mm_to_normal_only_displacement: float = 2.0,
-        distance_ratio_from_normal_only_to_zero_displacement: float = 1.5,
+        *,
+        slip_layer_mm: float = 2.0,
+        normal_fade_ratio: float = 3.0,
         zero_displacement_distance_map: Optional[itk.Image] = None,
     ) -> itk.DisplacementFieldTransform:
         """Restrict a dense field to its normal component and fade it outside a mask.
@@ -891,13 +875,25 @@ class ProcessTransforms(MONAIPhysioBase):
         contraction, not the tangential sliding -- which is how a slip
         interface such as the pleura or the pericardium behaves: surrounding
         tissue is pushed and pulled by the organ without being dragged along
-        it. Across a slip layer just outside the mask,
-        ``mm_to_normal_only_displacement`` thick, the tangential motion fades
+        it.
+
+        Across a slip layer just outside the mask the tangential motion fades
         to zero, so the field stays continuous at the organ's surface. The
-        normal component is kept whole across that layer and then fades to
-        zero over ``distance_ratio_from_normal_only_to_zero_displacement``
-        times the normal displacement of the nearest surface point (at least
-        one voxel), so the push reaches only about as far as the organ moves.
+        layer is ``slip_layer_mm`` thick, but at least two voxels along the
+        local surface normal, so that on a coarse grid the sliding still
+        fades over more than a single voxel step. The normal component is kept
+        whole across that layer and then fades to zero over
+        ``normal_fade_ratio`` times the normal displacement of the nearest
+        surface point (at least one voxel), so the push reaches only about as
+        far as the organ moves.
+
+        The fade is a smoothstep, whose steepest slope is 1.5 times its mean.
+        A flat push faded over ``normal_fade_ratio`` times its own size
+        therefore changes the thickness of a tissue layer by up to
+        ``1.5 / normal_fade_ratio``: the smallest Jacobian determinant is
+        about ``1 - 1.5 / normal_fade_ratio``. The default 3 keeps at least
+        half of every layer; a ratio of 1.5 crushes a layer to nothing, and a
+        smaller one folds the field.
 
         With ``zero_displacement_distance_map`` the normal fade instead ends on
         a boundary shared by every stage of a time series: the edge of the
@@ -905,9 +901,13 @@ class ProcessTransforms(MONAIPhysioBase):
         :meth:`displaced_voxel_mask` and :meth:`interior_distance_map`). At an
         outside voxel ``s`` millimeters past the slip layer and ``D``
         millimeters inside that boundary, the normal component is weighted by
-        ``1 - smoothstep(s / (s + D))``: whole at the slip layer, zero on the
-        boundary and beyond it. Each stage then fades over the same region,
-        however far it moves itself.
+        ``1 - smoothstep(s / (s + D))``: whole at the slip layer and zero from
+        the boundary on, including any part of the slip layer that lies
+        beyond it. Each stage then fades over the same region, however far it
+        moves itself. Build the map with the same mask frame, grid and slip
+        layer as this call;
+        :meth:`WorkflowInferMovement.process_time_series` does so itself when
+        given ``shared_fade_boundary=True``.
 
         Outside the mask the field is built from the mask boundary alone: each
         voxel takes the displacement of its nearest mask voxel, drops its
@@ -917,11 +917,16 @@ class ProcessTransforms(MONAIPhysioBase):
         field, where a sparse Gaussian spread is least reliable. That outside
         field is then averaged over one voxel along each axis, from outside
         voxels only, so that neighbors taking their displacement from distant
-        parts of a concave boundary do not step against each other.
+        parts of a concave boundary do not step against each other. The
+        averaging also lets a small tail of displacement, a few percent of
+        the push, reach about one voxel past where the fade itself ends.
 
-        A slip much larger than the slip layer, or an outward push faded over
-        less than 1.5 times its own size, can fold the field near the
-        boundary; a warning is logged when it does.
+        Resampling an image reads it at ``x + u(x)``, so a field pointing
+        outward makes the organ shrink in the warped image and compresses the
+        tissue the fade spans. A slip much larger than the slip layer, or a
+        ``normal_fade_ratio`` of 1.5 or less, can fold the field near the
+        boundary; a warning giving the number of folded voxels is logged when
+        it does.
 
         Args:
             field (itk.Image): Dense vector deformation field, e.g. the output
@@ -937,23 +942,23 @@ class ProcessTransforms(MONAIPhysioBase):
                 the nearest mask voxel to the outside voxel stands in for it.
             mask (itk.Image): Binary or label image on ``field``'s grid; any
                 non-zero value marks the organ's interior.
-            mm_to_normal_only_displacement (float): Distance (millimeters)
-                outside the mask at which only the normal displacement
-                remains: the thickness of the slip layer, about 2 mm for the
-                pericardium.
-            distance_ratio_from_normal_only_to_zero_displacement (float):
-                Length of the normal fade beyond
-                ``mm_to_normal_only_displacement``, per millimeter of the
-                nearest surface point's normal displacement; no displacement
-                remains past it. The default 1.5 is the shortest fade that
-                does not fold an outward push. Ignored when
+            slip_layer_mm (float): Thickness, in millimeters, of the slip
+                layer outside the mask across which the tangential motion
+                fades out: about 2 mm for the pleura or the pericardium.
+                Widened to two voxels along the local normal where the grid is
+                coarser than that.
+            normal_fade_ratio (float): Length of the normal fade beyond the
+                slip layer, per millimeter of the nearest surface point's
+                normal displacement; no displacement remains past it. A flat
+                push keeps a Jacobian determinant of about
+                ``1 - 1.5 / normal_fade_ratio``. Ignored when
                 ``zero_displacement_distance_map`` is given.
             zero_displacement_distance_map (Optional[itk.Image]): Distance,
                 in millimeters, from each voxel to the boundary at which the
                 normal displacement reaches zero, positive inside it and zero
                 outside, on ``field``'s grid: :meth:`interior_distance_map`
                 of the union of every stage's :meth:`displaced_voxel_mask`.
-                Omit to fade with the distance ratio instead.
+                Omit to fade with ``normal_fade_ratio`` instead.
 
         Returns:
             itk.DisplacementFieldTransform: The restricted field transform.
@@ -962,16 +967,12 @@ class ProcessTransforms(MONAIPhysioBase):
             ValueError: If ``normal_image``, ``mask`` or
                 ``zero_displacement_distance_map`` does not lie on
                 ``field``'s grid (size, spacing, origin, direction), if
-                ``mm_to_normal_only_displacement`` or
-                ``distance_ratio_from_normal_only_to_zero_displacement`` is not
-                a finite value greater than zero, or if ``mask`` is empty.
+                ``slip_layer_mm`` or ``normal_fade_ratio`` is not a finite
+                value greater than zero, or if ``mask`` is empty.
         """
         for name, value in (
-            ("mm_to_normal_only_displacement", mm_to_normal_only_displacement),
-            (
-                "distance_ratio_from_normal_only_to_zero_displacement",
-                distance_ratio_from_normal_only_to_zero_displacement,
-            ),
+            ("slip_layer_mm", slip_layer_mm),
+            ("normal_fade_ratio", normal_fade_ratio),
         ):
             if not (np.isfinite(value) and value > 0.0):
                 raise ValueError(f"{name} must be finite and > 0, got {value}.")
@@ -1059,43 +1060,44 @@ class ProcessTransforms(MONAIPhysioBase):
         normal_part = (boundary_field * unit_normals).sum(
             axis=1, keepdims=True
         ) * unit_normals
-        del boundary_normals, unit_normals
+
+        # The slip layer spans at least two grid steps along the normal, the
+        # step being the distance along the normal that crosses one voxel:
+        # 1 / |n / spacing|, with n expressed along the image's index axes.
+        index_normals = unit_normals @ itk.array_from_matrix(mask.GetDirection())
+        grid_step_mm = 1.0 / np.linalg.norm(index_normals / spacing_mm, axis=1)
+        slip_mm = np.maximum(slip_layer_mm, 2.0 * grid_step_mm)
+        del boundary_normals, unit_normals, index_normals, grid_step_mm
 
         tangential_weight = 1.0 - self._smoothstep(
-            np.clip(distance_mm / mm_to_normal_only_displacement, 0.0, 1.0)
+            np.clip(distance_mm / slip_mm, 0.0, 1.0)
         )
         exterior = normal_part + tangential_weight[:, None] * (
             boundary_field - normal_part
         )
+        past_slip_mm = np.maximum(distance_mm - slip_mm, 0.0)
         if zero_displacement_distance_map is None:
             fade_mm = np.maximum(
-                distance_ratio_from_normal_only_to_zero_displacement
-                * np.linalg.norm(normal_part, axis=1),
+                normal_fade_ratio * np.linalg.norm(normal_part, axis=1),
                 float(spacing_mm.min()),
             )
-            fade_fraction = np.clip(
-                (distance_mm - mm_to_normal_only_displacement) / fade_mm, 0.0, 1.0
-            )
+            fade_fraction = np.clip(past_slip_mm / fade_mm, 0.0, 1.0)
         else:
             # The fraction of the way from the slip layer to the shared
-            # zero-displacement boundary: s / (s + D), 1 on and beyond it.
-            past_slip_mm = np.maximum(distance_mm - mm_to_normal_only_displacement, 0.0)
+            # zero-displacement boundary, s / (s + D). It is 1 wherever D is
+            # zero -- on the boundary and beyond it, even inside the slip
+            # layer -- so nothing moves past the boundary.
             to_boundary_mm = itk.array_from_image(zero_displacement_distance_map)[
                 outside
             ].astype(np.float64)
-            span_mm = past_slip_mm + to_boundary_mm
-            fade_fraction = np.where(
-                past_slip_mm > 0.0,
-                np.divide(
-                    past_slip_mm,
-                    span_mm,
-                    out=np.ones_like(span_mm),
-                    where=span_mm > 0.0,
-                ),
-                0.0,
+            fade_fraction = np.divide(
+                past_slip_mm,
+                past_slip_mm + to_boundary_mm,
+                out=np.ones_like(past_slip_mm),
+                where=to_boundary_mm > 0.0,
             )
-            del past_slip_mm, to_boundary_mm, span_mm
-        del boundary_field, normal_part, tangential_weight
+            del to_boundary_mm
+        del boundary_field, normal_part, tangential_weight, past_slip_mm, slip_mm
         falloff_weight = 1.0 - self._smoothstep(np.clip(fade_fraction, 0.0, 1.0))
         del fade_fraction
 
@@ -1131,15 +1133,19 @@ class ProcessTransforms(MONAIPhysioBase):
         restricted_field = ProcessImages().convert_array_to_image_of_vectors(
             restricted, reference_image=field, ptype=itk.D
         )
-        if self.detect_folding_in_field(
-            self.compute_jacobian_determinant_from_field(restricted_field),
-            threshold=0.0,
-        ):
+        jacobian = itk.array_from_image(
+            self.compute_jacobian_determinant_from_field(restricted_field)
+        )
+        folded_voxels = int(np.count_nonzero(jacobian <= 0.0))
+        if folded_voxels:
             self.log_warning(
-                "The restricted deformation field folds (a non-positive "
-                "Jacobian determinant) somewhere; a warped image may show "
-                "duplicated or torn tissue there."
+                "The restricted deformation field folds at %d voxels (minimum "
+                "Jacobian determinant %.3f); a warped image may show "
+                "duplicated or torn tissue there.",
+                folded_voxels,
+                float(jacobian.min()),
             )
+        del jacobian
         field_transform = itk.DisplacementFieldTransform[itk.D, 3].New()
         field_transform.SetDisplacementField(restricted_field)
         return field_transform

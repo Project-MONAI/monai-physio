@@ -194,6 +194,7 @@ class WorkflowInferMovement(MONAIPhysioBase):
         stages: Sequence[float],
         output_directory: Path,
         fitted_reference_mesh: Path,
+        *,
         reference_image: Optional[itk.Image] = None,
         warp_interpolation: str = "linear",
         warp_background_value: float = 0.0,
@@ -202,10 +203,11 @@ class WorkflowInferMovement(MONAIPhysioBase):
         anatomy_type: Optional[str] = None,
         separate_by_connectivity: bool = False,
         exterior_mask: Optional[itk.Image] = None,
-        mm_to_normal_only_displacement: float = 2.0,
-        distance_ratio_from_normal_only_to_zero_displacement: float = 1.5,
-        return_transforms: bool = True,
+        slip_layer_mm: float = 2.0,
+        normal_fade_ratio: float = 3.0,
+        shared_fade_boundary: bool = False,
         zero_displacement_distance_map: Optional[itk.Image] = None,
+        return_transforms: bool = True,
     ) -> dict[str, Any]:
         """Predict one subject across a whole time series and write its geometry.
 
@@ -213,9 +215,10 @@ class WorkflowInferMovement(MONAIPhysioBase):
         ``reference_image`` is supplied, each stage also gets a deformation
         field, which is Gaussian-smoothed into a continuous
         :class:`itk.DisplacementFieldTransform` and used to carry
-        ``reference_image`` into that stage's frame. The smoothing spreads a
-        surface-shell field into the volume, so the warped image is an
-        interpolation of the surface motion, not an independent registration.
+        ``reference_image`` into that stage's frame (:meth:`stage_transform`).
+        The smoothing spreads a surface-shell field into the volume, so the
+        warped image is an interpolation of the surface motion, not an
+        independent registration.
 
         Args:
             shape_parameters: JSON file with the subject PCA coefficient vector.
@@ -251,20 +254,27 @@ class WorkflowInferMovement(MONAIPhysioBase):
                 so tissue beyond the organ is pushed and pulled by it without
                 being dragged along tangentially. Omit for the plain isotropic
                 spread every stage otherwise gets.
-            mm_to_normal_only_displacement: Passed to that restriction.
+            slip_layer_mm: Passed to that restriction. Ignored when
+                ``exterior_mask`` is omitted.
+            normal_fade_ratio: Passed to that restriction; with a shared fade
+                boundary it sets only how far that boundary reaches. Ignored
+                when ``exterior_mask`` is omitted.
+            shared_fade_boundary: Fade every stage's normal motion to zero on
+                one boundary shared by all ``stages`` -- the farthest any stage
+                reaches under ``normal_fade_ratio`` -- instead of on one that
+                moves with each stage's own displacement. The boundary is built
+                first with :meth:`create_zero_displacement_distance_map`, with
+                this call's settings, which predicts every stage once more.
+                Needs ``exterior_mask`` and ``reference_image``.
+            zero_displacement_distance_map: A boundary already built with
+                :meth:`create_zero_displacement_distance_map` from the same
+                settings, for a caller that predicts one stage per call.
                 Ignored when ``exterior_mask`` is omitted.
-            distance_ratio_from_normal_only_to_zero_displacement: Passed to
-                that restriction. Ignored when ``exterior_mask`` is omitted.
             return_transforms: Retain each stage's dense transform in the result.
                 Default True preserves existing behavior. Set False when saved
                 images and meshes are sufficient: dense working fields and warped
                 image buffers are released before the next stage. Meshes and
                 output paths remain available, and progress spans the whole series.
-            zero_displacement_distance_map: Passed to that restriction, so
-                every stage fades to zero on one shared boundary instead of
-                with the distance ratio; build it once for all the stages with
-                :meth:`create_zero_displacement_distance_map`. Ignored when
-                ``exterior_mask`` is omitted.
 
         Returns:
             Dict with ``stages``, ``predicted_surfaces``, ``warped_images``,
@@ -279,10 +289,22 @@ class WorkflowInferMovement(MONAIPhysioBase):
             writer regardless, so returning them costs nothing.
 
         Raises:
-            ValueError: If ``stages`` is empty.
+            ValueError: If ``stages`` is empty, or if ``shared_fade_boundary``
+                is set together with ``zero_displacement_distance_map`` or
+                without ``exterior_mask`` and ``reference_image``.
         """
         if not stages:
             raise ValueError("process_time_series needs at least one stage.")
+        if shared_fade_boundary:
+            if zero_displacement_distance_map is not None:
+                raise ValueError(
+                    "Pass shared_fade_boundary or zero_displacement_distance_map, "
+                    "not both."
+                )
+            if exterior_mask is None or reference_image is None:
+                raise ValueError(
+                    "shared_fade_boundary needs exterior_mask and reference_image."
+                )
 
         workflow = self.inference_workflow
         coeffs = ProcessPhysicsNemo.load_pca_coefficients(shape_parameters)
@@ -295,11 +317,29 @@ class WorkflowInferMovement(MONAIPhysioBase):
         suffix = ".vtp" if isinstance(fitted_mesh, pv.PolyData) else ".vtu"
         self.log_section("INFER MOVEMENT TIME SERIES [%s]", stem)
 
-        # Progress: the stages share 0-0.97 equally, the USD export the rest.
-        # Within a stage, building and smoothing the deformation field takes
-        # most of the time; without reference_image a stage only predicts.
+        # Progress: a shared fade boundary takes the first 0.4, the stages
+        # share the rest up to 0.97 equally, and the USD export takes the last
+        # 0.03. Within a stage, building and smoothing the deformation field
+        # takes most of the time; without reference_image a stage only predicts.
         self._start_progress("Time series starting")
-        stage_share = 0.97 / len(stages)
+        stages_start = 0.0
+        if shared_fade_boundary:
+            assert exterior_mask is not None and reference_image is not None
+            stages_start = 0.4
+            with self._progress_range(0.0, stages_start, "Shared fade boundary"):
+                zero_displacement_distance_map = (
+                    self.create_zero_displacement_distance_map(
+                        shape_parameters,
+                        stages,
+                        reference_image,
+                        fitted_reference_mesh,
+                        exterior_mask,
+                        smoothing_sigma_mm=smoothing_sigma_mm,
+                        slip_layer_mm=slip_layer_mm,
+                        normal_fade_ratio=normal_fade_ratio,
+                    )
+                )
+        stage_share = (0.97 - stages_start) / len(stages)
 
         transform_tools = ProcessTransforms(log_level=self.log_level)
         stage_meshes: list[pv.DataSet] = []
@@ -309,16 +349,29 @@ class WorkflowInferMovement(MONAIPhysioBase):
 
         for index, stage in enumerate(stages):
             tag = f"s{int(stage * 100):03d}"
-            stage_start = index * stage_share
+            stage_start = stages_start + index * stage_share
             label = f"Stage {stage:.3f} ({index + 1}/{len(stages)})"
             self._report_progress(stage_start, f"{label}: predicting")
-            pred_points = fitted_reference_points + workflow.predict(coeffs, stage)
-            pred_mesh = fitted_mesh.copy(deep=True)
-            pred_mesh.points = pred_points
+            fields: Optional[dict[str, Any]] = None
+            if reference_image is not None:
+                # One prediction serves both the stage mesh and its field.
+                fields = self.create_deformation_field(
+                    shape_parameters=shape_parameters,
+                    stage=stage,
+                    reference_image=reference_image,
+                    fitted_reference_mesh=fitted_reference_mesh,
+                    direction="inverse",
+                )
+                pred_mesh = fields["deformed_surface"]
+            else:
+                pred_mesh = fitted_mesh.copy(deep=True)
+                pred_mesh.points = fitted_reference_points + workflow.predict(
+                    coeffs, stage
+                )
             # The displacement the network itself predicted. Scoring it against
             # a ground truth is the evaluation workflow's job, not this one's.
             pred_mesh.point_data["predicted_displacement_mm"] = (
-                pred_points - fitted_reference_points
+                np.asarray(pred_mesh.points) - fitted_reference_points
             ).astype(np.float32)
             surface_file = out_dir / f"{stem}_{tag}_pred{suffix}"
             pred_mesh.save(str(surface_file))
@@ -332,21 +385,20 @@ class WorkflowInferMovement(MONAIPhysioBase):
                 )
                 # Only the transform is kept: holding the stage mask too would
                 # keep it alive into the next stage.
-                transform = self._stage_transform(
-                    transform_tools,
-                    shape_parameters=shape_parameters,
-                    stage=stage,
-                    reference_image=reference_image,
-                    fitted_reference_mesh=fitted_reference_mesh,
+                transform = self.stage_transform(
+                    shape_parameters,
+                    stage,
+                    reference_image,
+                    fitted_reference_mesh,
                     direction="inverse",
                     smoothing_sigma_mm=smoothing_sigma_mm,
                     exterior_mask=exterior_mask,
-                    mm_to_normal_only_displacement=mm_to_normal_only_displacement,
-                    distance_ratio_from_normal_only_to_zero_displacement=(
-                        distance_ratio_from_normal_only_to_zero_displacement
-                    ),
+                    slip_layer_mm=slip_layer_mm,
+                    normal_fade_ratio=normal_fade_ratio,
                     zero_displacement_distance_map=zero_displacement_distance_map,
+                    fields=fields,
                 )[0]
+                del fields
                 if return_transforms:
                     transforms.append(transform)
                 self._report_progress(
@@ -399,28 +451,32 @@ class WorkflowInferMovement(MONAIPhysioBase):
         reference_image: itk.Image,
         fitted_reference_mesh: Path,
         exterior_mask: itk.Image,
+        *,
         smoothing_sigma_mm: float = 10.0,
-        mm_to_normal_only_displacement: float = 2.0,
-        distance_ratio_from_normal_only_to_zero_displacement: float = 1.5,
+        slip_layer_mm: float = 2.0,
+        normal_fade_ratio: float = 3.0,
         displaced_threshold_mm: float = 0.01,
         direction: Literal["forward", "inverse"] = "inverse",
     ) -> itk.Image:
         """Build the boundary every stage's exterior motion fades to zero on.
 
-        Each stage's field is built and restricted exactly as
-        :meth:`process_time_series` does without a map -- fading with
-        ``distance_ratio_from_normal_only_to_zero_displacement`` -- and the
-        voxels it displaces by more than ``displaced_threshold_mm``, together
-        with the organ itself, are added to a union over all ``stages``. The
-        result is :meth:`ProcessTransforms.interior_distance_map` of that
-        union. Pass it to :meth:`process_time_series` (or to
+        Each stage's field is built with :meth:`stage_transform` in
+        ``direction`` and restricted with ``normal_fade_ratio``, and the voxels
+        it displaces by more than ``displaced_threshold_mm``, together with
+        the organ itself, are added to a union over all ``stages``. The result
+        is :meth:`ProcessTransforms.interior_distance_map` of that union. Pass
+        it to :meth:`process_time_series` (or to
         :meth:`ProcessTransforms.restrict_deformation_field_to_normal_falloff_outside_mask`)
         as ``zero_displacement_distance_map``: every stage then fades to zero
         on the same boundary, the farthest any stage reaches, instead of on
         one that moves with each stage's own displacement.
+        :meth:`process_time_series` builds and uses it in one call when given
+        ``shared_fade_boundary=True``, which keeps the two passes' settings
+        the same.
 
         The fields are not kept; the second pass rebuilds them, which bounds
-        memory at one stage's fields at the cost of building each twice.
+        memory at one stage's fields at the cost of predicting each stage once
+        more.
 
         Args:
             shape_parameters: JSON file with the subject PCA coefficient vector.
@@ -431,17 +487,17 @@ class WorkflowInferMovement(MONAIPhysioBase):
                 marking the organ, in the reference frame.
             smoothing_sigma_mm: Gaussian sigma that spreads each stage's
                 surface field; use the value the second pass uses.
-            mm_to_normal_only_displacement: Slip-layer thickness; use the
-                value the second pass uses.
-            distance_ratio_from_normal_only_to_zero_displacement: Fade length
-                per millimeter of normal displacement each stage is first
-                restricted with; it sets how far the union reaches.
+            slip_layer_mm: Slip-layer thickness; use the value the second pass
+                uses.
+            normal_fade_ratio: Fade length per millimeter of normal
+                displacement each stage is first restricted with; it sets how
+                far the union reaches.
             displaced_threshold_mm: Displacement a voxel must exceed to count
-                as displaced; it keeps out the tail the restriction's final
-                one-voxel averaging leaves past its fade.
+                as displaced (see :meth:`ProcessTransforms.displaced_voxel_mask`).
             direction: ``"inverse"`` (the field :meth:`process_time_series`
                 warps images with, indexed in each stage's frame) or
-                ``"forward"`` (indexed in the reference frame).
+                ``"forward"`` (indexed in the reference frame); use the
+                direction of the fields the map will restrict.
 
         Returns:
             itk.Image: Distance map on ``reference_image``'s grid.
@@ -451,7 +507,6 @@ class WorkflowInferMovement(MONAIPhysioBase):
         """
         if not stages:
             raise ValueError("create_zero_displacement_distance_map needs a stage.")
-        transform_tools = ProcessTransforms(log_level=self.log_level)
         self.log_section("ZERO-DISPLACEMENT BOUNDARY [%s]", Path(shape_parameters).stem)
         self._start_progress("Shared fade boundary starting")
         union: Optional[np.ndarray] = None
@@ -460,23 +515,25 @@ class WorkflowInferMovement(MONAIPhysioBase):
                 index / len(stages),
                 f"Shared fade boundary: stage {stage:.3f} ({index + 1}/{len(stages)})",
             )
-            transform, stage_mask = self._stage_transform(
-                transform_tools,
-                shape_parameters=shape_parameters,
-                stage=stage,
-                reference_image=reference_image,
-                fitted_reference_mesh=fitted_reference_mesh,
+            transform, stage_mask = self.stage_transform(
+                shape_parameters,
+                stage,
+                reference_image,
+                fitted_reference_mesh,
                 direction=direction,
                 smoothing_sigma_mm=smoothing_sigma_mm,
                 exterior_mask=exterior_mask,
-                mm_to_normal_only_displacement=mm_to_normal_only_displacement,
-                distance_ratio_from_normal_only_to_zero_displacement=(
-                    distance_ratio_from_normal_only_to_zero_displacement
-                ),
-                zero_displacement_distance_map=None,
+                slip_layer_mm=slip_layer_mm,
+                normal_fade_ratio=normal_fade_ratio,
             )
-            displaced = transform_tools.displaced_voxel_mask(
-                transform.GetDisplacementField(), displaced_threshold_mm
+            assert stage_mask is not None
+            displaced = (
+                itk.array_from_image(
+                    ProcessTransforms.displaced_voxel_mask(
+                        transform.GetDisplacementField(), displaced_threshold_mm
+                    )
+                )
+                > 0
             ) | (itk.array_from_image(stage_mask) > 0.5)
             union = displaced if union is None else union | displaced
             del transform, stage_mask, displaced
@@ -486,36 +543,73 @@ class WorkflowInferMovement(MONAIPhysioBase):
             int(union.sum()),
             len(stages),
         )
-        distance_map = transform_tools.interior_distance_map(union, reference_image)
+        union_mask = itk.image_from_array(union.astype(np.uint8))
+        union_mask.CopyInformation(reference_image)
+        distance_map = ProcessTransforms.interior_distance_map(union_mask)
         self._report_progress(1.0, "Shared fade boundary complete")
         return distance_map
 
-    def _stage_transform(
+    def stage_transform(
         self,
-        transform_tools: ProcessTransforms,
-        *,
         shape_parameters: Path,
         stage: float,
         reference_image: itk.Image,
         fitted_reference_mesh: Path,
-        direction: Literal["forward", "inverse"],
-        smoothing_sigma_mm: float,
-        exterior_mask: Optional[itk.Image],
-        mm_to_normal_only_displacement: float,
-        distance_ratio_from_normal_only_to_zero_displacement: float,
-        zero_displacement_distance_map: Optional[itk.Image],
+        *,
+        direction: Literal["forward", "inverse"] = "inverse",
+        smoothing_sigma_mm: float = 10.0,
+        exterior_mask: Optional[itk.Image] = None,
+        slip_layer_mm: float = 2.0,
+        normal_fade_ratio: float = 3.0,
+        zero_displacement_distance_map: Optional[itk.Image] = None,
+        fields: Optional[dict[str, Any]] = None,
     ) -> tuple[itk.DisplacementFieldTransform, Optional[itk.Image]]:
         """Build one stage's dense transform, restricted outside ``exterior_mask``.
 
-        Returns the transform and the organ mask in the frame the field is
-        indexed in (``None`` without ``exterior_mask``).
+        The stage's deformation field (:meth:`create_deformation_field`) is
+        spread into a continuous field with
+        :meth:`ProcessTransforms.smooth_deformation_field_transform`, and its
+        surface normals are spread the same way. With ``exterior_mask`` the
+        field is then restricted outside the organ with
+        :meth:`ProcessTransforms.restrict_deformation_field_to_normal_falloff_outside_mask`.
+        The mask is given in the reference frame, which is the frame a
+        ``"forward"`` field is indexed in; an ``"inverse"`` field is indexed in
+        the stage's own frame, so the mask is first resampled into it through
+        the unrestricted transform.
+
+        Args:
+            shape_parameters: JSON file with the subject PCA coefficient vector.
+            stage: Stage to build the transform for.
+            reference_image: Grid the field is rasterized on.
+            fitted_reference_mesh: The subject's fitted reference mesh.
+            direction: ``"inverse"`` to resample images into the stage frame,
+                ``"forward"`` to move mesh points to the stage.
+            smoothing_sigma_mm: Gaussian sigma, in millimeters, of the spread.
+            exterior_mask: Binary or label image on ``reference_image``'s grid
+                marking the organ, in the reference frame. Omit for the
+                unrestricted spread.
+            slip_layer_mm: Passed to the restriction.
+            normal_fade_ratio: Passed to the restriction.
+            zero_displacement_distance_map: Passed to the restriction.
+            fields: This stage's :meth:`create_deformation_field` result in
+                ``direction``, when the caller already has it; otherwise the
+                stage is predicted here.
+
+        Returns:
+            The transform, and the organ mask in the frame the field is
+            indexed in (``None`` without ``exterior_mask``).
         """
-        field = self.create_deformation_field(
-            shape_parameters=shape_parameters,
-            stage=stage,
-            reference_image=reference_image,
-            fitted_reference_mesh=fitted_reference_mesh,
-            direction=direction,
+        transform_tools = ProcessTransforms(log_level=self.log_level)
+        field = (
+            fields
+            if fields is not None
+            else self.create_deformation_field(
+                shape_parameters=shape_parameters,
+                stage=stage,
+                reference_image=reference_image,
+                fitted_reference_mesh=fitted_reference_mesh,
+                direction=direction,
+            )
         )
         transform = transform_tools.smooth_deformation_field_transform(
             field["deformation_field"],
@@ -546,9 +640,9 @@ class WorkflowInferMovement(MONAIPhysioBase):
                 transform.GetDisplacementField(),
                 stage_normals.GetDisplacementField(),
                 stage_mask,
-                mm_to_normal_only_displacement,
-                distance_ratio_from_normal_only_to_zero_displacement,
-                zero_displacement_distance_map,
+                slip_layer_mm=slip_layer_mm,
+                normal_fade_ratio=normal_fade_ratio,
+                zero_displacement_distance_map=zero_displacement_distance_map,
             )
         )
         return restricted, stage_mask
