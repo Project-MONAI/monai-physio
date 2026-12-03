@@ -4,6 +4,33 @@ Core Developer Guide
 
 This page summarizes the core conventions for extending MONAI Physio.
 
+.. _data-conventions:
+
+Data Conventions
+================
+
+These conventions are fixed and hold everywhere in MONAI Physio; this section
+is their single source of truth. Docstrings, comments and test docstrings do
+not restate them, and document only genuine deviations, such as a raw NumPy
+array whose axes are reversed relative to the ITK image it came from.
+
+* **Images** are ``itk.Image`` objects with axes X, Y, Z [, T] in LPS world
+  space, ITK's native frame: ``itk.imread`` normalizes DICOM, NIfTI, MHA and
+  NRRD inputs to LPS. A 4D time series has axes (X, Y, Z, T). Axes are never
+  silently squeezed or permuted. Images are written with
+  ``itk.imwrite(image, path, compression=True)``.
+* **Surfaces** are ``pv.PolyData`` in LPS, inherited from the source image via
+  ``itk.vtk_image_from_image``.
+* **USD** is right-handed and Y-up. Surfaces are converted to it only at USD
+  export, by ``vtk_to_usd.lps_points_to_usd``: USD +X is Left, +Y is
+  Superior and +Z is Anterior.
+* **Labelmaps** are ITK images of integer labels. The segmenter that made a
+  labelmap defines its ids through its taxonomy, which also names the anatomy
+  groups (heart, lung, ...) shared across segmenters.
+* **Masks** are binary ITK images.
+* **Transforms** are ITK transforms, stored in compressed ``.hdf`` files. See
+  :doc:`transform_conventions` for which direction each one maps.
+
 Base Class
 ==========
 
@@ -68,6 +95,6 @@ keep resolving symbols correctly (see :doc:`ai_assistants`):
 See Also
 ========
 
-* :doc:`architecture`
+* :doc:`../architecture`
 * :doc:`workflows`
 * :doc:`utilities`

@@ -106,6 +106,7 @@ Rule of thumb
 See Also
 ========
 
+* :ref:`data-conventions` - image, mesh and USD frames, and file formats
 * :doc:`registration_images`
 * :doc:`registration_models`
 * :doc:`utilities`

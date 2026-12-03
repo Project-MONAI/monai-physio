@@ -70,8 +70,8 @@ Specific Areas
    pytest tests/test_convert_vtk_to_usd.py -v
    pytest tests/test_convert_image_4d_to_3d.py -v
    pytest tests/test_contour_mesh_extraction.py -v --run-gpu
-   pytest tests/test_transform_tools.py -v
-   pytest tests/test_image_tools.py -v
+   pytest tests/test_process_transforms.py -v
+   pytest tests/test_process_images.py -v
    pytest tests/test_workflow_train_physicsnemo.py -v
    pytest tests/test_workflow_evaluate_movement.py -v
 

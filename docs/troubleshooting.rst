@@ -127,6 +127,27 @@ PyTorch:
 Processing Issues
 =================
 
+Script Restarts or Fails at Startup on Windows
+----------------------------------------------
+
+**Problem**: ``RuntimeError: An attempt has been made to start a new process
+before the current process has finished its bootstrapping phase``, or a
+script starts its pipeline over again, when it segments or registers.
+
+**Solution**: Run the script's work under an ``if __name__ == "__main__":``
+guard. Segmenters (nnU-Net inside TotalSegmentator, NV-Segment) and PyTorch
+start worker processes; on Windows each worker re-imports the script, and
+without the guard that re-import runs the pipeline again. Every tutorial does
+this:
+
+.. code-block:: python
+
+   from monai_physio import SegmentChestTotalSegmentatorWithContrast
+
+   if __name__ == "__main__":
+       segmenter = SegmentChestTotalSegmentatorWithContrast()
+       ...
+
 Poor Segmentation Quality
 -------------------------
 

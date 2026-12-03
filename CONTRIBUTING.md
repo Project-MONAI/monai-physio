@@ -261,7 +261,7 @@ pytest tests/
 pytest tests/test_my_feature.py -v
 
 # Run with coverage
-pytest tests/ --cov=src/monai_physio --cov-report=html
+pytest tests/ --cov=monai_physio --cov-report=html
 
 # Default invocation auto-skips slow/GPU/Simpleware/tutorial
 pytest tests/

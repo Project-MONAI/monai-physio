@@ -215,22 +215,29 @@ segmentation and registration reference.
        WorkflowConvertImageToUSD,
    )
 
-   frame_files = sorted(Path("data/Slicer-Heart-CT").glob("slice_???.mha"))
-   time_series_images = [itk.imread(str(path)) for path in frame_files]
-   reference_image = time_series_images[int(0.7 * len(time_series_images))]
+   # The segmenter starts worker processes, which on Windows re-import this
+   # script; the guard keeps them from running the pipeline again.
+   if __name__ == "__main__":
+       frame_files = sorted(Path("data/Slicer-Heart-CT").glob("slice_???.mha"))
+       time_series_images = [itk.imread(str(path)) for path in frame_files]
+       reference_image = time_series_images[int(0.7 * len(time_series_images))]
 
-   workflow = WorkflowConvertImageToUSD(
-       time_series_images=time_series_images,
-       reference_image=reference_image,
-       output_directory="./results",
-       usd_project_name="cardiac_model",
-       registration_method=RegisterImagesICON(),
-       segmentation_method=SegmentChestTotalSegmentatorWithContrast(),
-       save_assets=True,
-   )
-   results = workflow.process()
+       workflow = WorkflowConvertImageToUSD(
+           time_series_images=time_series_images,
+           reference_image=reference_image,
+           output_directory="./results",
+           usd_project_name="cardiac_model",
+           registration_method=RegisterImagesICON(),
+           segmentation_method=SegmentChestTotalSegmentatorWithContrast(),
+           save_assets=True,
+       )
+       results = workflow.process()
 
-   print(f"USD model saved to: {results['all']}")
+       print(f"USD model saved to: {results['all']}")
+
+Run scripts that segment or register under an ``if __name__ == "__main__":``
+guard, as above and in every tutorial; see :doc:`troubleshooting` for the
+error a script without one raises on Windows.
 
 That is the whole pipeline: 4D input to 3D frames, registration between
 phases, AI segmentation of the reference, contour transformation across time,
@@ -254,22 +261,24 @@ If you only need segmentation:
    from monai_physio import SegmentChestTotalSegmentatorWithContrast
    import itk
 
-   # Initialize segmenter (use SegmentChestTotalSegmentator for non-contrast studies)
-   segmenter = SegmentChestTotalSegmentatorWithContrast()
+   if __name__ == "__main__":
+       # Initialize segmenter (use SegmentChestTotalSegmentator for
+       # non-contrast studies)
+       segmenter = SegmentChestTotalSegmentatorWithContrast()
 
-   # Load and segment image
-   image = itk.imread("chest_ct.nrrd")
-   masks = segmenter.segment(image)
+       # Load and segment image
+       image = itk.imread("chest_ct.nrrd")
+       masks = segmenter.segment(image)
 
-   # Extract individual anatomy masks by key
-   heart_mask = masks["heart"]
-   vessels_mask = masks["major_vessels"]
-   lungs_mask = masks["lung"]
-   labelmap = masks["labelmap"]
+       # Extract individual anatomy masks by key
+       heart_mask = masks["heart"]
+       vessels_mask = masks["major_vessels"]
+       lungs_mask = masks["lung"]
+       labelmap = masks["labelmap"]
 
-   # Save results
-   itk.imwrite(heart_mask, "heart_mask.nrrd")
-   itk.imwrite(labelmap, "labelmap.nrrd")
+       # Save results
+       itk.imwrite(heart_mask, "heart_mask.nrrd")
+       itk.imwrite(labelmap, "labelmap.nrrd")
 
 Image Registration Only
 -----------------------
@@ -281,27 +290,28 @@ For standalone registration:
    from monai_physio.register_images_icon import RegisterImagesICON
    import itk
 
-   # Initialize registration
-   registerer = RegisterImagesICON()
+   if __name__ == "__main__":
+       # Initialize registration
+       registerer = RegisterImagesICON()
 
-   # Load images
-   fixed_image = itk.imread("reference_frame.mha")
-   moving_image = itk.imread("target_frame.mha")
+       # Load images
+       fixed_image = itk.imread("reference_frame.mha")
+       moving_image = itk.imread("target_frame.mha")
 
-   # Configure registration
-   registerer.set_modality('ct')
-   registerer.set_fixed_image(fixed_image)
+       # Configure registration
+       registerer.set_modality('ct')
+       registerer.set_fixed_image(fixed_image)
 
-   # Perform registration
-   results = registerer.register(moving_image)
+       # Perform registration
+       results = registerer.register(moving_image)
 
-   # Get transformation fields
-   # Warps the moving image onto the fixed grid (or maps a fixed-space
-   # point to moving space)
-   fixed_to_moving_transform = results["fixed_to_moving_transform"]
-   # Warps the fixed image onto the moving grid (or maps a moving-space
-   # point to fixed space)
-   moving_to_fixed_transform = results["moving_to_fixed_transform"]
+       # Get transformation fields
+       # Warps the moving image onto the fixed grid (or maps a fixed-space
+       # point to moving space)
+       fixed_to_moving_transform = results["fixed_to_moving_transform"]
+       # Warps the fixed image onto the moving grid (or maps a moving-space
+       # point to fixed space)
+       moving_to_fixed_transform = results["moving_to_fixed_transform"]
 
 VTK to USD Conversion
 ---------------------

@@ -1285,7 +1285,7 @@ class ProcessTransforms(MONAIPhysioBase):
 
         Example:
             >>> # Create deformation visualization grid
-            >>> grid = transform_tools.generate_visual_grid_from_field(
+            >>> grid = transform_tools.convert_field_to_grid_visualization(
             ...     cardiac_transform, reference_ct, grid_size=20
             ... )
             >>> # Overlay on original image for visualization

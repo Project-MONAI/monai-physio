@@ -24,7 +24,7 @@ This directory contains comprehensive test suites for the MONAI Physio package, 
 
 ### Geometry & Visualization Tests
 - **`test_contour_mesh_extraction.py`** - Surface and tetrahedral mesh extraction: `ProcessSurfaceMesh` surfaces; `ProcessVolumetricMesh` voxel, netgen (`netgen` extra), and Simpleware (`--run-simpleware`) tetrahedra, relaxation, and repair
-- **`test_transform_tools.py`** - ITK transform operations and visualization
+- **`test_process_transforms.py`** - ITK transform operations and visualization
 - **`test_convert_vtk_to_usd.py`** - VTK to USD conversion
 
 ### USD Utility Tests
@@ -140,7 +140,7 @@ pytest tests/test_tutorials.py::TestTutorial01ConvertToUSDSlicerHeart4DCT -v -s 
 ### Common Test Commands
 ```bash
 # Run with coverage
-pytest tests/ --cov=src/monai_physio --cov-report=html
+pytest tests/ --cov=monai_physio --cov-report=html
 
 # Run a specific test class or method
 pytest tests/test_usd_merge.py::TestUSDMerge::test_merge_usd_files_copy_method -v
@@ -196,7 +196,7 @@ test_download_heart_data
     ↓
 test_convert_image_4d_to_3d
     ↓                    ↓
-    ↓                    ├─→ test_register_images_ANTS ──→ test_transform_tools
+    ↓                    ├─→ test_register_images_ants ──→ test_process_transforms
     ↓                    ├─→ test_register_images_ICON
     ↓                    ↓
 test_segment_chest_total_segmentator ────→ test_contour_mesh_extraction
@@ -217,12 +217,15 @@ Tests automatically run on pull requests via GitHub Actions. The CI workflow:
 - **Generates coverage** - Reports uploaded to Codecov
 
 **CI Configuration:**
-- Platforms: Ubuntu, Windows, macOS
-- Python versions: 3.11, 3.12
+- Platforms: Ubuntu, Windows
+- Python versions: 3.11, 3.12, 3.13
 - Target coverage: >70%
-- Protection: Tutorial tests require `--run-tutorials` flag (never used in CI/CD)
+- Protection: Tutorial tests require the `--run-tutorials` flag; pull-request
+  CI never passes it, while the nightly health run (`--run-all`) does
 
-**For detailed CI/CD information**, see [GITHUB_WORKFLOWS.md](GITHUB_WORKFLOWS.md)
+**For detailed CI/CD information**, see the workflows in
+[`.github/workflows/`](../.github/workflows/) and their
+[README](../.github/workflows/README.md).
 
 ## Troubleshooting
 

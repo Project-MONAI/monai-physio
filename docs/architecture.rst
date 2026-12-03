@@ -2,11 +2,13 @@
 Architecture
 ============
 
-MONAI Physio is organized around explicit workflow classes and smaller
-registration, segmentation, geometry, and USD utilities that together create
-personalized physiological digital twins from 3D medical images. Runtime
-workflow classes inherit from :class:`MONAIPhysioBase` for logging and common
-runtime configuration.
+MONAI Physio is a beta scientific Python package organized around explicit
+workflow classes and smaller registration, segmentation, geometry, and USD
+utilities that together create personalized physiological digital twins from
+3D medical images. Runtime workflow classes inherit from
+:class:`MONAIPhysioBase` for logging and common runtime configuration. The
+image, mesh and transform conventions every component follows are listed once,
+in :ref:`data-conventions`.
 
 Assembly Map
 ============
@@ -112,10 +114,24 @@ Primary Workflows
    single isotropic evaluation grid. It wraps ``WorkflowInferMovement``, so it
    measures whatever that produces.
 
+``WorkflowTrainPhysicsNeMo`` / ``WorkflowInferPhysicsNeMo``
+   Train a PhysicsNeMo surrogate (MeshGraphNet or MLP) on per-point targets
+   named by a manifest, and run it on new shape parameters and stages.
+
+``WorkflowInferMovement``
+   Turns predicted displacements into geometry: deformed meshes, dense
+   deformation fields, and images warped through them, optionally restricted
+   to the motion along an organ's surface normal outside it.
+
+``AortaWorkflowSimulateFlow1DNS`` / ``AortaWorkflowSimulateFlow3DNS`` / ``AortaWorkflowSimulateFlowFSINS``
+   Simulate blood flow in a segmented aorta: a 1D rigid-wall model, a 3D
+   rigid-wall Navier-Stokes solve, and a 3D solve with a moving hyperelastic
+   wall; the 3D solves run on NVIDIA Warp.
+
 AI Surrogate Workflows (PhysicsNeMo)
 =====================================
 
-The final tier of tutorials (``tutorial_08`` through ``tutorial_13``) turns a
+The middle tier of tutorials (``tutorial_08`` through ``tutorial_13``) turns a
 fitted statistical shape model into a trained AI physiological surrogate,
 replacing the explicit per-phase registration solve with a learned model at
 inference time:
@@ -180,6 +196,24 @@ They follow the same fit -> propagate -> train -> predict pattern the rest of
 the workflow layer uses, and are the intended template for future cardiac,
 respiratory, and electrophysiology AI surrogates.
 
+Later Tutorial Tiers
+====================
+
+``tutorial_14`` and ``tutorial_15``
+   Probe the trained surrogates: how much the shape parameters move the
+   predicted motion, and a leave-one-out cross-validation of the whole fit ->
+   train -> predict chain.
+
+``tutorial_16`` through ``tutorial_18``
+   Build a volumetric shape model of the myocardium, train a mechanics-aware
+   (physics-informed) cardiac motion surrogate on it, and predict myocardial
+   motion together with the stress it implies.
+
+``tutorial_19`` through ``tutorial_21``
+   Simulate blood flow in the aorta of Tutorial 13's labelmap with the Aorta
+   workflows: 1D and 3D rigid-wall Navier-Stokes, then a 3D solve with a moving
+   wall.
+
 Component Boundaries
 ====================
 
@@ -210,11 +244,10 @@ Registration classes produce ITK transforms or transformed meshes.
 ``RegisterImagesBase`` subclasses (``RegisterImagesANTS``,
 ``RegisterImagesGreedy``, ``RegisterImagesICON``) implement a single
 registration method; ``RegisterImagesChain`` and ``RegisterImagesGreedyICON``
-compose two registrars into a coarse-to-fine chain. Model-to-model/image
-registration (``RegisterModelsICP``, ``RegisterModelsICPITK``,
-``RegisterModelsPCA``, ``RegisterModelsDistanceMaps``) shares an analogous
-base-class boundary so new surface- or shape-based registration methods can
-be added the same way.
+compose two registrars into a coarse-to-fine chain. The model registrars
+(``RegisterModelsICP``, ``RegisterModelsICPITK``, ``RegisterModelsPCA``,
+``RegisterModelsDistanceMaps``) have no shared base class: each derives
+directly from :class:`MONAIPhysioBase` with its own interface.
 
 Geometry utilities bridge ITK masks and PyVista meshes.
 ``ProcessVolumetricMesh`` fills a mask with tetrahedra either itself
@@ -228,7 +261,7 @@ The high-risk boundary is the ITK-to-PyVista-to-USD path. Image data remains in
 ITK's native LPS world space until contours are extracted. Meshes are
 represented as PyVista objects (still in LPS) before USD export. The VTK-to-USD
 layer applies the repository's LPS-to-USD-Y-up coordinate transform during USD
-conversion.
+conversion; :ref:`data-conventions` gives the axis mapping.
 
 CLI Boundary
 ============

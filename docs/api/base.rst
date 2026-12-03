@@ -71,5 +71,5 @@ See Also
 ========
 
 * :doc:`workflows`
-* :doc:`../developer/architecture`
+* :doc:`../architecture`
 * :doc:`../developer/extending`

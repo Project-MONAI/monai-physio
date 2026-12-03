@@ -1,7 +1,7 @@
 # MONAI Physio - Software Development Statistics
 
-**Report Generated:** August 14, 2026
-**Project Version:** 2026.08.0
+**Report Generated:** December 3, 2026
+**Project Version:** 2026.11.3
 **Status:** Beta (Development Status: 4 - Beta)
 
 Line counts below are total lines per file (`wc -l`), including blanks and
@@ -19,10 +19,10 @@ This report summarizes development effort, code quality, and project maturity.
 
 | Metric                         | Value                                          |
 | ------------------------------ | ---------------------------------------------- |
-| **Total Lines of Code**        | ~74,800                                        |
-| **Development Period**         | December 5, 2025 - August 14, 2026 (~8 months) |
-| **Total Commits**              | 123                                            |
-| **Primary Developer**          | 1 (Stephen Aylward), plus 1 outside contributor |
+| **Total Lines of Code**        | ~119,100                                       |
+| **Development Period**         | December 5, 2025 - December 3, 2026 (~12 months) |
+| **Total Commits**              | 184 (on `main`)                                |
+| **Primary Developer**          | 1 (Stephen Aylward), plus 2 outside contributors |
 
 ---
 
@@ -32,47 +32,44 @@ This report summarizes development effort, code quality, and project maturity.
 
 | Category                                | Files          | Lines of Code | Percentage |
 | ---------------------------------------- | -------------- | -------------- | ---------- |
-| **Core Python Source (`src/`)**          | 74 files       | 29,345         | 39.2%      |
-| **Test Suite (`tests/`)**                | 40 files       | 12,323         | 16.5%      |
-| **Experiment Scripts (`experiments/`)**  | 46 files       | 9,219          | 12.3%      |
-| **Tutorial Scripts (`tutorials/`)**      | 32 files       | 9,207          | 12.3%      |
-| **Utility Scripts (`utils/`)**           | 3 files        | 1,739          | 2.3%       |
-| **Documentation (`docs/*.rst`)**         | 85 files       | 8,892          | 11.9%      |
-| **Markdown (repo-wide READMEs, guides)** | 35 files       | 4,051          | 5.4%       |
-| **TOTAL**                                | **315 files**  | **~74,800**    | **100%**   |
+| **Core Python Source (`src/`)**          | 103 files      | 43,319         | 36.4%      |
+| **Test Suite (`tests/`)**                | 65 files       | 24,323         | 20.4%      |
+| **Experiment Scripts (`experiments/`)**  | 66 files       | 13,922         | 11.7%      |
+| **Tutorials (`tutorials/`)**             | 50 files       | 16,681         | 14.0%      |
+| **Utility Scripts (`utils/`)**           | 8 files        | 3,347          | 2.8%       |
+| **Documentation (`docs/*.rst`)**         | 95 files       | 11,333         | 9.5%       |
+| **Markdown (repo-wide READMEs, guides)** | 34 files       | 6,165          | 5.2%       |
+| **TOTAL**                                | **421 files**  | **~119,100**   | **100%**   |
 
-The 32 files under `tutorials/` are 29 numbered tutorial scripts plus 3
-per-organ parameter modules (`parameters_kcl_heart_4d_meshes.py`,
-`parameters_duke_heart_4d_labelmaps.py`, and the since-removed
-`parameters_dirlab_lung_4d_ct.py`, under their current names) that carry the
-constants the tutorials share. Modules added
-after this count, such as `parameters_slicer_heart_4d_ct.py`, are not included.
+The 50 files under `tutorials/` are 43 numbered tutorials - 40 scripts and 3
+`tutorial_00` notebooks - plus 7 parameter modules (`parameters_base.py` and
+one per dataset) that carry the constants the tutorials share.
 
-All experiment and tutorial sources are plain `.py` files run with
-`python <script>.py`. Experiment scripts additionally carry `# %%` percent-cell
-markers, so they can be stepped through cell-by-cell in VS Code / Cursor;
-tutorials are straightforward top-to-bottom scripts.
+The tutorial scripts and experiments are plain `.py` files run with
+`python <script>.py`; the three `tutorial_00` demos are Jupyter notebooks.
+Experiment scripts additionally carry `# %%` percent-cell markers, so they can
+be stepped through cell-by-cell in VS Code / Cursor; tutorials are
+straightforward top-to-bottom scripts.
 
 ### Core Module Highlights (Python Source)
 
 | Module                                          | Lines | Purpose                                         |
 | ------------------------------------------------ | ----- | ----------------------------------------------- |
-| `process_usd.py`                                   | 1,523 | USD file manipulation and inspection            |
-| `process_contours.py`                               | 1,415 | Mesh extraction and contour manipulation        |
-| `register_models_pca.py`                         | 1,117 | PCA-based shape model registration              |
-| `convert_vtk_to_usd.py`                          | 1,071 | High-level VTK -> USD converter                 |
-| `process_transforms.py`                             | 1,065 | ITK transform utilities                         |
-| `process_usd_anatomy.py`                           | 1,053 | OmniSurface materials for labeled anatomy       |
-| `workflow_fit_statistical_model_to_patient.py`   | 1,049 | Model-to-patient registration workflow          |
-| `segment_nv_segment_ct_mri.py`                   | 695   | NVIDIA CT/MRI segmentation bundle bridge        |
-| `register_images_ants.py`                        | 691   | ANTs-based image registration                   |
-| `process_images.py`                                 | 685   | Image I/O, resampling, preprocessing            |
-| `register_images_base.py`                        | 685   | Shared registration base class                  |
-| `workflow_infer_movement.py`                     | 625   | Predicted displacements back into geometry      |
-| `register_images_greedy.py`                      | 593   | Greedy classical deformable registration        |
-| `workflow_evaluate_movement.py`                  | 565   | Per-structure scoring against acquired frames   |
-| `vtk_to_usd/` subpackage                         | 2,717 | Low-level VTK -> USD building blocks (9 files)  |
-| `cli/` subpackage                                | 2,454 | CLI entry-point scripts (11 commands, 13 files) |
+| `process_usd.py`                                 | 1,489 | USD file manipulation and inspection            |
+| `process_transforms.py`                          | 1,297 | ITK transform utilities, exterior motion        |
+| `workflow_fit_statistical_model_to_patient.py`   | 1,279 | Model-to-patient registration workflow          |
+| `process_volumetric_mesh.py`                     | 1,226 | Tetrahedral meshing, relaxation and repair      |
+| `register_models_pca.py`                         | 1,180 | PCA-based shape model registration              |
+| `convert_vtk_to_usd.py`                          | 1,121 | High-level VTK -> USD converter                 |
+| `process_usd_anatomy.py`                         | 1,108 | OmniSurface materials for labeled anatomy       |
+| `process_images.py`                              | 923   | Image I/O, resampling, preprocessing            |
+| `process_surface_mesh.py`                        | 876   | Surface extraction and contour manipulation     |
+| `workflow_evaluate_movement.py`                  | 873   | Per-structure scoring against acquired frames   |
+| `train_physicsnemo_physics_informed_motion.py`   | 873   | Physics-informed cardiac motion training        |
+| `workflow_infer_movement.py`                     | 827   | Predicted displacements back into geometry      |
+| `vtk_to_usd/` subpackage                         | 2,751 | Low-level VTK -> USD building blocks (9 files)  |
+| `cli/` subpackage                                | 2,569 | CLI entry-point scripts (11 commands, 13 files) |
+| `aorta/` subpackage                              | 3,946 | Aorta blood-flow simulation (11 files)          |
 
 ---
 
@@ -82,10 +79,10 @@ tutorials are straightforward top-to-bottom scripts.
 | --------------------------- | ---------------------------------------------------- |
 | **Documentation Coverage**  | Sphinx site + per-package READMEs                    |
 | **Test Suite Present**      | Yes (`tests/` with baselines via Git LFS)             |
-| **CI/CD Pipeline**          | GitHub Actions (Ubuntu + Windows; Python 3.11/3.12), plus a self-hosted Windows GPU runner |
+| **CI/CD Pipeline**          | GitHub Actions (Ubuntu + Windows; Python 3.11/3.12/3.13), plus a self-hosted Windows GPU runner |
 | **Dependency Management**   | `pyproject.toml`, `uv`-friendly                       |
 | **Code Quality Tools**      | Ruff (lint + format), mypy                            |
-| **Example Scripts**         | 46 experiment scripts + 29 tutorial scripts           |
+| **Example Scripts**         | 66 experiment scripts + 43 tutorials (40 scripts, 3 notebooks) |
 | **Version Management**      | Calendar versioning via bumpver                       |
 | **API Reference**           | Google-style docstrings + Sphinx API docs under `docs/api/` |
 | **Package Distribution**    | PyPI-ready                                            |
@@ -115,7 +112,7 @@ MONAI Physio operates across several technically demanding domains:
 - Module coupling: medium (clear separation between segmentation,
   registration, USD conversion, and workflow layers)
 - Public API surface documented via Sphinx API docs under `docs/api/`
-- 24 required external dependencies (medical imaging, AI/ML, USD, registration),
+- 28 required external dependencies (medical imaging, AI/ML, USD, registration),
   plus three optional extras: `netgen`, `aorta`, and `dev`; PyTorch,
   torch-scatter, and cuDSS are installed first by the user for their GPU
 
@@ -160,7 +157,7 @@ MONAI Physio operates across several technically demanding domains:
 - **pytest** - Testing framework
 - **pytest-cov** - Coverage reporting
 - **pytest-xdist** - Parallel test execution
-- **pytest-timeout** - Per-test timeout (15 min default)
+- **pytest-timeout** - Per-test timeout (20 min default)
 
 **Test Categories** (opt-in buckets via marker flags):
 - Unit and integration tests (fast, run by default)
@@ -177,8 +174,8 @@ MONAI Physio operates across several technically demanding domains:
 
 | Type                  | Count                   | Lines |
 | ---------------------- | ------------------------ | ----- |
-| **Markdown files**    | 35 (repo-wide READMEs, guides) | 4,051 |
-| **reStructuredText**  | 85 files under `docs/`   | 8,892 |
+| **Markdown files**    | 34 (repo-wide READMEs, guides) | 6,165 |
+| **reStructuredText**  | 95 files under `docs/`   | 11,333 |
 | **Python docstrings** | All public modules       | embedded |
 | **Knowledge graph**   | `graphify-out/`, refreshed via `graphify update .` | n/a (not checked in) |
 
@@ -189,9 +186,8 @@ MONAI Physio operates across several technically demanding domains:
   testing, FAQ, and troubleshooting
 - Per-subpackage READMEs and `CLAUDE.md` files (e.g.
   `src/monai_physio/vtk_to_usd/CLAUDE.md`)
-- Shared `.agents/` configuration: 4 role-specific subagents
-  (`.agents/agents/`) and 8 slash-command skills (`.agents/skills/`) for
-  Claude Code and other AI coding agents
+- `AGENTS.md` and `CLAUDE.md` guidance for AI coding agents; contributors
+  keep their own agent and skill definitions outside the checkout
 
 ---
 
@@ -209,4 +205,4 @@ unattended.
 
 ---
 
-**Last Updated:** August 14, 2026
+**Last Updated:** December 3, 2026

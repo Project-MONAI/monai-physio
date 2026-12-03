@@ -35,7 +35,7 @@ These CLI tools are intended for users with:
 * Modest Python experience for running scripts
 * Familiarity with command-line interfaces
 
-If you are a Python developer looking to extend or integrate MONAI Physio into your applications, please refer to the :doc:`../developer/architecture` section.
+If you are a Python developer looking to extend or integrate MONAI Physio into your applications, please refer to :doc:`../architecture` and :doc:`../developer/extending`.
 
 Available Scripts
 =================

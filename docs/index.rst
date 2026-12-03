@@ -190,7 +190,7 @@
          <h3>API Reference</h3>
          <p>Browse classes and modules for workflows, segmentation, registration, USD, and utilities.</p>
        </a>
-     <a class="mphysio-topic-card" href="developer/architecture.html">
+     <a class="mphysio-topic-card" href="developer/core.html">
        <h3>Developer Docs</h3>
        <p>Understand architecture, extension points, coordinate transforms, and implementation boundaries.</p>
      </a>
@@ -268,7 +268,6 @@ close every section.
    :hidden:
    :glob:
 
-   developer/architecture
    developer/extending
    developer/workflows
    developer/core
