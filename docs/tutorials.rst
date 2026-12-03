@@ -683,7 +683,7 @@ Inner API usage
 
       workflow = WorkflowFinetuneICONRegistration(
           subject_image_files=list(subject_image_files.values()),
-          output_dir=weights_dir,
+          output_directory=weights_dir,
           finetune_name=finetune_name,
           subject_ids=list(subject_image_files.keys()),
           epochs=epochs,

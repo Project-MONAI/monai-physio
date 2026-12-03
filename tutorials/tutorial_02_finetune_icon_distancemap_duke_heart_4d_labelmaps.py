@@ -253,7 +253,7 @@ if __name__ == "__main__":
         # window passes them through unclipped.
         workflow = WorkflowFinetuneICONRegistration(
             subject_image_files=subject_distance_map_files,
-            output_dir=weights_dir,
+            output_directory=weights_dir,
             finetune_name=finetune_name,
             subject_ids=subject_ids,
             subject_labelmap_files=subject_labelmap_files,

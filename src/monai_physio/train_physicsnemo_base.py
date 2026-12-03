@@ -156,7 +156,7 @@ class TrainPhysicsNeMoBase(MONAIPhysioBase):
         """Return architecture-specific fields to store in the checkpoint."""
         raise NotImplementedError
 
-    def save_artifacts(self, output_dir: Path) -> None:
+    def save_artifacts(self, output_directory: Path) -> None:
         """Save any architecture-specific artifacts (MGN graph tensors).
 
         Called by :meth:`train` as soon as :meth:`setup_inputs` has run, so the
@@ -214,7 +214,7 @@ class TrainPhysicsNeMoBase(MONAIPhysioBase):
         stats: dict,
         context: DistributedContext,
         epochs: int,
-        output_dir: Path,
+        output_directory: Path,
         template_mesh: pv.DataSet,
         template_coords: np.ndarray,
         resume_from: Optional[Path] = None,
@@ -233,7 +233,7 @@ class TrainPhysicsNeMoBase(MONAIPhysioBase):
             epochs: Number of epochs to run. The workflow may clamp
                 :attr:`epochs` (for example in test mode), so the effective
                 count is passed in rather than read from the method.
-            output_dir: Directory for the intermittent epoch checkpoints.
+            output_directory: Directory for the intermittent epoch checkpoints.
             template_mesh: Shared PCA template mesh, source of the mesh graph.
             template_coords: Shared template node coordinates.
             resume_from: Optional checkpoint whose weights are loaded before
@@ -264,7 +264,7 @@ class TrainPhysicsNeMoBase(MONAIPhysioBase):
         # intermittent checkpoint needs them, and that is the point of writing
         # those checkpoints while a long run is still going.
         if context.is_main:
-            self.save_artifacts(output_dir)
+            self.save_artifacts(output_directory)
 
         # Wrapped before compiling, not after: Dynamo only splits the graph at
         # the gradient-bucket boundaries, and so only overlaps communication
@@ -391,7 +391,7 @@ class TrainPhysicsNeMoBase(MONAIPhysioBase):
                     }
                 )
                 ckpt_path = (
-                    output_dir
+                    output_directory
                     / f"{self.model_tag}_stage_model_epoch_{epoch + 1:05d}.pt"
                 )
                 torch.save(self.build_checkpoint(model, stats), ckpt_path)

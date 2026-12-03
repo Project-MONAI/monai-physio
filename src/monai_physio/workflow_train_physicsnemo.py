@@ -442,7 +442,7 @@ class WorkflowTrainPhysicsNeMo(MONAIPhysioBase):
         self,
         subjects: dict[str, dict],
         stats: dict,
-        output_dir: Path,
+        output_directory: Path,
         epochs: int,
     ) -> None:
         """Write the metadata and PCA assets inference needs beside the weights.
@@ -457,7 +457,9 @@ class WorkflowTrainPhysicsNeMo(MONAIPhysioBase):
         """
         method = self.training_method
         in_features = 3 + int(stats["pca_mean"].shape[0]) + 1
-        metadata_file = output_dir / f"{method.model_tag}_stage_model_metadata.json"
+        metadata_file = (
+            output_directory / f"{method.model_tag}_stage_model_metadata.json"
+        )
 
         n_pca = int(stats["pca_mean"].shape[0])
         n_target = int(stats["n_target"])
@@ -489,11 +491,11 @@ class WorkflowTrainPhysicsNeMo(MONAIPhysioBase):
         metadata_file.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
 
         # Copy PCA assets so the model directory is self-contained for inference.
-        shutil.copy2(self.pca_mean_mesh, output_dir / self.pca_mean_mesh.name)
+        shutil.copy2(self.pca_mean_mesh, output_directory / self.pca_mean_mesh.name)
         suffix = ".vtp" if isinstance(self._template_mesh, pv.PolyData) else ".vtu"
-        self._template_mesh.save(str(output_dir / f"pca_mean_template{suffix}"))
+        self._template_mesh.save(str(output_directory / f"pca_mean_template{suffix}"))
         if self._pca_model_path is not None:
-            shutil.copy2(self._pca_model_path, output_dir / "pca_model.json")
+            shutil.copy2(self._pca_model_path, output_directory / "pca_model.json")
 
         self.metadata_file = metadata_file
 
@@ -504,13 +506,13 @@ class WorkflowTrainPhysicsNeMo(MONAIPhysioBase):
         stats: dict,
         losses: list[float],
         rmse_log: list[dict],
-        output_dir: Path,
+        output_directory: Path,
     ) -> None:
         """Persist the final checkpoint and the training logs."""
         import torch
 
         tag = self.training_method.model_tag
-        checkpoint_file = output_dir / f"{tag}_stage_model.pt"
+        checkpoint_file = output_directory / f"{tag}_stage_model.pt"
 
         train_ids = sorted(s for s, d in subjects.items() if d["split"] == "train")
         val_ids = sorted(s for s, d in subjects.items() if d["split"] == "val")
@@ -522,13 +524,13 @@ class WorkflowTrainPhysicsNeMo(MONAIPhysioBase):
         checkpoint["resumed_from"] = str(self.resume_from) if self.resume_from else None
         torch.save(checkpoint, checkpoint_file)
 
-        (output_dir / "training_losses.json").write_text(
+        (output_directory / "training_losses.json").write_text(
             json.dumps(losses, indent=2), encoding="utf-8"
         )
-        (output_dir / "training_validation_rmse.json").write_text(
+        (output_directory / "training_validation_rmse.json").write_text(
             json.dumps(rmse_log, indent=2), encoding="utf-8"
         )
-        with (output_dir / "training_validation_rmse.csv").open(
+        with (output_directory / "training_validation_rmse.csv").open(
             "w", newline="", encoding="utf-8"
         ) as fh:
             writer = csv.DictWriter(fh, fieldnames=["epoch", "train_rmse", "val_rmse"])

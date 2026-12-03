@@ -222,7 +222,7 @@ Finetune ICON Registration
 
    workflow = WorkflowFinetuneICONRegistration(
        subject_image_files=subject_image_files,
-       output_dir=weights_dir,
+       output_directory=weights_dir,
        finetune_name="my_cohort",
        subject_ids=subject_ids,
        epochs=100,

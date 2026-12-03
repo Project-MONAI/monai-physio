@@ -488,7 +488,7 @@ class DownloadData:
     @staticmethod
     def FixDirLab4DCTData(
         dirname: Union[str, Path],
-        output_dirname: Optional[Union[str, Path]] = None,
+        output_directory: Optional[Union[str, Path]] = None,
     ) -> list[Path]:
         """Convert DirLab-4DCT raw intensities to clipped Hounsfield units.
 
@@ -501,16 +501,18 @@ class DownloadData:
 
         Args:
             dirname: Directory to search recursively for ``.mhd`` headers.
-            output_dirname: Directory to write the ``.mha`` files into.
+            output_directory: Directory to write the ``.mha`` files into.
                 Defaults to writing each result next to its source ``.mhd``
                 header.
 
         Returns:
             Paths to the written ``.mha`` files.
         """
-        output_dir = Path(output_dirname) if output_dirname is not None else None
-        if output_dir is not None:
-            output_dir.mkdir(parents=True, exist_ok=True)
+        output_directory = (
+            Path(output_directory) if output_directory is not None else None
+        )
+        if output_directory is not None:
+            output_directory.mkdir(parents=True, exist_ok=True)
 
         output_files = []
         for mhd_file in sorted(Path(dirname).rglob("*.mhd")):
@@ -521,7 +523,9 @@ class DownloadData:
             image_arr = np.clip(image_arr, *DownloadData.DIRLAB_4DCT_HU_CLIP_RANGE)
             fixed_image = itk.image_from_array(image_arr)
             fixed_image.CopyInformation(image)
-            target_dir = output_dir if output_dir is not None else mhd_file.parent
+            target_dir = (
+                output_directory if output_directory is not None else mhd_file.parent
+            )
             output_file = target_dir / mhd_file.with_suffix(".mha").name
             itk.imwrite(fixed_image, str(output_file), compression=True)
             output_files.append(output_file)
