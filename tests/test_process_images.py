@@ -379,7 +379,7 @@ class TestProcessImages:
         fixed_image = test_images[0]
         fixed_to_moving_transform = test_transforms["fixed_to_moving_transform"]
 
-        print("\nTesting imwriteVD3 and imreadVD3...")
+        print("\nTesting imwrite_vd3 and imread_vd3...")
 
         # Generate a deformation field using ProcessTransforms
         transform_tools = ProcessTransforms()
@@ -395,14 +395,14 @@ class TestProcessImages:
         # Get original data for comparison
         original_arr = itk.array_from_image(deformation_field)
 
-        # Write using imwriteVD3
+        # Write using imwrite_vd3
         output_path = str(img_output_dir / "test_vector_field_vd3.mha")
-        image_tools.imwriteVD3(deformation_field, output_path, compression=True)
+        image_tools.imwrite_vd3(deformation_field, output_path, compression=True)
 
         print(f"  Wrote to: {output_path}")
 
-        # Read back using imreadVD3
-        field_read = image_tools.imreadVD3(output_path)
+        # Read back using imread_vd3
+        field_read = image_tools.imread_vd3(output_path)
 
         # Verify read field
         assert field_read is not None, "Read field is None"

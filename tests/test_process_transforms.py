@@ -1068,9 +1068,9 @@ class TestProcessTransforms:
         print(f"  Field size: {itk.size(deformation_field)}")
         print(f"  Field shape: {field_arr.shape}")
 
-        # Save deformation field using imwriteVD3 (for double precision vector images)
+        # Save deformation field using imwrite_vd3 (for double precision vector images)
         image_tools = ProcessImages()
-        image_tools.imwriteVD3(
+        image_tools.imwrite_vd3(
             deformation_field,
             str(tfm_output_dir / "deformation_field.mha"),
             compression=True,

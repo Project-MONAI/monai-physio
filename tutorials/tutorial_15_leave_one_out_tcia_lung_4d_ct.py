@@ -116,7 +116,7 @@ from monai_physio import (
     DistributedContext,
     EvaluateMovementLung,
     MONAIPhysioBase,
-    ProcessPhysicsNemo,
+    ProcessPhysicsNeMo,
     ProcessTransforms,
     TrainPhysicsNeMoMGN,
     WorkflowConvertImageToVTK,
@@ -373,7 +373,7 @@ if __name__ == "__main__":
     # Under torchrun / SLURM / mpirun this is one rank of many; started plainly
     # it reports a world of one and every branch below collapses to a single
     # process.
-    context = ProcessPhysicsNemo.distributed_context()
+    context = ProcessPhysicsNeMo.distributed_context()
 
     cases_dir = TCIA_LUNG_4D_CT.input_directory(test_mode=False)
     number_of_pca_components = TCIA_LUNG_4D_CT.pca_components(test_mode=False)
@@ -729,7 +729,7 @@ if __name__ == "__main__":
         for case_id in _rank_share(case_ids, context):
             case_fit_dir = fits_dir / case_id
             phase_files = sorted(case_fit_dir.glob(f"{case_id}_g0??_ssm_surface.vtp"))
-            ProcessPhysicsNemo.write_manifest(
+            ProcessPhysicsNeMo.write_manifest(
                 subject_id=case_id,
                 fitted_reference_mesh=case_fit_dir / f"{case_id}_ssm_surface.vtp",
                 pca_coefficients=case_fit_dir / f"{case_id}_ssm_pca_coefficients.json",

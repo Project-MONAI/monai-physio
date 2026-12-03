@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, cast
 import numpy as np
 
 from .infer_physicsnemo_base import InferPhysicsNeMoBase
-from .process_physicsnemo import ProcessPhysicsNemo
+from .process_physicsnemo import ProcessPhysicsNeMo
 
 if TYPE_CHECKING:  # typed for mypy; imported lazily at runtime
     import torch
@@ -38,7 +38,7 @@ class InferPhysicsNeMoMGN(InferPhysicsNeMoBase):
         super().__init__(model_tag=model_tag, log_level=log_level)
 
     def build_model(self, meta: dict) -> torch.nn.Module:
-        MeshGraphNet = ProcessPhysicsNemo.import_meshgraphnet()
+        MeshGraphNet = ProcessPhysicsNeMo.import_meshgraphnet()
 
         num_layers = int(meta.get("num_layers", 2))
         hidden_dim = int(meta["hidden_dim"])

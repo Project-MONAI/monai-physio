@@ -15,7 +15,7 @@ python -m sphinx -b html docs docs/_build/html
 Open `docs/_build/html/index.html`. A clean build ends with
 `build succeeded` and two pre-existing `sphinx_autodoc_typehints` warnings: a
 failed guarded type import and an unresolved `MeshGraphNet` forward reference
-in `ProcessPhysicsNemo.import_meshgraphnet`.
+in `ProcessPhysicsNeMo.import_meshgraphnet`.
 
 ## Layout
 

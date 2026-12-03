@@ -907,7 +907,7 @@ def registrar_greedy() -> RegisterImagesGreedy:
 
 
 @pytest.fixture(scope="session")
-def registrar_ICON() -> RegisterImagesICON:
+def registrar_icon() -> RegisterImagesICON:
     """Create a RegisterImagesICON instance."""
     return RegisterImagesICON()
 

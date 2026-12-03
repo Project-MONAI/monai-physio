@@ -114,7 +114,7 @@ class ProcessImages(MONAIPhysioBase):
             background_value=background_value,
         )
 
-    def imreadVD3(self, filename: str) -> Any:
+    def imread_vd3(self, filename: str) -> Any:
         """Read an ITK vector image with double precision vectors.
 
         ITK's imread is not wrapped for itk.Image[itk.Vector[itk.D,3],3],
@@ -128,7 +128,7 @@ class ProcessImages(MONAIPhysioBase):
             itk.Image[itk.Vector[itk.D,3],3]: Vector image with double precision
 
         Example:
-            >>> displacement_field = ProcessImages().imreadVD3('deformation.mha')
+            >>> displacement_field = ProcessImages().imread_vd3('deformation.mha')
         """
         # Read as float precision vector image
         image = itk.imread(filename)
@@ -140,7 +140,7 @@ class ProcessImages(MONAIPhysioBase):
 
         return image_double
 
-    def imwriteVD3(self, image: Any, filename: str, compression: bool = True) -> None:
+    def imwrite_vd3(self, image: Any, filename: str, compression: bool = True) -> None:
         """Write an ITK vector image with double precision vectors.
 
         ITK's imwrite is not wrapped for itk.Image[itk.Vector[itk.D,3],3],
@@ -152,7 +152,7 @@ class ProcessImages(MONAIPhysioBase):
             compression (bool): Whether to use compression (default: True)
 
         Example:
-            >>> ProcessImages().imwriteVD3(displacement_field, 'deformation.mha')
+            >>> ProcessImages().imwrite_vd3(displacement_field, 'deformation.mha')
         """
         # Convert to float precision for writing
         if "VD" not in str(type(image)):

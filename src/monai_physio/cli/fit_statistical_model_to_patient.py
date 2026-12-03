@@ -52,7 +52,7 @@ Examples:
     --template-model heart_model.vtu \\
     --patient-models lv.vtp rv.vtp \\
     --patient-image patient_ct.nii.gz \\
-    --use-ICON-refinement \\
+    --use-icon-refinement \\
     --output-dir ./results
         """,
     )
@@ -132,7 +132,7 @@ Examples:
         help="Enable labelmap-to-image refinement (requires --template-labelmap and label IDs)",
     )
     parser.add_argument(
-        "--use-ICON-refinement",
+        "--use-icon-refinement",
         action="store_true",
         default=False,
         help="Enable ICON registration refinement (default: disabled)",
@@ -263,7 +263,7 @@ Examples:
         print("\nStarting registration pipeline...")
         print("=" * 70)
         result = workflow.process(
-            use_ICON_registration_refinement=args.use_ICON_refinement,
+            use_icon_registration_refinement=args.use_icon_refinement,
         )
 
         # Save results

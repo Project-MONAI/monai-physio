@@ -45,15 +45,15 @@ decides which domain the model lives on.
 Reference
 =========
 
-:class:`ProcessPhysicsNemo` is re-exported from the top-level package;
+:class:`ProcessPhysicsNeMo` is re-exported from the top-level package;
 ``SubjectManifest`` and ``PhaseEntry`` are not - import those by module:
 
 .. code-block:: python
 
-   from monai_physio import ProcessPhysicsNemo
+   from monai_physio import ProcessPhysicsNeMo
    from monai_physio.process_physicsnemo import SubjectManifest
 
-   manifest = ProcessPhysicsNemo.parse_manifest(manifest_path)
+   manifest = ProcessPhysicsNeMo.parse_manifest(manifest_path)
 
 .. autoclass:: SubjectManifest
    :exclude-members: subject_id, fitted_reference_mesh, pca_coefficients, target_array, phases
@@ -64,7 +64,7 @@ Reference
 Supporting helpers
 ==================
 
-.. autoclass:: ProcessPhysicsNemo
+.. autoclass:: ProcessPhysicsNeMo
    :members: parse_manifest, load_target_array, load_pca_coefficients,
              build_node_features, mesh_to_edge_index, compute_edge_features
 

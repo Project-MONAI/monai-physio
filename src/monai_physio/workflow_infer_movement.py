@@ -25,7 +25,7 @@ import numpy as np
 import pyvista as pv
 
 from .monai_physio_base import MONAIPhysioBase
-from .process_physicsnemo import ProcessPhysicsNemo
+from .process_physicsnemo import ProcessPhysicsNeMo
 from .process_transforms import ProcessTransforms
 from .workflow_convert_vtk_to_usd import WorkflowConvertVTKToUSD
 from .workflow_infer_physicsnemo import WorkflowInferPhysicsNeMo
@@ -110,8 +110,8 @@ class WorkflowInferMovement(MONAIPhysioBase):
             Dict with ``subject_id`` and ``predicted_surfaces`` (paths).
         """
         workflow = self.inference_workflow
-        manifest = ProcessPhysicsNemo.parse_manifest(subject_manifest)
-        pca_coeffs = ProcessPhysicsNemo.load_pca_coefficients(manifest.pca_coefficients)
+        manifest = ProcessPhysicsNeMo.parse_manifest(subject_manifest)
+        pca_coeffs = ProcessPhysicsNeMo.load_pca_coefficients(manifest.pca_coefficients)
         fitted_reference_mesh = cast(
             pv.DataSet, pv.read(str(manifest.fitted_reference_mesh))
         )
@@ -166,7 +166,7 @@ class WorkflowInferMovement(MONAIPhysioBase):
             Dict with ``predicted_surface`` (path) and ``predicted_points``.
         """
         workflow = self.inference_workflow
-        coeffs = ProcessPhysicsNemo.load_pca_coefficients(shape_parameters)
+        coeffs = ProcessPhysicsNeMo.load_pca_coefficients(shape_parameters)
         fitted_mesh = cast(pv.DataSet, pv.read(str(fitted_reference_mesh)))
         fitted_reference_points = self._fitted_reference_points(fitted_mesh)
         pred_points = fitted_reference_points + workflow.predict(coeffs, stage)
@@ -311,7 +311,7 @@ class WorkflowInferMovement(MONAIPhysioBase):
                 )
 
         workflow = self.inference_workflow
-        coeffs = ProcessPhysicsNemo.load_pca_coefficients(shape_parameters)
+        coeffs = ProcessPhysicsNeMo.load_pca_coefficients(shape_parameters)
         fitted_mesh = cast(pv.DataSet, pv.read(str(fitted_reference_mesh)))
         fitted_reference_points = self._fitted_reference_points(fitted_mesh)
 
@@ -710,7 +710,7 @@ class WorkflowInferMovement(MONAIPhysioBase):
             when written, their paths.
         """
         workflow = self.inference_workflow
-        coeffs = ProcessPhysicsNemo.load_pca_coefficients(shape_parameters)
+        coeffs = ProcessPhysicsNeMo.load_pca_coefficients(shape_parameters)
         fitted_mesh = cast(pv.DataSet, pv.read(str(fitted_reference_mesh)))
         fitted_reference_points = self._fitted_reference_points(fitted_mesh)
         disps = workflow.predict(coeffs, stage)

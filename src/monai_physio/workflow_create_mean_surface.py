@@ -359,8 +359,8 @@ class WorkflowCreateMeanSurface(MONAIPhysioBase):
             )
             if self.icon_weights_path is not None:
                 registrar.set_icon_weights_path(self.icon_weights_path)
-            registrar.registrar_Greedy.set_number_of_iterations(self.greedy_iterations)
-            registrar.registrar_ICON.set_number_of_iterations(self.icon_iterations)
+            registrar.registrar_greedy.set_number_of_iterations(self.greedy_iterations)
+            registrar.registrar_icon.set_number_of_iterations(self.icon_iterations)
             result = registrar.register(transform_type=self.registration_transform_type)
 
             # fixed_to_moving_transform maps template points into the sample's
