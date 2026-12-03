@@ -63,23 +63,28 @@ class Windkessel:
         )
 
     def _distal_step(self, dt: float) -> tuple[float, float]:
-        """Return ``(distal_resistance, decay)`` for a backward-Euler step."""
+        """Return ``(gain, decay)`` of a backward-Euler step of ``P_c``.
+
+        The step is ``P_c^{n+1} = decay P_c^n + gain Q^{n+1}``, with
+        ``gain = R_d dt / (R_d C + dt)`` and ``decay = R_d C / (R_d C + dt)``.
+        The gain is the distal resistance only when ``C`` is zero.
+        """
         rc = self.distal_resistance * self.compliance
         denom = rc + dt
         return self.distal_resistance * dt / denom, rc / denom
 
     def implicit(self, dt: float) -> tuple[float, float]:
         """Return ``(R, P0)`` with backward-Euler pressure ``R Q^{n+1} + P0``."""
-        distal, decay = self._distal_step(dt)
+        gain, decay = self._distal_step(dt)
         return (
-            self.proximal_resistance + distal,
+            self.proximal_resistance + gain,
             decay * self.pressure,
         )
 
     def advance(self, flow: float, dt: float) -> float:
         """Advance ``P_c`` with the new outlet flow and return the outlet pressure."""
-        distal, decay = self._distal_step(dt)
-        self.pressure = decay * self.pressure + distal * flow
+        gain, decay = self._distal_step(dt)
+        self.pressure = decay * self.pressure + gain * flow
         return self.proximal_resistance * flow + self.pressure
 
 

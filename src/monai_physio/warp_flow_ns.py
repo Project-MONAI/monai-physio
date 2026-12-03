@@ -115,7 +115,6 @@ def constrain_velocity_matrix(
         if constrained[row] != 0 or constrained[col] != 0:
             block = values.dtype(0.0)
             if row == col:
-                # Needed by the Warp 1.17 stubs, not by 1.19.
                 block = wp.identity(n=3, dtype=block.dtype)
             values[index] = block
 

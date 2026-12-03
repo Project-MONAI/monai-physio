@@ -1187,20 +1187,19 @@ class WorkflowFitStatisticalModelToPatient(MONAIPhysioBase):
                 tfm,
             )
         self._report_progress(1.0, "transforms applied")
-
-        # A copy: a view would keep transformed_model's VTK points array alive
-        # with the returned model, which VTK debug builds report as a leak.
-        new_points = np.array(transformed_model.points, dtype=float)
-
         self.log_info("Transform application complete.")
 
         if base_model is None:
             assert self.fitted_reference_model is not None, (
                 "Registered template model must be set"
             )
-            self.fitted_reference_model.points = new_points
+            # A copy: a view would keep transformed_model's VTK points array
+            # alive with the returned model, which VTK debug builds report as
+            # a leak.
+            self.fitted_reference_model.points = np.array(
+                transformed_model.points, dtype=float
+            )
             return self.fitted_reference_model
-        transformed_model.points = new_points
         return transformed_model
 
     def process(
