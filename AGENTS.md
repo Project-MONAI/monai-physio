@@ -7,7 +7,7 @@ for creating personalized physiological digital twins: starting from a 3D
 medical image of a subject, extracting anatomic models, and then using AI
 surrogates to estimate the subject's physiological processes (initially
 cardiac and respiratory motion, expanding to electrophysiology, blood flow,
-and organ perfusion). It is an **early-alpha** scientific Python library.
+and organ perfusion). It is a **beta** scientific Python library.
 Clarity beats premature optimization. Prefer compatibility: break a public API
 only when the change is generally beneficial to future users, and record every
 break in the migration guide (see below).
@@ -99,7 +99,7 @@ python -m pytest tests/ -v --run-all
 python -m pytest tests/ -v --run-gpu --run-slow
 
 # Coverage
-python -m pytest tests/ --cov=src/monai_physio --cov-report=html
+python -m pytest tests/ --cov=monai_physio --cov-report=html
 
 # Create missing baselines
 python -m pytest tests/ --create-baselines
@@ -126,6 +126,7 @@ bumpver update --patch
 git mv docs/developer/migration_next.md docs/developer/migration_<new_version>.md
 # retitle the archived file to "Migration Guide - <new_version>"
 # recreate docs/developer/migration_next.md from its entry template
+# refresh statistics.md by hand: date, project version, counts, largest modules
 ```
 
 The `Developer Guides` toctree in `docs/index.rst` globs
@@ -199,30 +200,19 @@ graphify update .               # refresh after code changes (AST-only, no API c
 
 ## Data Conventions
 
-- Images are `itk.Image` objects with axes X, Y, Z [, T] in LPS world space.
-  `itk.imread` normalizes DICOM, NIfTI, MHA, and NRRD inputs to LPS. Persist
-  images with `itk.imwrite(..., compression=True)`.
-- 4D time series use shape `(X, Y, Z, T)`. Never silently squeeze or permute
-  axes.
-- Surfaces are `pv.PolyData` in LPS, inherited from the source `itk.Image` via
-  `itk.vtk_image_from_image`.
-- Convert surfaces to USD right-handed Y-up only at USD export by
-  `vtk_to_usd.lps_points_to_usd`:
-  USD `+X=Left`, `+Y=Superior`, `+Z=Anterior`.
-- Labelmaps are ITK images with integer labels. Keep anatomy group IDs consistent
-  across segmenters.
-- Masks are binary ITK images.
-- Transforms are ITK composite transforms stored in compressed `.hdf` files.
-- These conventions are fixed and hold everywhere. This section is their single
-  source of truth - do not restate them in docstrings, comments, or test
-  docstrings. Document only genuine deviations, such as a raw NumPy array whose
-  axes are reversed relative to the ITK image it came from.
+The fixed image, surface, USD, labelmap, mask, and transform conventions (LPS,
+axis order, the USD axis mapping, file formats) are defined once, in the
+"Data Conventions" section of `docs/developer/core.rst`. Read it before
+changing code that touches images, meshes, or transforms. Do not restate those
+conventions in docstrings, comments, or test docstrings; document only genuine
+deviations, such as a raw NumPy array whose axes are reversed relative to the
+ITK image it came from.
 
 ## Implementation Role
 
 - Summarize current behavior in 2-4 sentences before editing.
 - Identify success criteria or metrics.
-- Refer to `*_tools.py` files for commonly used routines.
+- Refer to the `process_*.py` modules for commonly used routines.
 - Refer to `workspace/reference_code`, when available, for third-party library
   usage.
 - Propose a numbered plan; confirm before implementing non-trivial structural
@@ -246,7 +236,7 @@ graphify update .               # refresh after code changes (AST-only, no API c
   that does not fit the test's purpose. Keep synthetic volumes at or below 64
   voxels per side and say so in the docstring.
 - Do not restate ITK shape, axis order, or world frame in test docstrings -
-  those are fixed conventions (see Data Conventions above). State only what is
+  those are fixed conventions (see Data Conventions). State only what is
   specific to the test, such as the size of a synthetic volume.
 - When a test produces an image or surface, compare against a baseline using
   `src/monai_physio/process_tests.py` utilities such as `ProcessTests`.

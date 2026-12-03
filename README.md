@@ -29,7 +29,7 @@ for users and contributors. Key sections:
 - [Tutorials](https://project-monai.github.io/monai-physio/tutorials.html) - runnable end-to-end workflows and their datasets. Most numbered tutorials ship multiple organ/dataset variant scripts (heart, lung, duke_heart) that share the same workflow class, so you can see how to adapt a workflow to your own anatomy and data
 - [CLI & Scripts Guide](https://project-monai.github.io/monai-physio/cli_scripts/overview.html) - command-line tools for conversion, segmentation, registration, and USD workflows
 - [API Reference](https://project-monai.github.io/monai-physio/api/index.html) - workflow, registration, segmentation, and USD classes
-- [Developer Guides](https://project-monai.github.io/monai-physio/developer/architecture.html) - architecture, extension points, and implementation conventions
+- [Developer Guides](https://project-monai.github.io/monai-physio/developer/core.html) - architecture, extension points, and implementation conventions
 - [Contributing](CONTRIBUTING.md) and [Testing](https://project-monai.github.io/monai-physio/testing.html)
 - [Roadmap](ROADMAP.md) - proposed priorities and bounded ways to contribute
 - [FAQ](https://project-monai.github.io/monai-physio/faq.html) and [Troubleshooting](https://project-monai.github.io/monai-physio/troubleshooting.html)
@@ -123,18 +123,21 @@ from monai_physio import (
     WorkflowConvertImageToUSD,
 )
 
-frame_files = sorted(Path("data/Slicer-Heart-CT").glob("slice_???.mha"))
-time_series_images = [itk.imread(str(path)) for path in frame_files]
+# The segmenter starts worker processes, which on Windows re-import this
+# script; the guard keeps them from running the pipeline again.
+if __name__ == "__main__":
+    frame_files = sorted(Path("data/Slicer-Heart-CT").glob("slice_???.mha"))
+    time_series_images = [itk.imread(str(path)) for path in frame_files]
 
-workflow = WorkflowConvertImageToUSD(
-    time_series_images=time_series_images,
-    reference_image=time_series_images[int(0.7 * len(time_series_images))],
-    output_directory="./results",
-    usd_project_name="cardiac_model",
-    registration_method=RegisterImagesICON(),  # or RegisterImagesGreedy()
-    segmentation_method=SegmentChestTotalSegmentatorWithContrast(),
-)
-results = workflow.process()
+    workflow = WorkflowConvertImageToUSD(
+        time_series_images=time_series_images,
+        reference_image=time_series_images[int(0.7 * len(time_series_images))],
+        output_directory="./results",
+        usd_project_name="cardiac_model",
+        registration_method=RegisterImagesICON(),  # or RegisterImagesGreedy()
+        segmentation_method=SegmentChestTotalSegmentatorWithContrast(),
+    )
+    results = workflow.process()
 ```
 
 ### Explore the CLIs

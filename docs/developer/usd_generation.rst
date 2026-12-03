@@ -153,9 +153,10 @@ DistantLight emits along its local -Z, the same direction the camera looks,
 so the anatomy is lit from the viewing direction in stages that carry no
 other light. The light is created only when valid, non-degenerate bounds
 exist; otherwise no light is authored. The camera is also baked into stages
-produced by ``ProcessTransforms.convert_transform_to_usd_visualization`` and
-``ProcessUSD.merge_usd_files``; the helper is idempotent so re-merging a USD
-that already has a Camera does not produce a duplicate transform op.
+produced by ``ProcessUSD.save_usd_file_arrangement``,
+``ProcessUSD.merge_usd_files`` and ``ProcessUSD.merge_usd_files_flattened``;
+the helper is idempotent so re-merging a USD that already has a Camera does
+not produce a duplicate transform op.
 
 Anatomy Materials with ProcessUSDAnatomy
 ==========================================

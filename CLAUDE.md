@@ -94,7 +94,8 @@ Strong success criteria let you loop independently. Weak criteria
   users, before/after code, and the conversion script (or `None needed`).
 - At release time, `git mv docs/developer/migration_next.md
   docs/developer/migration_<version>.md`, retitle it, and start a fresh
-  `migration_next.md` from its entry template.
+  `migration_next.md` from its entry template. Also refresh `statistics.md`
+  by hand: its date, project version, counts and largest modules.
 
 ---
 
@@ -118,6 +119,7 @@ mypy src/ tests/
 
 # All pre-commit hooks
 pre-commit run --all-files
+```
 
 **Version bumping:** `bumpver update --patch` (or `--minor`, `--major`)
 
@@ -129,37 +131,27 @@ which provides a shared logger. Use `self.log_info()`, `self.log_debug()`
 
 Use graphify (see section below) to locate classes, methods, and signatures.
 
-**Key data conventions:**
-
-- Images: `itk.Image`, axes X, Y, Z [, T] in LPS world space (ITK's native
-  frame; `itk.imread` normalizes DICOM, NIfTI, MHA, and NRRD inputs to LPS)
-  stored using itk.imwrite with compression=True
-- never silently squeeze or permute axes
-- Surfaces: `pv.PolyData` in LPS (inherited from the source `itk.Image` via
-  `itk.vtk_image_from_image`); converted to USD right-handed Y-up only at USD
-  export by `vtk_to_usd.lps_points_to_usd` (USD +X=Left, +Y=Superior, +Z=Anterior)
-- Labelmaps: ITK images with integer labels defined by anatomy segmenter used.
-- Masks: ITK binary images
-- Transforms: ITK transforms stored in `.hdf` files with compression
-
-These conventions are fixed and hold everywhere, so this list is their single
-source of truth - do not restate shape, axis order, or world space in
-docstrings, comments, or test docstrings. Document only genuine deviations,
-such as a raw NumPy array whose axes are reversed relative to the ITK image it
-came from.
+**Data conventions** (LPS, axis order, the USD axis mapping, file formats) are
+defined once, in the "Data Conventions" section of `docs/developer/core.rst`;
+read it before changing code that touches images, meshes, or transforms. Do
+not restate shape, axis order, or world space in docstrings, comments, or test
+docstrings. Document only genuine deviations, such as a raw NumPy array whose
+axes are reversed relative to the ITK image it came from.
 
 ## Testing
 
-- Fast tests (recommended for development - slow/GPU/Simpleware/tutorial
-  tests are auto-skipped unless their opt-in flag is passed)
-  py -m pytest tests/ -v
+- Fast tests (recommended for development - slow/GPU/Simpleware/PhysicsNeMo/
+  tutorial tests are auto-skipped unless their opt-in flag is passed):
+  `py -m pytest tests/ -v`
 - Baselines in `tests/baselines/` via Git LFS - run `git lfs pull` after cloning
 - `tests/conftest.py`: session-scoped fixtures chaining
   download → convert → segment → register
 - `src/monai_physio/process_tests.py`: baseline comparison utilities (`ProcessTests`, etc.)
-- Markers (all opt-in via `--run-<bucket>`): `slow`, `requires_gpu`,
-  `requires_simpleware`, `tutorial`. Data-dependent tests no
-  longer use a marker - they pull data through fixtures and run by default.
+- Opt-in markers and their flags: `slow` (`--run-slow`), `requires_gpu`
+  (`--run-gpu`), `requires_simpleware` (`--run-simpleware`),
+  `requires_physicsnemo` (`--run-physicsnemo`), `tutorial`
+  (`--run-tutorials`); `--run-all` enables every bucket. Data-dependent tests
+  use no marker - they pull data through fixtures and run by default.
 - `experiments/` scripts are exploratory and are not run as tests; the
   `tutorials/` scripts are the optional end-to-end suite
 - **Avoid `pytest --run-slow` (or `--run-all`) unless the user explicitly
