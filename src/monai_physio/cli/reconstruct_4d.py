@@ -28,27 +28,27 @@ Examples:
   # Basic reconstruction with default parameters
   %(prog)s \\
     --time-series-images frame_*.mha \\
-    --fixed-image highres_reference.mha \\
+    --fixed-image reference.mha \\
     --output-dir ./results
 
   # Reconstruction with a custom reference frame
   %(prog)s \\
     --time-series-images frame_000.mha frame_001.mha frame_002.mha \\
-    --fixed-image highres.mha \\
+    --fixed-image reference.mha \\
     --reference-frame 1 \\
     --output-dir ./results
 
   # Reconstruction that also registers the reference frame to the fixed image
   %(prog)s \\
     --time-series-images frame_*.mha \\
-    --fixed-image highres.mha \\
+    --fixed-image reference.mha \\
     --register-reference \\
     --output-dir ./results
 
   # Reconstruction with custom registration parameters
   %(prog)s \\
     --time-series-images frame_*.mha \\
-    --fixed-image highres.mha \\
+    --fixed-image reference.mha \\
     --registration-method Greedy_ICON \\
     --Greedy-iterations 30 15 7 3 \\
     --ICON-iterations 20 \\
@@ -57,7 +57,7 @@ Examples:
   # Reconstruction with ICON only
   %(prog)s \\
     --time-series-images frame_*.mha \\
-    --fixed-image highres.mha \\
+    --fixed-image reference.mha \\
     --registration-method ICON \\
     --ICON-iterations 50 \\
     --output-dir ./results
@@ -65,7 +65,7 @@ Examples:
   # Reconstruction using a mean composite instead of the reference image
   %(prog)s \\
     --time-series-images frame_*.mha \\
-    --fixed-image highres.mha \\
+    --fixed-image reference.mha \\
     --composite-mode mean \\
     --output-dir ./results
         """,
@@ -81,7 +81,7 @@ Examples:
     parser.add_argument(
         "--fixed-image",
         required=True,
-        help="Path to high-resolution reference image (.mha, .nrrd, .nii.gz)",
+        help="Path to the reference image (.mha, .nrrd, .nii.gz)",
     )
     parser.add_argument(
         "--output-dir", required=True, help="Output directory for results"

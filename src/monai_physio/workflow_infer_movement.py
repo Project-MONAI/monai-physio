@@ -73,6 +73,10 @@ class WorkflowInferMovement(MONAIPhysioBase):
         Raises:
             ValueError: If the supplied mesh has the wrong point count.
         """
+        # A copy, not a view: callers assign these points to other meshes
+        # (create_deformation_field's normals_mesh), and a view would keep
+        # this mesh's VTK array alive with them, which VTK debug builds report
+        # as a leak.
         points = np.array(fitted_reference_mesh.points, dtype=np.float32)
         n_expected = self.inference_workflow.template_mesh.n_points
         if points.shape[0] != n_expected:

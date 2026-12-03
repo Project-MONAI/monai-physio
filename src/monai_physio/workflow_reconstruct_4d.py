@@ -2,24 +2,23 @@
 
 This module provides the WorkflowReconstruct4D class for reconstructing
 a 4D CT or MRI time series by registering its time-series images to a single
-reference image, typically a higher-resolution scan.
+reference image, often a higher-resolution scan.
 
 The workflow uses a caller-supplied RegisterImagesBase backend to:
-1. Register each time-series image to the high-resolution reference
-2. Apply inverse transforms to reconstruct high-resolution time series
+1. Register each time-series image to the reference image
+2. Apply inverse transforms to carry the reference image to every time point
 3. Optionally upsample to the reference image resolution
 
-This is particularly useful for cardiac CT where you have:
-- Multiple low-resolution time-series images capturing cardiac motion
-- One high-resolution static image for anatomical detail
-- Goal: Combine both to create high-resolution dynamic images
+This is useful for gated CT or MRI: the time-series images capture the motion,
+and the reference image -- a separate, often higher-resolution scan, or one
+frame of the series -- supplies the anatomical detail that moves with it.
 
 Key Features:
     - Sequential time-series registration using RegisterTimeSeriesImages
     - Any RegisterImagesBase backend, defaulting to RegisterImagesGreedy
     - Bidirectional registration from reference frame
     - Optional temporal smoothing with prior transforms
-    - High-resolution reconstruction with optional upsampling
+    - Reconstruction on each frame's grid, with optional upsampling
     - No I/O operations (data passed in-memory)
 """
 
@@ -36,20 +35,20 @@ from .register_time_series_images import RegisterTimeSeriesImages
 class WorkflowReconstruct4D(MONAIPhysioBase):
     """Reconstruct 4D CT or MRI from time series and reference image.
 
-    This class implements a workflow for reconstructing high-resolution dynamic
-    images by registering low-resolution time-series images to a high-resolution
-    reference image using a caller-supplied registration backend.
+    This class implements a workflow for reconstructing dynamic images by
+    registering time-series images to a reference image (often of higher
+    resolution) using a caller-supplied registration backend.
 
     **Registration Pipeline:**
         1. **Time Series Registration**: Register each time-series image to the
-           high-resolution reference using RegisterTimeSeriesImages
-        2. **Reconstruction**: Apply inverse transforms to reconstruct high-resolution
-           time series
-        3. **Optional Upsampling**: Resample to isotropic high resolution
+           reference image using RegisterTimeSeriesImages
+        2. **Reconstruction**: Apply inverse transforms to carry the reference
+           image to every time point
+        3. **Optional Upsampling**: Resample to the reference image's resolution
 
     **Input Requirements:**
         - time_series_images: Ordered list of 3D images (typically lower resolution)
-        - reference_image: High-resolution reference image
+        - reference_image: Reference image, often of higher resolution
         - All images should be in the same anatomical coordinate system
         - CT by default; call ``set_modality("mri")`` for MRI
 
@@ -60,7 +59,7 @@ class WorkflowReconstruct4D(MONAIPhysioBase):
 
     Attributes:
         time_series_images (list[itk.Image]): Ordered list of time-series images
-        reference_image (itk.Image): High-resolution reference image
+        reference_image (itk.Image): Reference image
         reference_time_frame (int): Index of reference time frame in time series
         register_reference_time_frame_to_reference_image (bool): Whether to register
             the reference time frame to the reference image
@@ -76,15 +75,16 @@ class WorkflowReconstruct4D(MONAIPhysioBase):
         moving_to_fixed_transforms (list[itk.Transform]): one per frame; each warps the
             reference image onto that frame's moving grid (used for reconstruction)
         losses (list[float]): Registration loss values
-        reconstructed_images (list[itk.Image]): Reconstructed high-resolution images
+        reconstructed_images (list[itk.Image]): Reconstructed images
 
     Example:
         >>> # Initialize workflow with data
         >>> workflow = WorkflowReconstruct4D(
-        ...     time_series_images=lowres_images,
-        ...     reference_image=highres_reference,
+        ...     time_series_images=time_series_images,
+        ...     reference_image=reference_image,
         ...     reference_time_frame=7,
         ... )
+        >>> result = workflow.process()
         >>>
         >>> # Access results
         >>> reconstructed = result['reconstructed_images']
@@ -106,7 +106,7 @@ class WorkflowReconstruct4D(MONAIPhysioBase):
         Args:
             time_series_images (list[itk.Image]): Ordered list of 3D time-series images
                 to be registered and reconstructed
-            reference_image (itk.Image): High-resolution 3D reference image
+            reference_image (itk.Image): 3D reference image
             reference_time_frame (int, optional): Index of the reference time frame in
                 the time series. Registration proceeds bidirectionally from this frame.
                 Default: 0
@@ -227,7 +227,7 @@ class WorkflowReconstruct4D(MONAIPhysioBase):
         """Register time series images to the fixed image.
 
         Performs sequential registration of all time-series images to the
-        high-resolution reference image using the configured parameters.
+        reference image using the configured parameters.
 
         Returns:
             dict: Dictionary containing:
@@ -357,15 +357,15 @@ class WorkflowReconstruct4D(MONAIPhysioBase):
         self.composite_reference_image = None
 
     def reconstruct_time_series(self) -> dict:
-        """Reconstruct high-resolution time series using inverse transforms.
+        """Reconstruct the time series using inverse transforms.
 
         Applies the inverse transforms from registration to reconstruct each
-        time-series image in the high-resolution fixed image space. The source is
+        time-series image in the fixed (reference) image space. The source is
         selected by ``composite_mode``; "percentile" uses ``composite_percentile``.
 
         Returns:
             dict: Dictionary containing:
-                - 'reconstructed_images' (list[itk.Image]): Reconstructed high-resolution
+                - 'reconstructed_images' (list[itk.Image]): Reconstructed
                   time-series images
 
         Raises:
@@ -377,9 +377,7 @@ class WorkflowReconstruct4D(MONAIPhysioBase):
                 "moving_to_fixed_transforms not set. Call register_time_series() first."
             )
 
-        self.log_section(
-            "Stage 2: High-Resolution Time Series Reconstruction", width=70
-        )
+        self.log_section("Stage 2: Time Series Reconstruction", width=70)
 
         self.log_info(
             f"Upsampling to fixed resolution: {self.upsample_to_fixed_resolution}"
@@ -417,15 +415,15 @@ class WorkflowReconstruct4D(MONAIPhysioBase):
         """Execute the complete 4D image reconstruction workflow.
 
         Runs the full pipeline:
-        1. Register time series to high-resolution reference
-        2. Reconstruct high-resolution time series using inverse transforms
+        1. Register the time series to the reference image
+        2. Reconstruct the time series using inverse transforms
 
         Returns:
             dict: Dictionary containing all results:
                 - 'fixed_to_moving_transforms' (list[itk.Transform]): Registration transforms
                 - 'moving_to_fixed_transforms' (list[itk.Transform]): Inverse transforms
                 - 'losses' (list[float]): Registration loss values
-                - 'reconstructed_images' (list[itk.Image]): Reconstructed high-res images
+                - 'reconstructed_images' (list[itk.Image]): Reconstructed images
 
         Raises:
             RuntimeError: If any stage of the workflow fails
@@ -444,14 +442,13 @@ class WorkflowReconstruct4D(MONAIPhysioBase):
         # Stage 1: Register time series
         _ = self.register_time_series()
 
-        # Stage 2: Reconstruct high-resolution time series
+        # Stage 2: Reconstruct the time series
         _ = self.reconstruct_time_series()
 
         self.log_section("RECONSTRUCTION WORKFLOW COMPLETE", width=70)
         assert self.reconstructed_images is not None, "Reconstructed images must be set"
         self.log_info(
-            f"Successfully reconstructed {len(self.reconstructed_images)} "
-            "high-resolution images"
+            f"Successfully reconstructed {len(self.reconstructed_images)} images"
         )
 
         return {

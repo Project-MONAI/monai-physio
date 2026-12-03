@@ -746,7 +746,7 @@ Preview
       The same phases reconstructed at the reference resolution.
 
    .. figure:: assets/tutorial_03_output_comparison.gif
-      :alt: Acquired phase beside the reconstructed high-resolution phase
+      :alt: Acquired phase beside the reconstructed phase
       :width: 90%
 
       Side by side on the lung series.

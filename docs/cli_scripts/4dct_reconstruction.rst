@@ -13,7 +13,7 @@ Input Requirements
 
 * Ordered 3D phase images, such as ``.mha``, ``.mhd``, ``.nrrd``, or
   ``.nii.gz`` files.
-* A fixed high-resolution reference image.
+* A fixed reference image, often of higher resolution than the series.
 * Optional fixed and moving masks for registration focus.
 
 TCIA-4DLung's tutorial subset downloads automatically via
@@ -30,7 +30,7 @@ Basic Usage
 
    monai-physio-reconstruct-4d \
        --time-series-images frame_*.mha \
-       --fixed-image highres_reference.mha \
+       --fixed-image reference.mha \
        --output-dir ./results
 
 Choosing a Reference Frame
@@ -40,7 +40,7 @@ Choosing a Reference Frame
 
    monai-physio-reconstruct-4d \
        --time-series-images frame_000.mha frame_001.mha frame_002.mha \
-       --fixed-image highres_reference.mha \
+       --fixed-image reference.mha \
        --reference-frame 0 \
        --output-dir ./results
 
@@ -51,7 +51,7 @@ Registration Options
 
    monai-physio-reconstruct-4d \
        --time-series-images frame_*.mha \
-       --fixed-image highres_reference.mha \
+       --fixed-image reference.mha \
        --registration-method Greedy_ICON \
        --Greedy-iterations 30 15 7 3 \
        --output-dir ./results
@@ -59,7 +59,7 @@ Registration Options
 Composite Mode
 ===============
 
-By default, the high-resolution reference image is warped back to each time
+By default, the reference image is warped back to each time
 point. ``--composite-mode mean``, ``--composite-mode max``, or
 ``--composite-mode percentile`` instead build a pixel-by-pixel composite of
 the reference image and every registered time-series image first, then warp
@@ -70,7 +70,7 @@ only visible in some frames.
 
    monai-physio-reconstruct-4d \
        --time-series-images frame_*.mha \
-       --fixed-image highres_reference.mha \
+       --fixed-image reference.mha \
        --composite-mode mean \
        --output-dir ./results
 
@@ -87,7 +87,7 @@ requires more memory than the streaming mean and max reductions.
 
    monai-physio-reconstruct-4d \
        --time-series-images frame_*.mha \
-       --fixed-image highres_reference.mha \
+       --fixed-image reference.mha \
        --composite-mode percentile \
        --composite-percentile 95 \
        --output-dir ./results

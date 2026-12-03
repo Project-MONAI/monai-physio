@@ -332,6 +332,8 @@ class WorkflowCreateStatisticalModel(MONAIPhysioBase):
                 with_deformation_magnitude=False,
             )
             measured_surface = self.contour_tools.extract_surface(aligned)
+            # A copy, not a view, so these points do not keep the model's VTK
+            # array alive (VTK debug builds report that as a leak).
             points = np.array(pca_input_model.points)
             measured_ids: Any = slice(None)
             if not self.solve_for_surface_pca:
