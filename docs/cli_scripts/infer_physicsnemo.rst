@@ -24,13 +24,13 @@ Predict every phase in a manifest and score against its stored targets:
        --output output/mgn_run/eval
 
 Add ``--displacement`` when the targets are displacements from the subject's
-reference mesh: the command then writes ``reference + prediction`` meshes, a
-reference surface colored by per-point RMSE, and error statistics in
-millimetres, instead of the raw target arrays.
+reference mesh: the command then writes one ``reference + prediction`` mesh per
+stage, ``<subject>_s<sss>_pred.vtp`` (``.vtu`` for a volume mesh), instead of
+the raw target arrays, to ``--output`` or, without it,
+``<model-dir>/<subject>``.
 
 Pass ``--stages 0.15 0.35`` to predict arbitrary stages instead of the
-manifest's phases; no ground truth exists for those, so no statistics are
-written.
+manifest's phases.
 
 Single-Subject Mode
 ===================
@@ -48,7 +48,9 @@ No manifest - just the subject's PCA coefficients:
 
 ``--fitted-reference-mesh`` is required in single-subject mode: it is the
 patient's fitted shape-model surface, written by
-``monai-physio-fit-statistical-model-to-patient``.
+``monai-physio-fit-statistical-model-to-patient``. The predicted mesh is written
+as ``<shape-parameters stem>_pred_s<sss>.vtp`` to ``--output`` or, without it,
+``<model-dir>/single_prediction``.
 
 Deformation Fields
 ==================

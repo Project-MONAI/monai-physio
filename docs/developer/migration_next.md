@@ -407,3 +407,41 @@ itk.imwrite(result["deformation_field"], str(out_dir / "deformation_field.mha"))
 
 **Automated conversion:** None needed. Drop `output_directory` and write the
 returned images where they are wanted; drop any use of `normal_image`.
+
+## WorkflowInferMovement.process and predict_single - meshes returned, no files
+
+**Change:** `WorkflowInferMovement.process` and
+`WorkflowInferMovement.predict_single` no longer take `output_directory` and no
+longer write meshes (they defaulted into the model directory). `process`
+returns `subject_id`, `stages` and `stage_meshes` (one `pv.DataSet` per stage)
+instead of `predicted_surfaces` paths; `predict_single` returns `stage_mesh`
+(a `pv.DataSet`) and `predicted_points` instead of a `predicted_surface` path.
+`monai-physio-infer-physicsnemo` writes the same files as before itself.
+`process_time_series` is unchanged: it streams each stage's warped image to
+disk so a long series does not have to fit in memory.
+
+**Why:** a workflow returns its results and the caller decides what to keep on
+disk; writing into the model directory by default mixed predictions with
+trained weights.
+
+**Before**
+
+```python
+result = movement.process(manifest, output_directory=out_dir)
+surfaces = result["predicted_surfaces"]
+single = movement.predict_single(parameters, 0.5, fitted_mesh, output_dir)
+path = single["predicted_surface"]
+```
+
+**After**
+
+```python
+result = movement.process(manifest)
+for stage, mesh in zip(result["stages"], result["stage_meshes"]):
+    mesh.save(str(out_dir / f"{result['subject_id']}_s{int(stage * 100):03d}_pred.vtp"))
+single = movement.predict_single(parameters, 0.5, fitted_mesh)
+single["stage_mesh"].save(str(out_dir / "prediction.vtp"))
+```
+
+**Automated conversion:** None needed. Drop `output_directory`, then save the
+returned meshes where they are wanted.

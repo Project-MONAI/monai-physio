@@ -90,7 +90,6 @@ class WorkflowInferMovement(MONAIPhysioBase):
         self,
         subject_manifest: Path,
         stages: Optional[list[float]] = None,
-        output_directory: Optional[Path] = None,
     ) -> dict[str, Any]:
         """Predict a subject's deformed meshes from a manifest.
 
@@ -102,11 +101,10 @@ class WorkflowInferMovement(MONAIPhysioBase):
         Args:
             subject_manifest: Path to the subject manifest JSON.
             stages: Optional list of stages to predict.
-            output_directory: Output directory; defaults to
-                ``<model_directory>/<subject_id>``.
 
         Returns:
-            Dict with ``subject_id`` and ``predicted_surfaces`` (paths).
+            Dict with ``subject_id``, ``stages`` (the stages predicted) and
+            ``stage_meshes`` (one ``pv.DataSet`` per stage, in that order).
         """
         workflow = self.inference_workflow
         manifest = ProcessPhysicsNeMo.parse_manifest(subject_manifest)
@@ -116,36 +114,30 @@ class WorkflowInferMovement(MONAIPhysioBase):
         )
         fitted_reference_points = self._fitted_reference_points(fitted_reference_mesh)
 
-        out_dir = (
-            Path(output_directory)
-            if output_directory is not None
-            else self.model_directory / manifest.subject_id
-        )
-        out_dir.mkdir(parents=True, exist_ok=True)
         sid = manifest.subject_id
         self.log_section("INFER MOVEMENT [%s]", sid)
 
-        suffix = ".vtp" if isinstance(fitted_reference_mesh, pv.PolyData) else ".vtu"
         requested = stages if stages is not None else [p.stage for p in manifest.phases]
-        surfaces: list[Path] = []
-
+        stage_meshes: list[pv.DataSet] = []
         for stage in requested:
-            pred_points = fitted_reference_points + workflow.predict(pca_coeffs, stage)
             pred_mesh = fitted_reference_mesh.copy(deep=True)
-            pred_mesh.points = pred_points
-            path = out_dir / f"{sid}_s{int(stage * 100):03d}_pred{suffix}"
-            pred_mesh.save(str(path))
-            surfaces.append(path)
-            self.log_info("stage %.3f -> %s", stage, path.name)
+            pred_mesh.points = fitted_reference_points + workflow.predict(
+                pca_coeffs, stage
+            )
+            stage_meshes.append(pred_mesh)
+            self.log_info("predicted stage %.3f", stage)
 
-        return {"subject_id": sid, "predicted_surfaces": surfaces}
+        return {
+            "subject_id": sid,
+            "stages": list(requested),
+            "stage_meshes": stage_meshes,
+        }
 
     def predict_single(
         self,
         shape_parameters: Path,
         stage: float,
         fitted_reference_mesh: Path,
-        output_directory: Optional[Path] = None,
     ) -> dict[str, Any]:
         """Predict one subject at one stage without a manifest.
 
@@ -158,11 +150,10 @@ class WorkflowInferMovement(MONAIPhysioBase):
             fitted_reference_mesh: The subject's fitted reference mesh, as
                 produced by
                 :class:`monai_physio.WorkflowFitStatisticalModelToPatient`.
-            output_directory: Output directory; defaults to
-                ``<model_directory>/single_prediction``.
 
         Returns:
-            Dict with ``predicted_surface`` (path) and ``predicted_points``.
+            Dict with ``stage_mesh`` (the predicted ``pv.DataSet``) and
+            ``predicted_points``.
         """
         workflow = self.inference_workflow
         coeffs = ProcessPhysicsNeMo.load_pca_coefficients(shape_parameters)
@@ -170,26 +161,10 @@ class WorkflowInferMovement(MONAIPhysioBase):
         fitted_reference_points = self._fitted_reference_points(fitted_mesh)
         pred_points = fitted_reference_points + workflow.predict(coeffs, stage)
 
-        out_dir = (
-            Path(output_directory)
-            if output_directory is not None
-            else self.model_directory / "single_prediction"
-        )
-        out_dir.mkdir(parents=True, exist_ok=True)
-
         pred_mesh = fitted_mesh.copy(deep=True)
         pred_mesh.points = pred_points
-        suffix = ".vtp" if isinstance(fitted_mesh, pv.PolyData) else ".vtu"
-        stem = Path(shape_parameters).stem
-        path = out_dir / f"{stem}_pred_s{int(stage * 100):03d}{suffix}"
-        pred_mesh.save(str(path))
-        self.log_info("single prediction stage %.3f -> %s", stage, path.name)
-
-        result: dict[str, Any] = {
-            "predicted_surface": path,
-            "predicted_points": pred_points,
-        }
-        return result
+        self.log_info("single prediction stage %.3f", stage)
+        return {"stage_mesh": pred_mesh, "predicted_points": pred_points}
 
     def process_time_series(
         self,

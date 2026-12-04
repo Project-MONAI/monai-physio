@@ -286,10 +286,18 @@ if __name__ == "__main__":
     }
     for case_id in test_cases:
         logger.log_info("Evaluating held-out case %s", case_id)
-        tutorial_results["cases"][case_id] = displacement_workflow.process(
-            manifests[case_id],
-            output_directory=eval_dir / case_id,
-        )
+        prediction = displacement_workflow.process(manifests[case_id])
+        case_dir = eval_dir / case_id
+        case_dir.mkdir(parents=True, exist_ok=True)
+        sid = prediction["subject_id"]
+        surfaces: list[Path] = []
+        for stage, mesh in zip(prediction["stages"], prediction["stage_meshes"]):
+            surfaces.append(case_dir / f"{sid}_s{int(stage * 100):03d}_pred.vtp")
+            mesh.save(str(surfaces[-1]))
+        tutorial_results["cases"][case_id] = {
+            "subject_id": sid,
+            "predicted_surfaces": surfaces,
+        }
 
     # Testing: render the first predicted surface of the last held-out case.
     tt = ProcessTests(
