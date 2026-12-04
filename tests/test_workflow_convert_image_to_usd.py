@@ -30,16 +30,10 @@ def test_surface_grid_and_blur_reach_the_extractor(
 ) -> None:
     """The contouring grid and blur are forwarded to extract_label_surfaces."""
     reference_image = _small_image()
-    workflow = WorkflowConvertImageToUSD(
-        time_series_images=[reference_image],
-        reference_image=reference_image,
-        usd_project_name="patient",
-        output_directory=str(tmp_path),
-        surface_reduction_rate=0.2,
-        log_level=logging.CRITICAL,
-        isotropic_spacing_mm=1.25,
-        distance_sigma_mm=2.0,
-    )
+    workflow = WorkflowConvertImageToUSD(log_level=logging.CRITICAL)
+    workflow.set_surface_reduction_rate(0.2)
+    workflow.set_isotropic_spacing_mm(1.25)
+    workflow.set_distance_sigma_mm(2.0)
     captured: dict[str, Any] = {}
 
     def fake_extract(labelmap: itk.Image, **kwargs: Any) -> dict[int, Any]:
@@ -65,12 +59,7 @@ def test_default_segmentation_and_registration_methods(tmp_path: Path) -> None:
     """Omitting segmentation_method/registration_method defaults to
     SegmentChestTotalSegmentatorWithContrast (contrast_threshold=500) and
     RegisterImagesGreedy, matching this workflow's documented defaults."""
-    reference_image = _small_image()
     workflow = WorkflowConvertImageToUSD(
-        time_series_images=[reference_image],
-        reference_image=reference_image,
-        usd_project_name="patient",
-        output_directory=str(tmp_path),
         log_level=logging.CRITICAL,
     )
 
@@ -81,13 +70,8 @@ def test_default_segmentation_and_registration_methods(tmp_path: Path) -> None:
 
 def test_segmentation_method_rejects_wrong_type(tmp_path: Path) -> None:
     """A non-SegmentAnatomyBase segmentation_method raises TypeError."""
-    reference_image = _small_image()
     with pytest.raises(TypeError, match="segmentation_method must be"):
         WorkflowConvertImageToUSD(
-            time_series_images=[reference_image],
-            reference_image=reference_image,
-            usd_project_name="patient",
-            output_directory=str(tmp_path),
             segmentation_method="ChestTotalSegmentator",  # type: ignore[arg-type]
             log_level=logging.CRITICAL,
         )
@@ -95,13 +79,8 @@ def test_segmentation_method_rejects_wrong_type(tmp_path: Path) -> None:
 
 def test_registration_method_rejects_wrong_type(tmp_path: Path) -> None:
     """A non-RegisterImagesBase registration_method raises TypeError."""
-    reference_image = _small_image()
     with pytest.raises(TypeError, match="registration_method must be"):
         WorkflowConvertImageToUSD(
-            time_series_images=[reference_image],
-            reference_image=reference_image,
-            usd_project_name="patient",
-            output_directory=str(tmp_path),
             registration_method="ICON",  # type: ignore[arg-type]
             log_level=logging.CRITICAL,
         )
@@ -111,17 +90,12 @@ def test_caller_supplied_instances_are_used_as_is(tmp_path: Path) -> None:
     """A caller-supplied segmenter/registrar instance is stored unmodified
     (beyond the documented shared setters): the workflow must not apply its
     default-only contrast_threshold=500 tuning to a caller-supplied segmenter."""
-    reference_image = _small_image()
     segmenter = SegmentChestTotalSegmentatorWithContrast()
     segmenter.contrast_threshold = 800
     original_contrast_threshold = segmenter.contrast_threshold
     registrar: RegisterImagesBase = RegisterImagesICON()
 
     workflow = WorkflowConvertImageToUSD(
-        time_series_images=[reference_image],
-        reference_image=reference_image,
-        usd_project_name="patient",
-        output_directory=str(tmp_path),
         segmentation_method=segmenter,
         registration_method=registrar,
         log_level=logging.CRITICAL,
@@ -144,20 +118,19 @@ def test_workflow_convert_image_to_usd_default_operation(
     with axes (X, Y, Z) in LPS world frame.
     """
     reference_image = test_images[0]
-    workflow = WorkflowConvertImageToUSD(
-        time_series_images=[reference_image],
-        reference_image=reference_image,
-        usd_project_name="slicer_heart_small",
-        output_directory=str(tmp_path),
-        log_level=logging.CRITICAL,
-    )
+    workflow = WorkflowConvertImageToUSD(log_level=logging.CRITICAL)
 
     assert isinstance(workflow.segmenter, SegmentChestTotalSegmentatorWithContrast)
     assert workflow.segmenter.contrast_threshold == 500
     assert isinstance(workflow.registrar, RegisterImagesGreedy)
     workflow.registrar.set_number_of_iterations([2])
 
-    result_filenames = workflow.process()
+    result_filenames = workflow.process(
+        time_series_images=[reference_image],
+        reference_image=reference_image,
+        usd_project_name="slicer_heart_small",
+        output_directory=str(tmp_path),
+    )
 
     assert result_filenames == {"all": "slicer_heart_small.all_painted.usd"}
     assert workflow.reference_segmentation_results is not None

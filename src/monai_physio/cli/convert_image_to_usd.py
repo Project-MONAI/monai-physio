@@ -152,14 +152,10 @@ Examples:
         else:
             reference_image = time_series_images[int(len(time_series_images) * 0.7)]
         processor = WorkflowConvertImageToUSD(
-            time_series_images=time_series_images,
-            reference_image=reference_image,
-            usd_project_name=args.project_name,
-            output_directory=args.output_dir,
             segmentation_method=segmentation_method,
             registration_method=registration_method,
-            frames_per_second=args.frames_per_second,
         )
+        processor.set_frames_per_second(args.frames_per_second)
     except Exception as e:  # noqa: BLE001 - CLI boundary: report and exit nonzero
         print(f"Error initializing workflow: {e}")
         return 1
@@ -168,7 +164,12 @@ Examples:
         # Execute complete workflow
         print("\nStarting Image-to-USD processing pipeline...")
         print("=" * 60)
-        processor.process()
+        processor.process(
+            time_series_images=time_series_images,
+            reference_image=reference_image,
+            usd_project_name=args.project_name,
+            output_directory=args.output_dir,
+        )
 
         print("\n" + "=" * 60)
         print("Processing completed successfully!")

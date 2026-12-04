@@ -130,14 +130,15 @@ if __name__ == "__main__":
     time_series_images = [itk.imread(str(path)) for path in frame_files]
 
     workflow = WorkflowConvertImageToUSD(
+        registration_method=RegisterImagesICON(),  # or RegisterImagesGreedy()
+        segmentation_method=SegmentChestTotalSegmentatorWithContrast(),
+    )
+    results = workflow.process(
         time_series_images=time_series_images,
         reference_image=time_series_images[int(0.7 * len(time_series_images))],
         output_directory="./results",
         usd_project_name="cardiac_model",
-        registration_method=RegisterImagesICON(),  # or RegisterImagesGreedy()
-        segmentation_method=SegmentChestTotalSegmentatorWithContrast(),
     )
-    results = workflow.process()
 ```
 
 ### Explore the CLIs

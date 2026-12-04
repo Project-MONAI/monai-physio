@@ -84,15 +84,16 @@ Convert Image to USD
    time_series_images = [itk.imread(str(path)) for path in frame_files]
 
    workflow = WorkflowConvertImageToUSD(
-       time_series_images=time_series_images,
-       reference_image=time_series_images[0],
-       output_directory="./results",
-       usd_project_name="patient_001",
        segmentation_method=SegmentChestTotalSegmentatorWithContrast(),
        registration_method=RegisterImagesICON(),
    )
 
-   results = workflow.process()
+   results = workflow.process(
+       time_series_images=time_series_images,
+       reference_image=time_series_images[0],
+       output_directory="./results",
+       usd_project_name="patient_001",
+   )
 
 Image to VTK
 ============
@@ -180,7 +181,10 @@ Statistical Shape Modeling
        template_model=pv.read("template_heart.vtu"),
    )
 
-   result = workflow.process(patient_models=[pv.read("lv.vtp"), pv.read("rv.vtp")], patient_image=itk.imread("patient_ct.nii.gz"))
+   result = workflow.process(
+       patient_models=[pv.read("lv.vtp"), pv.read("rv.vtp")],
+       patient_image=itk.imread("patient_ct.nii.gz"),
+   )
 
 4D Image Reconstruction
 =======================

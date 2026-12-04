@@ -47,31 +47,17 @@ class WorkflowConvertImageToUSD(MONAIPhysioBase):
 
     def __init__(
         self,
-        time_series_images: list[itk.Image],
-        reference_image: itk.Image,
-        usd_project_name: str,
-        output_directory: str,
         segmentation_method: Optional[SegmentAnatomyBase] = None,
         registration_method: Optional[RegisterImagesBase] = None,
-        dynamic_labelmap_ids: Optional[list[int]] = None,
-        mask_dilation_mm: float = 6.0,
-        frames_per_second: float = 1.0,
-        surface_reduction_rate: float = 0.0,
         log_level: int | str = logging.INFO,
-        save_assets: bool = True,
-        *,
-        isotropic_spacing_mm: Optional[float] = None,
-        distance_sigma_mm: Optional[float] = None,
-        save_transforms: bool = True,
     ) -> None:
         """
         Initialize the image-to-USD workflow.
 
+        The images, project name and output directory are given to
+        :meth:`process`; options have ``set_*`` methods.
+
         Args:
-            time_series_images (list[itk.Image]): List of time-series images
-            reference_image (itk.Image): Reference image
-            usd_project_name (str): Project name for USD file organization
-            output_directory (str): Directory path where output files will be stored
             segmentation_method (Optional[SegmentAnatomyBase]): Segmentation
                 backend instance. Defaults to a new
                 :class:`SegmentChestTotalSegmentatorWithContrast` when None.
@@ -80,32 +66,7 @@ class WorkflowConvertImageToUSD(MONAIPhysioBase):
                 when None. A caller-supplied instance is mutated (fixed
                 image/mask/modality) during :meth:`process` - pass a fresh
                 instance per run unless intentionally reusing state.
-            dynamic_labelmap_ids (Optional[list[int]]): Labelmap ids to treat
-                as dynamic anatomy (registered/contoured separately from the
-                remaining static anatomy). Defaults to an empty list (no
-                dynamic/static split; everything registers as "all").
-            mask_dilation_mm (float): Dilation radius, in millimeters, applied
-                to the dynamic/static registration masks. Defaults to 6.0.
-            frames_per_second: Frames per second for animated USD time series.
-                Defaults to 1.0, one frame per second.
-            surface_reduction_rate: Fraction in ``[0, 1)`` of triangles to
-                remove from every extracted surface.  ``0.0`` (default) skips
-                decimation.
             log_level: Logging level (default: logging.INFO)
-            save_assets: Write registered images, transforms, and labelmaps
-                output_directory when True
-            isotropic_spacing_mm: Edge length of the isotropic grid the
-                surfaces are contoured on, passed to
-                :meth:`ProcessSurfaceMesh.extract_label_surfaces`.  ``None``
-                (default) uses the labelmap's finest spacing.
-            distance_sigma_mm: Blur applied to the label distance maps before
-                contouring, passed to
-                :meth:`ProcessSurfaceMesh.extract_label_surfaces`.  Raising it
-                smooths out voxel steps a coarse segmentation leaves, and thins
-                the smallest structures.  ``None`` (default) uses the grid
-                spacing.
-            save_transforms: When ``save_assets`` is True, also write each
-                frame's forward and inverse ``.hdf`` transforms.  Default: True
 
         Raises:
             TypeError: If segmentation_method is neither None nor a
@@ -114,17 +75,21 @@ class WorkflowConvertImageToUSD(MONAIPhysioBase):
         """
         super().__init__(class_name=self.__class__.__name__, log_level=log_level)
 
-        self.time_series_images = time_series_images
-        self.reference_image = reference_image
-        self.usd_project_name = usd_project_name
-        self.dynamic_labelmap_ids = dynamic_labelmap_ids if dynamic_labelmap_ids else []
-        self.output_directory = output_directory
-        self.frames_per_second = frames_per_second
-        self.surface_reduction_rate = surface_reduction_rate
-        self.isotropic_spacing_mm = isotropic_spacing_mm
-        self.distance_sigma_mm = distance_sigma_mm
-        self.save_assets = save_assets
-        self.save_transforms = save_transforms
+        # Settings; each has a set_* method.
+        self.dynamic_labelmap_ids: list[int] = []
+        self.mask_dilation_mm = 6.0
+        self.frames_per_second = 1.0
+        self.surface_reduction_rate = 0.0
+        self.isotropic_spacing_mm: Optional[float] = None
+        self.distance_sigma_mm: Optional[float] = None
+        self.save_assets = True
+        self.save_transforms = True
+
+        # Inputs of the current process() call.
+        self.time_series_images: list[itk.Image] = []
+        self.reference_image: Optional[itk.Image] = None
+        self.usd_project_name = ""
+        self.output_directory = ""
 
         self.registration_results: list[
             dict[str, dict[str, Union[itk.Transform, float]]]
@@ -147,11 +112,7 @@ class WorkflowConvertImageToUSD(MONAIPhysioBase):
             )
         registration_method.set_modality("ct")
         registration_method.set_mask_dilation_mm(0)
-        self.mask_dilation_mm = mask_dilation_mm
         self.registrar: RegisterImagesBase = registration_method
-
-        # Create output directory if it doesn't exist
-        os.makedirs(output_directory, exist_ok=True)
 
         # Initialize processing components
         self.contour_tools = ProcessSurfaceMesh()
@@ -160,7 +121,7 @@ class WorkflowConvertImageToUSD(MONAIPhysioBase):
         self.transform_tools = ProcessTransforms()
 
         # Data storage for processing pipeline
-        self._num_time_points = len(time_series_images)
+        self._num_time_points = 0
 
         self.reference_segmentation_results: Optional[dict[str, itk.Image]] = None
         self.reference_contours: dict[str, pv.PolyData] = {}
@@ -171,13 +132,135 @@ class WorkflowConvertImageToUSD(MONAIPhysioBase):
             "static": [],
         }
 
-    def process(self) -> dict[str, str]:
+    def set_dynamic_labelmap_ids(
+        self, dynamic_labelmap_ids: Optional[list[int]]
+    ) -> None:
+        """Choose the labelmap ids treated as dynamic anatomy.
+
+        They are registered and contoured separately from the remaining static
+        anatomy.
+
+        Args:
+            dynamic_labelmap_ids: Label ids; None or empty (default) splits
+                nothing, and everything registers as "all".
+        """
+        self.dynamic_labelmap_ids = list(dynamic_labelmap_ids or [])
+
+    def set_mask_dilation_mm(self, mask_dilation_mm: float) -> None:
+        """Set the dilation, in millimeters, of the dynamic/static registration masks.
+
+        Args:
+            mask_dilation_mm: Dilation radius. Default: 6.0
+
+        Raises:
+            ValueError: If it is negative.
+        """
+        if mask_dilation_mm < 0:
+            raise ValueError(f"mask_dilation_mm must be >= 0, got {mask_dilation_mm}")
+        self.mask_dilation_mm = mask_dilation_mm
+
+    def set_frames_per_second(self, frames_per_second: float) -> None:
+        """Set the playback rate of the animated USD.
+
+        Args:
+            frames_per_second: Frames per second. Default: 1.0
+
+        Raises:
+            ValueError: If it is not positive.
+        """
+        if not frames_per_second > 0:
+            raise ValueError(f"frames_per_second must be > 0, got {frames_per_second}")
+        self.frames_per_second = frames_per_second
+
+    def set_surface_reduction_rate(self, surface_reduction_rate: float) -> None:
+        """Remove this fraction of triangles from every extracted surface.
+
+        Args:
+            surface_reduction_rate: Fraction in ``[0, 1)``; ``0.0`` (default)
+                skips decimation.
+
+        Raises:
+            ValueError: If it is outside ``[0, 1)``.
+        """
+        if not 0.0 <= surface_reduction_rate < 1.0:
+            raise ValueError(
+                f"surface_reduction_rate must be in [0, 1), got {surface_reduction_rate}"
+            )
+        self.surface_reduction_rate = surface_reduction_rate
+
+    def set_isotropic_spacing_mm(self, isotropic_spacing_mm: Optional[float]) -> None:
+        """Set the edge length of the isotropic grid the surfaces are contoured on.
+
+        Passed to :meth:`ProcessSurfaceMesh.extract_label_surfaces`.
+
+        Args:
+            isotropic_spacing_mm: Spacing in millimeters; None (default) uses
+                the labelmap's finest spacing.
+        """
+        self.isotropic_spacing_mm = isotropic_spacing_mm
+
+    def set_distance_sigma_mm(self, distance_sigma_mm: Optional[float]) -> None:
+        """Set the blur applied to the label distance maps before contouring.
+
+        Passed to :meth:`ProcessSurfaceMesh.extract_label_surfaces`. Raising it
+        smooths out voxel steps a coarse segmentation leaves, and thins the
+        smallest structures.
+
+        Args:
+            distance_sigma_mm: Sigma in millimeters; None (default) uses the
+                grid spacing.
+        """
+        self.distance_sigma_mm = distance_sigma_mm
+
+    def set_save_assets(self, save_assets: bool) -> None:
+        """Write registered images, transforms and labelmaps to the output directory.
+
+        Args:
+            save_assets: Whether to. Default: True
+        """
+        self.save_assets = save_assets
+
+    def set_save_transforms(self, save_transforms: bool) -> None:
+        """Also write each frame's forward and inverse ``.hdf`` transforms.
+
+        Applies only when assets are saved.
+
+        Args:
+            save_transforms: Whether to. Default: True
+        """
+        self.save_transforms = save_transforms
+
+    def process(
+        self,
+        time_series_images: list[itk.Image],
+        reference_image: itk.Image,
+        usd_project_name: str,
+        output_directory: str,
+    ) -> dict[str, str]:
         """
         Execute the complete workflow from 4D CT to dynamic USD models.
+
+        Args:
+            time_series_images: List of time-series images.
+            reference_image: Reference image.
+            usd_project_name: Project name for USD file organization.
+            output_directory: Directory path where output files will be stored;
+                created if it does not exist.
 
         Returns:
             dict[str, str]: Dictionary of anatomy type to filename of the final painted USD file.
         """
+        self.time_series_images = time_series_images
+        self.reference_image = reference_image
+        self.usd_project_name = usd_project_name
+        self.output_directory = output_directory
+        self._num_time_points = len(time_series_images)
+        self.registration_results = []
+        self.reference_segmentation_results = None
+        self.reference_contours = {}
+        self.transformed_contours = {"all": [], "dynamic": [], "static": []}
+        os.makedirs(output_directory, exist_ok=True)
+
         self.log_section("Image-to-USD Processing Pipeline")
 
         # Segment and register all frames

@@ -71,14 +71,15 @@ Workflow Example
    time_series_images = [itk.imread(str(path)) for path in frame_files]
 
    workflow = WorkflowConvertImageToUSD(
+       registration_method=RegisterImagesICON(),
+   )
+
+   results = workflow.process(
        time_series_images=time_series_images,
        reference_image=time_series_images[0],
        output_directory="./results",
        usd_project_name="patient_001",
-       registration_method=RegisterImagesICON(),
    )
-
-   results = workflow.process()
 
 Selecting a fitting grid
 ========================

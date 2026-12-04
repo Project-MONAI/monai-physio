@@ -711,3 +711,47 @@ result = workflow.process(input_image=image)
 
 **Automated conversion:** None needed; move each keyword to the setter of the
 same name.
+
+## WorkflowConvertImageToUSD - images to process(), options by setter
+
+**Change:** `WorkflowConvertImageToUSD(segmentation_method=None,
+registration_method=None, log_level=...)`. The images and where to write go to
+`process(time_series_images, reference_image, usd_project_name,
+output_directory)`, which also creates the directory (the constructor no
+longer touches the disk). Options moved to setters of the same name:
+`set_dynamic_labelmap_ids`, `set_mask_dilation_mm`, `set_frames_per_second`,
+`set_surface_reduction_rate`, `set_isotropic_spacing_mm`,
+`set_distance_sigma_mm`, `set_save_assets`, `set_save_transforms`. Defaults
+are unchanged.
+
+**Why:** a workflow configured with a segmenter, a registrar and output
+options now converts any number of series.
+
+**Before**
+
+```python
+workflow = WorkflowConvertImageToUSD(
+    time_series_images=frames,
+    reference_image=frames[0],
+    usd_project_name="heart",
+    output_directory=out_dir,
+    frames_per_second=30.0,
+)
+result = workflow.process()
+```
+
+**After**
+
+```python
+workflow = WorkflowConvertImageToUSD()
+workflow.set_frames_per_second(30.0)
+result = workflow.process(
+    time_series_images=frames,
+    reference_image=frames[0],
+    usd_project_name="heart",
+    output_directory=out_dir,
+)
+```
+
+**Automated conversion:** None needed; move each constructor keyword to
+`process()` or to the setter of the same name.

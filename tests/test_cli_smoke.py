@@ -132,7 +132,7 @@ def test_convert_image_to_usd_cli_passes_fps(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """Image-to-USD CLI forwards --fps as frames_per_second."""
+    """Image-to-USD CLI forwards --fps to set_frames_per_second."""
     import monai_physio
 
     module = importlib.import_module("monai_physio.cli.convert_image_to_usd")
@@ -150,9 +150,13 @@ def test_convert_image_to_usd_cli_passes_fps(
 
     class FakeWorkflowConvertImageToUSD:
         def __init__(self, **kwargs: Any) -> None:
-            captured_kwargs.update(kwargs)
+            pass
 
-        def process(self) -> str:
+        def set_frames_per_second(self, frames_per_second: float) -> None:
+            captured_kwargs["frames_per_second"] = frames_per_second
+
+        def process(self, **kwargs: Any) -> str:
+            captured_kwargs.update(kwargs)
             return "output.usd"
 
     monkeypatch.setattr(
