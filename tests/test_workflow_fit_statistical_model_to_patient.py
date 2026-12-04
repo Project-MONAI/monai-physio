@@ -670,7 +670,11 @@ def test_prepare_patient_clears_the_previous_patients_results() -> None:
 
     workflow.prepare_patient(patient_models=[model], patient_image=image)
 
-    assert workflow.pca_coefficients is None
-    assert workflow.pca_registrar is None
-    assert workflow.icp_moving_to_fixed_transform is None
-    assert workflow.fitted_reference_model is None
+    results = vars(workflow)
+    for name in (
+        "pca_coefficients",
+        "pca_registrar",
+        "icp_moving_to_fixed_transform",
+        "fitted_reference_model",
+    ):
+        assert results[name] is None, name
