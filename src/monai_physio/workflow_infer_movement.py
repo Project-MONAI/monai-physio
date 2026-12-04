@@ -208,7 +208,7 @@ class WorkflowInferMovement(MONAIPhysioBase):
         separate_by_connectivity: bool = False,
         exterior_mask: Optional[itk.Image] = None,
         slip_layer_mm: float = 2.0,
-        normal_fade_ratio: float = 3.0,
+        normal_fade_ratio: float = 2.0,
         shared_fade_boundary: bool = False,
         zero_displacement_distance_map: Optional[itk.Image] = None,
         return_transforms: bool = True,
@@ -458,7 +458,7 @@ class WorkflowInferMovement(MONAIPhysioBase):
         *,
         smoothing_sigma_mm: float = 10.0,
         slip_layer_mm: float = 2.0,
-        normal_fade_ratio: float = 3.0,
+        normal_fade_ratio: float = 2.0,
         displaced_threshold_mm: float = 0.01,
         direction: Literal["forward", "inverse"] = "inverse",
     ) -> itk.Image:
@@ -564,7 +564,7 @@ class WorkflowInferMovement(MONAIPhysioBase):
         smoothing_sigma_mm: float = 10.0,
         exterior_mask: Optional[itk.Image] = None,
         slip_layer_mm: float = 2.0,
-        normal_fade_ratio: float = 3.0,
+        normal_fade_ratio: float = 2.0,
         zero_displacement_distance_map: Optional[itk.Image] = None,
         fields: Optional[dict[str, Any]] = None,
     ) -> tuple[itk.DisplacementFieldTransform, Optional[itk.Image]]:

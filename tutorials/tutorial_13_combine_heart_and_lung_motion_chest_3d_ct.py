@@ -70,7 +70,7 @@ pericardium, 2 mm but at least two voxels of the deformation grid -- rather
 than at a step that would tear the warped volumes; the normal motion then
 fades to zero on one boundary shared by every stage of a rhythm.
 ``WorkflowInferMovement.create_zero_displacement_distance_map`` finds it: it
-restricts each stage once with a fade three times as long as the organ's
+restricts each stage once with a fade twice as long as the organ's
 surface moves along its normal there, and takes the edge of everything any
 stage displaced. Each stage then fades, voxel by voxel, from the slip layer to
 that edge, so the zero boundary stays put while the organ moves.
