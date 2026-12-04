@@ -30,25 +30,25 @@ for vtkname, usdname in zip(vtknames, usdnames):
     mesh = pv.read(str(input_dir / f"{vtkname}.vtk"))
     all_meshes.append(mesh)
 
-    workflow = WorkflowConvertVTKToUSD(
+    workflow = WorkflowConvertVTKToUSD()
+    workflow.set_separate_by_connectivity(False)
+    workflow.set_separate_by_cell_type(False)
+    workflow.set_appearance("anatomy")
+    workflow.set_anatomy_type("heart")
+    workflow.process(
         input_meshes=[mesh],
         usd_project_name=f"RVOT28-Dias-{usdname}",
         output_directory=output_dir,
-        separate_by_connectivity=False,
-        separate_by_cell_type=False,
-        appearance="anatomy",
-        anatomy_type="heart",
     )
-    workflow.process()
 
-workflow = WorkflowConvertVTKToUSD(
+workflow = WorkflowConvertVTKToUSD()
+workflow.set_separate_by_connectivity(False)
+workflow.set_separate_by_cell_type(False)
+workflow.set_static_merge(True)
+workflow.set_appearance("anatomy")
+workflow.set_anatomy_type("heart")
+workflow.process(
     input_meshes=all_meshes,
     usd_project_name="RVOT28-Dias-WholeHeart",
     output_directory=output_dir,
-    separate_by_connectivity=False,
-    separate_by_cell_type=False,
-    static_merge=True,
-    appearance="anatomy",
-    anatomy_type="heart",
 )
-workflow.process()

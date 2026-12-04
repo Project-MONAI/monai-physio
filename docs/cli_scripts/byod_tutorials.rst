@@ -184,14 +184,14 @@ Pass a single ``.vtp`` file. Use ``--appearance`` to control material style and
    import pyvista as pv
    import monai_physio as mphysio
 
-   workflow = mphysio.WorkflowConvertVTKToUSD(
+   workflow = mphysio.WorkflowConvertVTKToUSD()
+   workflow.set_appearance("anatomy")
+   workflow.set_anatomy_type("heart")
+   workflow.process(
        input_meshes=[pv.read("heart.vtp")],
        usd_project_name="heart",
        output_directory=".",
-       appearance="anatomy",
-       anatomy_type="heart",
    )
-   workflow.process()
 
 4D - Mesh Time Series
 ~~~~~~~~~~~~~~~~~~~~~
@@ -229,17 +229,17 @@ supports ``--fps`` to control playback rate. For scalar colormaps, combine
    import monai_physio as mphysio
 
    input_meshes = [pv.read(f) for f in ("stress.t0.vtk", "stress.t1.vtk", "stress.t2.vtk")]
-   workflow = mphysio.WorkflowConvertVTKToUSD(
+   workflow = mphysio.WorkflowConvertVTKToUSD()
+   workflow.set_frames_per_second(30)
+   workflow.set_appearance("colormap")
+   workflow.set_colormap_primvar("vtk_point_stress_c0")
+   workflow.set_colormap_name("viridis")
+   workflow.set_colormap_intensity_range((0, 500))
+   workflow.process(
        input_meshes=input_meshes,
        usd_project_name="stress_animation",
        output_directory=".",
-       frames_per_second=30,
-       appearance="colormap",
-       colormap_primvar="vtk_point_stress_c0",
-       colormap_name="viridis",
-       colormap_intensity_range=(0, 500),
    )
-   workflow.process()
 
 **Lower-level in-memory conversion with ConvertVTKToUSD:**
 

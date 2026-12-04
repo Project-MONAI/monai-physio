@@ -506,17 +506,22 @@ class WorkflowInferMovement(MONAIPhysioBase):
         usd_file: Optional[Path] = None
         if usd_project_name is not None:
             usd_workflow = WorkflowConvertVTKToUSD(
-                input_meshes=stage_meshes,
-                usd_project_name=usd_project_name,
-                output_directory=out_dir,
-                appearance="anatomy" if self.anatomy_type is not None else "solid",
-                anatomy_type=self.anatomy_type,
-                separate_by_connectivity=self.separate_by_connectivity,
-                frames_per_second=float(len(stage_meshes)),
                 log_level=self.log_level,
             )
+            usd_workflow.set_appearance(
+                "anatomy" if self.anatomy_type is not None else "solid"
+            )
+            usd_workflow.set_anatomy_type(self.anatomy_type)
+            usd_workflow.set_separate_by_connectivity(self.separate_by_connectivity)
+            usd_workflow.set_frames_per_second(float(len(stage_meshes)))
             with self._progress_range(0.97, 1.0, "USD"):
-                usd_file = Path(usd_workflow.process()["usd_file"])
+                usd_file = Path(
+                    usd_workflow.process(
+                        input_meshes=stage_meshes,
+                        usd_project_name=usd_project_name,
+                        output_directory=out_dir,
+                    )["usd_file"]
+                )
         self._report_progress(1.0, "Time series complete")
 
         return {

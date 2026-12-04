@@ -212,28 +212,28 @@ Examples:
 
         input_meshes = [pv.read(str(p)) for p in args.vtk_files]
 
-        workflow = WorkflowConvertVTKToUSD(
-            input_meshes=input_meshes,
-            usd_project_name=output_path.name,
-            output_directory=output_path.parent,
-            separate_by_connectivity=separate_by_connectivity,
-            separate_by_cell_type=separate_by_cell_type,
-            frames_per_second=args.frames_per_second,
-            extract_surface=args.extract_surface,
-            static_merge=args.static_merge,
-            appearance=args.appearance,
-            solid_color=solid_color,
-            anatomy_type=args.anatomy_type,
-            colormap_primvar=args.colormap_primvar,
-            colormap_name=args.colormap_name,
-            colormap_intensity_range=intensity_range,
-        )
+        workflow = WorkflowConvertVTKToUSD()
+        workflow.set_separate_by_connectivity(separate_by_connectivity)
+        workflow.set_separate_by_cell_type(separate_by_cell_type)
+        workflow.set_frames_per_second(args.frames_per_second)
+        workflow.set_extract_surface(args.extract_surface)
+        workflow.set_static_merge(args.static_merge)
+        workflow.set_appearance(args.appearance)
+        workflow.set_solid_color(solid_color)
+        workflow.set_anatomy_type(args.anatomy_type)
+        workflow.set_colormap_primvar(args.colormap_primvar)
+        workflow.set_colormap_name(args.colormap_name)
+        workflow.set_colormap_intensity_range(intensity_range)
     except (ValueError, OSError, TypeError) as e:
         print(f"Error: {e}")
         return 1
 
     try:
-        result = workflow.process()
+        result = workflow.process(
+            input_meshes=input_meshes,
+            usd_project_name=output_path.name,
+            output_directory=output_path.parent,
+        )
         print("\nConversion completed successfully.")
         print(f"Output: {result['usd_file']}")
         return 0

@@ -191,16 +191,17 @@ if __name__ == "__main__":
     # Assemble the ordered per-stage surfaces into one animated 4D USD. The
     # stages loop over one RR interval, so play them back at one beat per second.
     usd_workflow = WorkflowConvertVTKToUSD(
+        log_level=logging.INFO,
+    )
+    usd_workflow.set_appearance("anatomy")
+    usd_workflow.set_anatomy_type("heart")
+    usd_workflow.set_separate_by_connectivity(True)
+    usd_workflow.set_frames_per_second(float(len(stages)))
+    usd_result = usd_workflow.process(
         input_meshes=deformed_surfaces,
         usd_project_name="beating_heart",
         output_directory=output_dir,
-        appearance="anatomy",
-        anatomy_type="heart",
-        separate_by_connectivity=True,
-        frames_per_second=float(len(stages)),
-        log_level=logging.INFO,
     )
-    usd_result = usd_workflow.process()
 
     tutorial_results = {
         "deformation_fields": deformation_files,

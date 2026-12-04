@@ -140,14 +140,15 @@ VTK to USD
 
    input_meshes = [pv.read("heart_000.vtp"), pv.read("heart_001.vtp")]
    workflow = WorkflowConvertVTKToUSD(
+   )
+   workflow.set_appearance("anatomy")
+   workflow.set_anatomy_type("heart")
+
+   result = workflow.process(
        input_meshes=input_meshes,
        usd_project_name="heart",
        output_directory="./output",
-       appearance="anatomy",
-       anatomy_type="heart",
    )
-
-   result = workflow.process()
    usd_file = result["usd_file"]
 
 Statistical Shape Modeling
