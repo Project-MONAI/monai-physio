@@ -150,8 +150,8 @@ def test_restrict_deformation_field_drops_sliding_within_band(
     assert np.abs(restricted[..., 42:, 1]).max() < 1e-3
     assert np.abs(restricted[..., 32:, 2]).max() < 1e-6
     assert (direction_sign * restricted[..., 32:35, 0]).min() > 1.9
-    # Gone 6 mm (3 x 2 mm) past the slip layer, plus the outside smoothing.
-    assert np.abs(restricted[..., 50:, 0]).max() < 1e-3
+    # Gone 4 mm (2 x 2 mm) past the slip layer, plus the outside smoothing.
+    assert np.abs(restricted[..., 48:, 0]).max() < 1e-3
 
 
 @pytest.mark.parametrize(
@@ -218,7 +218,7 @@ def test_restrict_deformation_field_to_normal_falloff_outside_mask_decays_to_zer
 ):
     """The normal-only displacement outside the mask fades to zero with distance.
 
-    The push fades over 3 times its size past the 2 mm slip layer, so it reaches
+    The push fades over 2 times its size past the 2 mm slip layer, so it reaches
     no further than that.
     """
     radius_mm, sigma_mm = 12.0, 4.0
@@ -246,7 +246,7 @@ def test_restrict_deformation_field_to_normal_falloff_outside_mask_decays_to_zer
     )
     near = (distance > radius_mm + 1.0) & (distance < radius_mm + 2.0)
     boundary = np.abs(distance - radius_mm) <= 0.5
-    reach_mm = 2.0 + 3.0 * np.linalg.norm(smoothed_arr[boundary], axis=1).max()
+    reach_mm = 2.0 + 2.0 * np.linalg.norm(smoothed_arr[boundary], axis=1).max()
     # Plus the one-voxel smoothing of the outside field.
     far = distance > radius_mm + reach_mm + 4.0
 
@@ -308,8 +308,8 @@ def test_restrict_deformation_field_falloff_never_folds_a_shrinking_organ() -> N
 
     The warp samples the image at x + u(x), so a field pointing outward makes
     the organ shrink in the warped image and compresses the tissue the fade
-    spans: the direction that can fold. Faded over 3 times its size, a flat
-    push keeps a Jacobian determinant of about 1 - 1.5 / 3 = 0.5. The
+    spans: the direction that can fold. Faded over 2 times its size, a flat
+    push keeps a Jacobian determinant of about 1 - 1.5 / 2 = 0.25. The
     synthetic volume is 64 voxels per side.
     """
     radius_mm, sigma_mm, size = 8.0, 4.0, 64
@@ -318,7 +318,7 @@ def test_restrict_deformation_field_falloff_never_folds_a_shrinking_organ() -> N
     restricted, _ = _restrict_radial(
         radial * (5.0 / 3.0), normals, weights, interior, sigma_mm
     )
-    assert _outward_field_jacobian(restricted, size, radius_mm).min() > 0.4
+    assert _outward_field_jacobian(restricted, size, radius_mm).min() > 0.2
 
 
 def test_restrict_deformation_field_does_not_fold_at_boundary_on_anisotropic_grid() -> (
@@ -355,7 +355,7 @@ def test_restrict_deformation_field_does_not_fold_at_boundary_on_anisotropic_gri
     jacobian = itk.array_from_image(
         tools.compute_jacobian_determinant_from_field(restricted)
     )
-    assert jacobian[2:-2, 2:-2, 28:48].min() > 0.4
+    assert jacobian[2:-2, 2:-2, 28:48].min() > 0.2
     # The interior keeps its motion and the outside is still pushed.
     array = itk.array_from_image(restricted)
     assert np.allclose(array[..., :32, 0], 2.0)
@@ -620,7 +620,7 @@ def test_restrict_with_shared_map_never_folds_a_shrinking_organ() -> None:
         sigma_mm,
         tools.interior_distance_map(_mask_image(union, (1.0, 1.0, 1.0))),
     )
-    assert _outward_field_jacobian(restricted, size, radius_mm).min() > 0.4
+    assert _outward_field_jacobian(restricted, size, radius_mm).min() > 0.2
 
 
 def test_restrict_rejects_a_distance_map_off_the_field_grid() -> None:

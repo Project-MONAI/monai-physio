@@ -113,15 +113,16 @@ takes two keyword-only fade parameters instead of three:
 | Old | New |
 | --- | --- |
 | `direction_offset_mm` (0) and `direction_transition_mm` (5, widened to 3 x the tangential motion) | `slip_layer_mm` (2): thickness of the slip layer outside the mask across which the tangential motion fades out, widened to two voxels along the local normal on coarser grids |
-| `falloff_length_per_displacement` (3: fade length per mm of the whole displacement, from the mask) | `normal_fade_ratio` (3: fade length per mm of the normal displacement, past the slip layer) |
+| `falloff_length_per_displacement` (3: fade length per mm of the whole displacement, from the mask) | `normal_fade_ratio` (2: fade length per mm of the normal displacement, past the slip layer) |
 
 `WorkflowInferMovement.process_time_series` follows with the same two names:
 `exterior_direction_offset_mm` and `exterior_direction_transition_mm` are
 replaced by `slip_layer_mm`, and `exterior_falloff_length_per_displacement` by
 `normal_fade_ratio`. Its arguments after `fitted_reference_mesh` are now
-keyword-only. Where no spread surface normal reaches a boundary voxel, the
-mask's own outward direction is used instead of keeping the full vector.
-Exterior warps change accordingly; the `movement_time_series_exterior` test
+keyword-only. The normal that splits the motion is now the mask's own (the
+gradient of its smoothed signed distance map) rather than the spread surface
+normal; `normal_image` is still required and checked against the field's grid,
+but its values are no longer used. Exterior warps change accordingly; the `movement_time_series_exterior` test
 baselines were regenerated.
 
 Also new, with no old counterpart: `process_time_series(shared_fade_boundary=True)`
@@ -137,10 +138,10 @@ such as the pericardium transmits only the motion along the surface normal, so
 tissue outside the organ is dragged along only within the slip layer. The
 normal fade is now measured from the normal motion, past the slip layer. Its
 smoothstep is steepest at 1.5 times its mean slope, so a flat push keeps a
-Jacobian determinant of about `1 - 1.5 / normal_fade_ratio`; the default 3
-keeps at least half of every tissue layer. A large slip across the layer can
-still fold the warp near the boundary; the fold warning reports how many voxels
-fold.
+Jacobian determinant of about `1 - 1.5 / normal_fade_ratio`; the default 2
+keeps at least a quarter of every tissue layer while keeping the push local. A
+large slip across the layer can still fold the warp near the boundary; the
+fold warning reports how many voxels fold.
 
 **Before**
 
@@ -161,10 +162,10 @@ workflow.process_time_series(
 
 ```python
 transform = transform_tools.restrict_deformation_field_to_normal_falloff_outside_mask(
-    field, normals, mask, slip_layer_mm=2.0, normal_fade_ratio=3.0
+    field, normals, mask, slip_layer_mm=2.0, normal_fade_ratio=2.0
 )
 workflow.process_time_series(
-    ..., exterior_mask=mask, slip_layer_mm=2.0, normal_fade_ratio=3.0
+    ..., exterior_mask=mask, slip_layer_mm=2.0, normal_fade_ratio=2.0
 )
 ```
 

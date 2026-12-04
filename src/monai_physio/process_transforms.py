@@ -864,7 +864,7 @@ class ProcessTransforms(MONAIPhysioBase):
         mask: itk.Image,
         *,
         slip_layer_mm: float = 2.0,
-        normal_fade_ratio: float = 3.0,
+        normal_fade_ratio: float = 2.0,
         zero_displacement_distance_map: Optional[itk.Image] = None,
     ) -> itk.DisplacementFieldTransform:
         """Restrict a dense field to its normal component and fade it outside a mask.
@@ -881,8 +881,10 @@ class ProcessTransforms(MONAIPhysioBase):
         to zero, so the field stays continuous at the organ's surface. The
         layer is ``slip_layer_mm`` thick, but at least two voxels along the
         local surface normal, so that on a coarse grid the sliding still
-        fades over more than a single voxel step. The normal component is kept
-        whole across that layer and then fades to zero over
+        fades over more than a single voxel step. The normal is the mask's
+        own: the gradient of its signed distance map, smoothed over a voxel,
+        at the mask voxel nearest each outside voxel. The normal component is
+        kept whole across that layer and then fades to zero over
         ``normal_fade_ratio`` times the normal displacement of the nearest
         surface point (at least one voxel), so the push reaches only about as
         far as the organ moves.
@@ -891,9 +893,9 @@ class ProcessTransforms(MONAIPhysioBase):
         A flat push faded over ``normal_fade_ratio`` times its own size
         therefore changes the thickness of a tissue layer by up to
         ``1.5 / normal_fade_ratio``: the smallest Jacobian determinant is
-        about ``1 - 1.5 / normal_fade_ratio``. The default 3 keeps at least
-        half of every layer; a ratio of 1.5 crushes a layer to nothing, and a
-        smaller one folds the field.
+        about ``1 - 1.5 / normal_fade_ratio``. The default 2 keeps at least a
+        quarter of every layer while keeping the push local; a ratio of 1.5
+        crushes a layer to nothing, and a smaller one folds the field.
 
         With ``zero_displacement_distance_map`` the normal fade instead ends on
         a boundary shared by every stage of a time series: the edge of the
@@ -933,13 +935,9 @@ class ProcessTransforms(MONAIPhysioBase):
                 of :meth:`smooth_deformation_field_transform`
                 (``.GetDisplacementField()``).
             normal_image (itk.Image): Per-voxel surface normal on ``field``'s
-                grid, dense the same way ``field`` is -- e.g.
-                :meth:`smooth_deformation_field_transform` applied to the raw
-                per-vertex normals :meth:`WorkflowInferMovement.create_deformation_field`
-                returns, with the same ``sigma``/``weight_image``. Renormalized
-                internally, so it need not be unit length. Where it is near
-                zero (no nearby surface to have spread from), the direction from
-                the nearest mask voxel to the outside voxel stands in for it.
+                grid. Only checked against that grid: the normals are taken
+                from ``mask`` itself, which splits the motion where the
+                restriction applies.
             mask (itk.Image): Binary or label image on ``field``'s grid; any
                 non-zero value marks the organ's interior.
             slip_layer_mm (float): Thickness, in millimeters, of the slip
@@ -1009,14 +1007,15 @@ class ProcessTransforms(MONAIPhysioBase):
         interior = itk.image_from_array(inside.astype(np.uint8))
         interior.CopyInformation(mask)
         outside = ~inside
-        distance_mm = itk.array_from_image(
+        signed_distance_mm = itk.array_from_image(
             itk.signed_maurer_distance_map_image_filter(
                 interior,
                 InsideIsPositive=False,
                 SquaredDistance=False,
                 UseImageSpacing=True,
             )
-        )[outside]
+        ).astype(np.float64)
+        distance_mm = signed_distance_mm[outside]
         del interior
 
         # The mask voxel each outside voxel takes its displacement from: the
@@ -1031,13 +1030,30 @@ class ProcessTransforms(MONAIPhysioBase):
         boundary = tuple(axis[outside] for axis in nearest)
         del nearest
         boundary_field = field_arr[boundary]
-        boundary_normals = normals[boundary]
-        del normals
+        # The mask's own outward normal, the gradient of its signed distance
+        # map, smoothed over a voxel so the voxel staircase does not tilt it.
+        # The split into normal and tangential motion happens at the mask's
+        # surface, so it uses that surface's normal rather than one spread
+        # from a separately fitted mesh.
+        smoothed_distance = self._smooth_scalar_array(
+            signed_distance_mm, spacing_mm, mask
+        )
+        del signed_distance_mm
+        # np.gradient returns d/dz, d/dy, d/dx; reversed, they run along the
+        # image's index axes (x, y, z), in millimeters.
+        gradient_index = np.stack(
+            np.gradient(smoothed_distance, *spacing_mm[::-1])[::-1], axis=-1
+        )
+        del smoothed_distance
+        boundary_normals = (
+            gradient_index[boundary] @ itk.array_from_matrix(mask.GetDirection()).T
+        )
+        del gradient_index, normals
 
-        # A boundary voxel with no nearby surface to have spread a normal from
-        # carries a near-zero normal. The mask itself still gives the outward
-        # direction there: from that boundary voxel to the outside voxel taking
-        # its displacement, in physical space.
+        # Where the smoothed distance has no slope (a ridge of a thin mask),
+        # the normal is near zero. The direction from that boundary voxel to
+        # the outside voxel taking its displacement, in physical space, stands
+        # in for it.
         normal_norm = np.linalg.norm(boundary_normals, axis=1)
         unoriented = normal_norm < 1.0e-8
         if unoriented.any():
