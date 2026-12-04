@@ -277,10 +277,10 @@ if __name__ == "__main__":
         val_manifests=val_manifests,
         pca_mean_mesh=ssm_mean_surface_file,
         output_directory=weights_dir,
-        resume_from=resume_from,
         training_method=training_method,
         log_level=log_level,
     )
+    train_workflow.set_resume_from(resume_from)
     train_result = train_workflow.process()
 
     # Step 3: evaluate held-out test cases against their ground-truth phases.

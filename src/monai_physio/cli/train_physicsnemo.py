@@ -124,9 +124,9 @@ def main() -> int:
         val_manifests=val_manifests,
         pca_mean_mesh=pca_mean_mesh,
         output_directory=output_directory,
-        resume_from=resume_from,
         training_method=training_method,
     )
+    workflow.set_resume_from(resume_from)
     _apply_common(training_method, workflow, args)
     result = workflow.process()
 

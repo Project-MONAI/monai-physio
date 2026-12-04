@@ -889,3 +889,31 @@ workflow.set_batch_size(2)
 
 **Automated conversion:** None needed; move each keyword to the setter of the
 same name.
+
+## WorkflowTrainPhysicsNeMo - options by setter
+
+**Change:** `use_template_surface` and `resume_from` moved from the
+constructor to `set_use_template_surface` and `set_resume_from` (which now
+checks that the checkpoint exists). The constructor keeps the manifests, the
+template mesh, the output directory and the training method.
+
+**Why:** both are optional choices about one training run's setup, not what
+defines it; they follow the library's setter convention.
+
+**Before**
+
+```python
+workflow = WorkflowTrainPhysicsNeMo(
+    train_manifests, val_manifests, mean_mesh, out_dir, resume_from=checkpoint
+)
+```
+
+**After**
+
+```python
+workflow = WorkflowTrainPhysicsNeMo(train_manifests, val_manifests, mean_mesh, out_dir)
+workflow.set_resume_from(checkpoint)
+```
+
+**Automated conversion:** None needed; move each keyword to the setter of the
+same name.
