@@ -45,8 +45,9 @@ def _heart_labelmap() -> itk.Image:
     return itk.GetImageFromArray(arr)
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def heart_workflow() -> WorkflowConvertImageToVTK:
+    # A fresh workflow per test: its settings persist across process() calls.
     return WorkflowConvertImageToVTK(segmentation_method=SegmentHeartSimpleware())
 
 
@@ -54,9 +55,8 @@ def heart_workflow() -> WorkflowConvertImageToVTK:
 def test_labelmap_gives_annotated_group_and_label_surfaces(
     heart_workflow: WorkflowConvertImageToVTK,
 ) -> None:
-    result = heart_workflow.process(
-        labelmap_image=_heart_labelmap(), extract_label_surfaces=True
-    )
+    heart_workflow.set_extract_label_surfaces(True)
+    result = heart_workflow.process(labelmap_image=_heart_labelmap())
 
     assert sorted(result["surfaces"]) == ["heart", "major_vessels"]
     assert sorted(result["label_surfaces"]) == ["aorta", "left_ventricle", "myocardium"]
@@ -81,10 +81,10 @@ def test_custom_groups_and_tetrahedra(
     heart_workflow: WorkflowConvertImageToVTK,
 ) -> None:
     """A group of chosen labels gets one surface and its tetrahedral mesh."""
+    heart_workflow.set_tetrahedra_element_size_mm(1.0)
     result = heart_workflow.process(
         labelmap_image=_heart_labelmap(),
         groups={"heart_minus_interior_chambers": [5]},
-        tetrahedra_element_size_mm=1.0,
     )
 
     assert list(result["surfaces"]) == ["heart_minus_interior_chambers"]
@@ -119,9 +119,8 @@ def test_groups_must_not_share_a_label(
 def test_save_surfaces_and_combined(
     heart_workflow: WorkflowConvertImageToVTK, tmp_path: Path
 ) -> None:
-    result = heart_workflow.process(
-        labelmap_image=_heart_labelmap(), extract_label_surfaces=True
-    )
+    heart_workflow.set_extract_label_surfaces(True)
+    result = heart_workflow.process(labelmap_image=_heart_labelmap())
 
     saved = WorkflowConvertImageToVTK.save_surfaces(
         result["surfaces"], str(tmp_path), prefix="p"
@@ -147,9 +146,8 @@ def test_progress_covers_requested_surfaces(
     heart_workflow.set_progress_callback(
         lambda fraction, message: calls.append((fraction, message))
     )
-    heart_workflow.process(
-        labelmap_image=_heart_labelmap(), extract_label_surfaces=True
-    )
+    heart_workflow.set_extract_label_surfaces(True)
+    heart_workflow.process(labelmap_image=_heart_labelmap())
 
     fractions = [fraction for fraction, _ in calls]
     assert fractions == sorted(fractions)
@@ -160,3 +158,16 @@ def test_progress_covers_requested_surfaces(
     assert fractions[1] == pytest.approx(0.6)
     assert "Group surfaces: heart" in messages
     assert "Label surfaces: myocardium" in messages
+
+
+def test_surface_settings_are_validated() -> None:
+    """Bad surface settings raise when set, not deep inside process()."""
+    workflow = WorkflowConvertImageToVTK(segmentation_method=SegmentHeartSimpleware())
+    for setter, value in (
+        ("set_surface_reduction_rate", 1.0),
+        ("set_isotropic_spacing_mm", 0.0),
+        ("set_smoothing_iterations", -1),
+        ("set_tetrahedra_element_size_mm", -2.0),
+    ):
+        with pytest.raises(ValueError):
+            getattr(workflow, setter)(value)

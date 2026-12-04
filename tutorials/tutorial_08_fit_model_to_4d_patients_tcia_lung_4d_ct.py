@@ -201,12 +201,14 @@ if __name__ == "__main__":
             lung_surface = cast(pv.PolyData, pv.read(str(lung_surface_file)))
             lung_labelmap = itk.imread(str(lung_labelmap_file))
         else:
+            segmentation_workflow.set_surface_reduction_rate(
+                TCIA_LUNG_4D_CT.surface_reduction_rate
+            )
+            segmentation_workflow.set_extract_label_surfaces(True)
+            segmentation_workflow.set_extract_group_surfaces(False)
             segmentation_result = segmentation_workflow.process(
                 input_image=reference_image,
                 anatomy_groups=[TCIA_LUNG_4D_CT.anatomy_group],
-                surface_reduction_rate=TCIA_LUNG_4D_CT.surface_reduction_rate,
-                extract_label_surfaces=True,
-                extract_group_surfaces=False,
             )
             lung_surface = ProcessSurfaceMesh.combine_surfaces(
                 segmentation_result["label_surfaces"]

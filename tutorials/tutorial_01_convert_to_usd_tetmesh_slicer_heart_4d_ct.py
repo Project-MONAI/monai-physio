@@ -231,13 +231,14 @@ if __name__ == "__main__":
         for label_id in taxonomy.labels_in_group(group)
     ]
 
-    heart_result = WorkflowConvertImageToVTK(
+    vtk_workflow = WorkflowConvertImageToVTK(
         segmentation_method=segmentation_method, log_level=log_level
-    ).process(
+    )
+    vtk_workflow.set_surface_reduction_rate(SLICER_HEART_4D_CT.surface_reduction_rate)
+    heart_result = vtk_workflow.process(
         input_image=reference_image,
         anatomy_groups=tetmesh_anatomy_groups,
         groups={tetmesh_name: tetmesh_label_ids},
-        surface_reduction_rate=SLICER_HEART_4D_CT.surface_reduction_rate,
     )
     if tetmesh_name not in heart_result["surfaces"]:
         raise ValueError(

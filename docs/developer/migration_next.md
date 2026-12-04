@@ -679,3 +679,35 @@ result = fit.process(
 **Automated conversion:** rename the distance setter with
 `git grep -lz set_distancemap_squared_max | xargs -0 sed -i 's/set_distancemap_squared_max/set_distance_squared_max/g'`;
 move the patient and fitting keywords by hand as shown.
+
+## WorkflowConvertImageToVTK - surface options by setter
+
+**Change:** `process()` keeps the per-run inputs (`input_image`,
+`anatomy_groups`, `labelmap_image`, `groups`). Its surface options moved to
+setters of the same name: `set_surface_reduction_rate`,
+`set_extract_label_surfaces`, `set_extract_group_surfaces`,
+`set_isotropic_spacing_mm`, `set_smoothing_iterations`,
+`set_tetrahedra_element_size_mm`. Defaults are unchanged; out-of-range values
+now raise from the setter.
+
+**Why:** these options describe how a project wants its surfaces, not which
+image is processed, so they are set once and kept across images.
+
+**Before**
+
+```python
+result = workflow.process(
+    input_image=image, surface_reduction_rate=0.5, extract_label_surfaces=True
+)
+```
+
+**After**
+
+```python
+workflow.set_surface_reduction_rate(0.5)
+workflow.set_extract_label_surfaces(True)
+result = workflow.process(input_image=image)
+```
+
+**Automated conversion:** None needed; move each keyword to the setter of the
+same name.

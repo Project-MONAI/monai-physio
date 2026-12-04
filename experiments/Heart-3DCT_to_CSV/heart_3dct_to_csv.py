@@ -114,13 +114,16 @@ if __name__ == "__main__":
 
     # Contour the reference frame's heart, minus the cavities and vessels the
     # shape model leaves out.
-    heart_surface = WorkflowConvertImageToVTK(
+    vtk_workflow = WorkflowConvertImageToVTK(
         DUKE_HEART_4D_LABELMAPS.segmenter(test_mode, log_level), log_level=log_level
-    ).process(
+    )
+    vtk_workflow.set_isotropic_spacing_mm(DUKE_HEART_4D_LABELMAPS.surface_spacing_mm)
+    vtk_workflow.set_smoothing_iterations(
+        DUKE_HEART_4D_LABELMAPS.surface_smoothing_iterations
+    )
+    heart_surface = vtk_workflow.process(
         labelmap_image=reference_labelmap,
         groups=DUKE_HEART_4D_LABELMAPS.surface_groups(reference_labelmap),
-        isotropic_spacing_mm=DUKE_HEART_4D_LABELMAPS.surface_spacing_mm,
-        smoothing_iterations=DUKE_HEART_4D_LABELMAPS.surface_smoothing_iterations,
     )["surfaces"][DUKE_HEART_4D_LABELMAPS.whole_heart_name]
 
     # Fit the shape model to the reference frame.

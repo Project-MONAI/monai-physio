@@ -142,12 +142,14 @@ if __name__ == "__main__":
                 input_image = image_tools.make_isotropic_image(
                     input_image, TCIA_LUNG_4D_CT.mesh_element_size_mm
                 )
+            workflow_method.set_surface_reduction_rate(
+                TCIA_LUNG_4D_CT.surface_reduction_rate
+            )
+            workflow_method.set_extract_label_surfaces(True)
+            workflow_method.set_extract_group_surfaces(False)
             result = workflow_method.process(
                 input_image=input_image,
                 anatomy_groups=[TCIA_LUNG_4D_CT.anatomy_group],
-                surface_reduction_rate=TCIA_LUNG_4D_CT.surface_reduction_rate,
-                extract_label_surfaces=True,
-                extract_group_surfaces=False,
             )
             WorkflowConvertImageToVTK.save_combined_surfaces(
                 result["label_surfaces"], str(sample_surface_file)

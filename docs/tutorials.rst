@@ -829,10 +829,10 @@ Inner API usage
       workflow = WorkflowConvertImageToVTK(
           segmentation_method=SLICER_HEART_4D_CT.segmenter(test_mode),
       )
+      workflow.set_surface_reduction_rate(SLICER_HEART_4D_CT.surface_reduction_rate)
+      workflow.set_extract_label_surfaces(True)
       result = workflow.process(
           input_image=ct_image,
-          surface_reduction_rate=SLICER_HEART_4D_CT.surface_reduction_rate,
-          extract_label_surfaces=True,
       )
       WorkflowConvertImageToVTK.save_combined_surfaces(
           result["label_surfaces"], "patient_surfaces.vtp"

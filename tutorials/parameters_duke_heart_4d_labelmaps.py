@@ -252,11 +252,11 @@ class ParametersDukeHeart4DLabelmaps(ParametersBase):
         workflow = WorkflowConvertImageToVTK(
             self.segmenter(test_mode, log_level), log_level=log_level
         )
+        workflow.set_isotropic_spacing_mm(self.surface_spacing_mm)
+        workflow.set_smoothing_iterations(self.surface_smoothing_iterations)
         result = workflow.process(
             labelmap_image=labelmap,
             groups=self.surface_groups(labelmap),
-            isotropic_spacing_mm=self.surface_spacing_mm,
-            smoothing_iterations=self.surface_smoothing_iterations,
         )
         return cast(pv.PolyData, result["surfaces"][self.whole_heart_name])
 

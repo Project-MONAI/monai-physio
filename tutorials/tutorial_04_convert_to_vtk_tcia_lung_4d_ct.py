@@ -71,10 +71,10 @@ if __name__ == "__main__":
         segmentation_method=TCIA_LUNG_4D_CT.segmenter(test_mode, log_level=log_level),
         log_level=log_level,
     )
+    workflow.set_surface_reduction_rate(TCIA_LUNG_4D_CT.surface_reduction_rate)
+    workflow.set_extract_label_surfaces(True)
     result = workflow.process(
         input_image=ct_image,
-        surface_reduction_rate=TCIA_LUNG_4D_CT.surface_reduction_rate,
-        extract_label_surfaces=True,
     )
 
     # Result saving

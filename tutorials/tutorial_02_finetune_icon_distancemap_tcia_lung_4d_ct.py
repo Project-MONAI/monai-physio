@@ -203,12 +203,14 @@ if __name__ == "__main__":
 
         reporter.log_info("Segmenting lungs in %s", image_file.name)
         image = itk.imread(str(image_file), pixel_type=itk.F)
+        segmentation_workflow.set_surface_reduction_rate(
+            TCIA_LUNG_4D_CT.surface_reduction_rate
+        )
+        segmentation_workflow.set_extract_label_surfaces(True)
+        segmentation_workflow.set_extract_group_surfaces(False)
         segmentation_result = segmentation_workflow.process(
             input_image=image,
             anatomy_groups=[TCIA_LUNG_4D_CT.anatomy_group],
-            surface_reduction_rate=TCIA_LUNG_4D_CT.surface_reduction_rate,
-            extract_label_surfaces=True,
-            extract_group_surfaces=False,
         )
         surface = ProcessSurfaceMesh.combine_surfaces(
             segmentation_result["label_surfaces"]

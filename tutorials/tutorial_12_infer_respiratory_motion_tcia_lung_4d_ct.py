@@ -223,15 +223,16 @@ if __name__ == "__main__":
     lung_labelmap_file = output_dir / f"{reference_stem}_labelmap.nii.gz"
     logger.log_info("Segmenting the reference phase %s", reference_file.name)
     segmentation_method = TCIA_LUNG_4D_CT.segmenter(test_mode, log_level=log_level)
-    segmentation_result = WorkflowConvertImageToVTK(
+    vtk_workflow = WorkflowConvertImageToVTK(
         segmentation_method=segmentation_method,
         log_level=log_level,
-    ).process(
+    )
+    vtk_workflow.set_surface_reduction_rate(TCIA_LUNG_4D_CT.surface_reduction_rate)
+    vtk_workflow.set_extract_label_surfaces(True)
+    vtk_workflow.set_extract_group_surfaces(False)
+    segmentation_result = vtk_workflow.process(
         input_image=reference_image,
         anatomy_groups=[TCIA_LUNG_4D_CT.anatomy_group],
-        surface_reduction_rate=TCIA_LUNG_4D_CT.surface_reduction_rate,
-        extract_label_surfaces=True,
-        extract_group_surfaces=False,
     )
     lung_surface = ProcessSurfaceMesh.combine_surfaces(
         segmentation_result["label_surfaces"]
