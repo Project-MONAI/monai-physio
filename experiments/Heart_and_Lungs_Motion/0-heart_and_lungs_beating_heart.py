@@ -45,7 +45,6 @@ Outputs (under ``output/temp_beating_heart``)
 --------------------------------------------
 Per stage ``s`` (percent of the RR interval):
 - ``deformation_field_s<sss>.mha``    - ITK vector image of ``(dx, dy, dz)`` mm
-- ``surface_normal_field_s<sss>.mha`` - ITK vector image of reference normals
 - ``deformed_heart_surface_s<sss>.vtp`` - the patient-space heart surface at
   that stage (reference surface displaced by the network)
 
@@ -170,7 +169,6 @@ if __name__ == "__main__":
     )
 
     deformation_files: list[Path] = []
-    normal_files: list[Path] = []
     surface_files: list[Path] = []
     deformed_surfaces: list[pv.PolyData] = []
     for stage in stages:
@@ -182,13 +180,10 @@ if __name__ == "__main__":
         )
         pct = round(stage * 100)
         field_path = output_dir / f"deformation_field_s{pct:03d}.mha"
-        normal_path = output_dir / f"surface_normal_field_s{pct:03d}.mha"
         surface_path = output_dir / f"deformed_heart_surface_s{pct:03d}.vtp"
         itk.imwrite(result["deformation_field"], str(field_path), compression=True)
-        itk.imwrite(result["normal_image"], str(normal_path), compression=True)
         result["deformed_surface"].save(str(surface_path))
         deformation_files.append(field_path)
-        normal_files.append(normal_path)
         surface_files.append(surface_path)
         deformed_surfaces.append(result["deformed_surface"])
         logging.getLogger(__name__).info("stage %.2f -> %s", stage, field_path.name)
@@ -209,7 +204,6 @@ if __name__ == "__main__":
 
     tutorial_results = {
         "deformation_fields": deformation_files,
-        "normal_fields": normal_files,
         "deformed_surfaces": surface_files,
         "usd_file": usd_result["usd_file"],
     }

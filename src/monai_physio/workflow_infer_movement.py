@@ -4,7 +4,7 @@
 :class:`monai_physio.WorkflowInferPhysicsNeMo` whose targets are per-point
 displacements from the subject's fitted reference mesh, and turns those raw
 predictions into geometry: deformed meshes (``fitted reference + displacement``)
-and rasterized deformation / surface-normal fields. Scoring those predictions is
+and rasterized deformation fields. Scoring those predictions is
 :class:`monai_physio.WorkflowEvaluateMovement`'s job, so no error statistic is
 computed here.
 
@@ -73,10 +73,9 @@ class WorkflowInferMovement(MONAIPhysioBase):
         Raises:
             ValueError: If the supplied mesh has the wrong point count.
         """
-        # A copy, not a view: callers assign these points to other meshes
-        # (create_deformation_field's normals_mesh), and a view would keep
-        # this mesh's VTK array alive with them, which VTK debug builds report
-        # as a leak.
+        # A copy, not a view: callers add these points into other meshes'
+        # points, and a view would keep this mesh's VTK array alive with them,
+        # which VTK debug builds report as a leak.
         points = np.array(fitted_reference_mesh.points, dtype=np.float32)
         n_expected = self.inference_workflow.template_mesh.n_points
         if points.shape[0] != n_expected:
@@ -648,7 +647,6 @@ class WorkflowInferMovement(MONAIPhysioBase):
         stage: float,
         reference_image: itk.Image,
         fitted_reference_mesh: Path,
-        output_directory: Optional[Path] = None,
         direction: Literal["forward", "inverse"] = "forward",
     ) -> dict[str, Any]:
         """Rasterize the inferred deformation onto a reference image grid.
@@ -656,9 +654,7 @@ class WorkflowInferMovement(MONAIPhysioBase):
         Each mesh vertex is binned by its **reference (undeformed) position**
         into ``reference_image``'s voxel grid. Each voxel of the deformation
         field holds the mean network displacement ``(dx, dy, dz)`` of the
-        vertices that fall in it; each voxel of the normal image holds the mean
-        (renormalized) reference-surface normal of those vertices. Empty voxels
-        are zero.
+        vertices that fall in it. Empty voxels are zero.
 
         That is the ``"forward"`` field, which maps reference positions to stage
         positions and is what transforming a *mesh* needs. Resampling an
@@ -683,22 +679,19 @@ class WorkflowInferMovement(MONAIPhysioBase):
             fitted_reference_mesh: The subject's fitted reference mesh, as
                 produced by
                 :class:`monai_physio.WorkflowFitStatisticalModelToPatient`. Its
-                points supply the binning positions and normals, and must share
-                the template topology (same point count and ordering).
-            output_directory: If given, the three images are written there as
-                compressed ``.mha`` files.
+                points supply the binning positions, and must share the
+                template topology (same point count and ordering).
             direction: ``"forward"`` for the reference-to-stage field that
                 deforms meshes, ``"inverse"`` for the stage-to-reference field
                 that resamples images into the stage frame.
 
         Returns:
-            Dict with ``deformation_field`` and ``normal_image`` (ITK vector
-            images), ``weight_image`` (the vertex count per voxel, which
-            distinguishes an empty voxel from one whose displacement happens to
-            be zero and is what
-            :meth:`ProcessTransforms.smooth_deformation_field_transform` normalizes
-            by), ``deformed_surface`` (the stage mesh as ``pv.DataSet``) and,
-            when written, their paths.
+            Dict with ``deformation_field`` (ITK vector image),
+            ``weight_image`` (the vertex count per voxel, which distinguishes
+            an empty voxel from one whose displacement happens to be zero and
+            is what :meth:`ProcessTransforms.smooth_deformation_field_transform`
+            normalizes by) and ``deformed_surface`` (the stage mesh as
+            ``pv.DataSet``).
         """
         workflow = self.inference_workflow
         coeffs = ProcessPhysicsNeMo.load_pca_coefficients(shape_parameters)
@@ -706,29 +699,9 @@ class WorkflowInferMovement(MONAIPhysioBase):
         fitted_reference_points = self._fitted_reference_points(fitted_mesh)
         disps = workflow.predict(coeffs, stage)
 
-        # Reference (undeformed) surface normals. Extraction drops the interior
-        # points of a volumetric template, so the normals come back on a subset
-        # of the points in a different order; ``vtkOriginalPointIds`` scatters
-        # them back into ``fitted_reference_points`` order. Interior points keep a zero
-        # normal, which contributes nothing to a voxel's mean.
-        normals_mesh = fitted_mesh.copy(deep=True)
-        normals_mesh.points = fitted_reference_points
-        surface = normals_mesh.extract_surface(
-            pass_pointid=True, algorithm="dataset_surface"
-        ).compute_normals(
-            point_normals=True, cell_normals=False, auto_orient_normals=True
-        )
-        surface_normals = np.asarray(surface.point_data["Normals"], dtype=np.float64)
-        original_ids = np.asarray(
-            surface.point_data["vtkOriginalPointIds"], dtype=np.intp
-        )
-        normals = np.zeros((fitted_reference_points.shape[0], 3), dtype=np.float64)
-        normals[original_ids] = surface_normals
-
         size = itk.size(reference_image)  # x, y, z
         sx, sy, sz = int(size[0]), int(size[1]), int(size[2])
         disp_sum = np.zeros((sz, sy, sx, 3), dtype=np.float64)
-        normal_sum = np.zeros((sz, sy, sx, 3), dtype=np.float64)
         count = np.zeros((sz, sy, sx), dtype=np.float64)
 
         if direction == "inverse":
@@ -744,22 +717,15 @@ class WorkflowInferMovement(MONAIPhysioBase):
             ix, iy, iz = int(idx[0]), int(idx[1]), int(idx[2])
             if 0 <= ix < sx and 0 <= iy < sy and 0 <= iz < sz:
                 disp_sum[iz, iy, ix] += bin_disps[i]
-                normal_sum[iz, iy, ix] += normals[i]
                 count[iz, iy, ix] += 1.0
 
         occupied = count > 0
         disp_field = np.zeros_like(disp_sum, dtype=np.float32)
-        normal_field = np.zeros_like(normal_sum, dtype=np.float32)
         disp_field[occupied] = (disp_sum[occupied] / count[occupied, None]).astype(
             np.float32
         )
-        mean_normal = normal_sum[occupied] / count[occupied, None]
-        norm = np.linalg.norm(mean_normal, axis=1, keepdims=True)
-        norm = np.where(norm == 0.0, 1.0, norm)
-        normal_field[occupied] = (mean_normal / norm).astype(np.float32)
 
         deformation_image = self._vector_image_like(disp_field, reference_image)
-        normal_image = self._vector_image_like(normal_field, reference_image)
         weight_image = self._scalar_image_like(
             count.astype(np.float32), reference_image
         )
@@ -775,29 +741,11 @@ class WorkflowInferMovement(MONAIPhysioBase):
         deformed_surface = fitted_mesh.copy(deep=True)
         deformed_surface.points = (fitted_reference_points + disps).astype(np.float32)
 
-        result: dict[str, Any] = {
+        return {
             "deformation_field": deformation_image,
-            "normal_image": normal_image,
             "weight_image": weight_image,
             "deformed_surface": deformed_surface,
         }
-        if output_directory is not None:
-            out_dir = Path(output_directory)
-            out_dir.mkdir(parents=True, exist_ok=True)
-            suffix = ".vtp" if isinstance(fitted_mesh, pv.PolyData) else ".vtu"
-            field_path = out_dir / "deformation_field.mha"
-            normal_path = out_dir / "surface_normal_field.mha"
-            weight_path = out_dir / "deformation_weight.mha"
-            surface_path = out_dir / f"deformed_surface{suffix}"
-            itk.imwrite(deformation_image, str(field_path), compression=True)
-            itk.imwrite(normal_image, str(normal_path), compression=True)
-            itk.imwrite(weight_image, str(weight_path), compression=True)
-            deformed_surface.save(str(surface_path))
-            result["deformation_field_file"] = field_path
-            result["normal_image_file"] = normal_path
-            result["weight_image_file"] = weight_path
-            result["deformed_surface_file"] = surface_path
-        return result
 
     @staticmethod
     def _vector_image_like(array: np.ndarray, reference_image: itk.Image) -> itk.Image:

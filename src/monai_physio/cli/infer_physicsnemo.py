@@ -5,8 +5,9 @@ Loads a trained model directory and predicts either from a per-subject manifest
 network is auto-detected from the checkpoint files unless ``--network`` is given.
 Manifest mode writes the raw target arrays; add ``--displacement`` to interpret
 them as displacements and write deformed meshes instead. With
-``--reference-image`` a deformation field and surface-normal image are
-rasterized onto that image's grid.
+``--reference-image`` the deformation field, its per-voxel vertex count and the
+stage surface are written to ``--output``, the field rasterized onto that
+image's grid.
 """
 
 import argparse
@@ -73,7 +74,8 @@ def main() -> int:
     parser.add_argument(
         "--reference-image",
         default=None,
-        help="Reference image; when given, write a deformation field + normal image.",
+        help="Reference image; when given, write the deformation field rasterized "
+        "on its grid (needs --output).",
     )
 
     args = parser.parse_args()
@@ -122,7 +124,10 @@ def main() -> int:
                 "surface reconstructed from the shape parameters alone is not one."
             )
         if args.reference_image is not None:
+            if output is None:
+                parser.error("--output is required with --reference-image.")
             import itk
+            import pyvista as pv
 
             reference_image = itk.imread(args.reference_image)
             result = displacement.create_deformation_field(
@@ -130,11 +135,19 @@ def main() -> int:
                 args.stage,
                 reference_image,
                 fitted_reference_mesh=args.fitted_reference_mesh,
-                output_directory=output,
             )
-            print(
-                f"Deformation field written to {result.get('deformation_field_file')}"
+            output.mkdir(parents=True, exist_ok=True)
+            field_path = output / "deformation_field.mha"
+            itk.imwrite(result["deformation_field"], str(field_path), compression=True)
+            itk.imwrite(
+                result["weight_image"],
+                str(output / "deformation_weight.mha"),
+                compression=True,
             )
+            surface = result["deformed_surface"]
+            suffix = ".vtp" if isinstance(surface, pv.PolyData) else ".vtu"
+            surface.save(str(output / f"deformed_surface{suffix}"))
+            print(f"Deformation field written to {field_path}")
             return 0
 
         result = displacement.predict_single(

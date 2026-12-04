@@ -54,7 +54,7 @@ Deformation Fields
 ==================
 
 With ``--reference-image``, the command rasterizes the predicted displacements
-and the reference-surface normals onto that image's voxel grid:
+onto that image's voxel grid:
 
 .. code-block:: bash
 
@@ -66,9 +66,11 @@ and the reference-surface normals onto that image's voxel grid:
        --reference-image patient_ct.mha \
        --output output/fields
 
-This writes ``deformation_field.mha`` and ``surface_normal_field.mha`` -
-apply them to volumes and labelmaps with
-:class:`~monai_physio.ProcessTransforms`.
+This writes ``deformation_field.mha``, ``deformation_weight.mha`` (the vertex
+count per voxel) and the stage surface ``deformed_surface.vtp`` (``.vtu`` for a
+volume mesh) to ``--output``, which this mode requires. Spread the field with
+:meth:`~monai_physio.ProcessTransforms.smooth_deformation_field_transform`,
+normalized by the weight image, to apply it to volumes and labelmaps.
 
 Options
 =======
