@@ -371,3 +371,39 @@ as for the entries above):
 ```bash
 git grep -lzI --untracked -E '(Download|Verify|Fix)(SlicerHeartCT|KCLHeartModel|CHOPValve4D|ChestCT|TCIA4DLung|DukeHeart4DLabelmaps|DirLab4DCT|PhysicsNeMo[A-Za-z]+)Data' | xargs -0 -r sed -b -i -E 's/\bDownloadPhysicsNeMoPhysicsInformedMotionDukeHeartAblationData\b/download_physicsnemo_physics_informed_motion_duke_heart_ablation_data/g; s/\bVerifyPhysicsNeMoPhysicsInformedMotionDukeHeartAblationData\b/verify_physicsnemo_physics_informed_motion_duke_heart_ablation_data/g; s/\bDownloadPhysicsNeMoPhysicsInformedMotionDukeHeartData\b/download_physicsnemo_physics_informed_motion_duke_heart_data/g; s/\bVerifyPhysicsNeMoPhysicsInformedMotionDukeHeartData\b/verify_physicsnemo_physics_informed_motion_duke_heart_data/g; s/\bDownloadPhysicsNeMoMGNDukeHeartMotionData\b/download_physicsnemo_mgn_duke_heart_motion_data/g; s/\bVerifyPhysicsNeMoMGNDukeHeartMotionData\b/verify_physicsnemo_mgn_duke_heart_motion_data/g; s/\bDownloadPhysicsNeMoMGNLungMotionData\b/download_physicsnemo_mgn_lung_motion_data/g; s/\bVerifyPhysicsNeMoMGNLungMotionData\b/verify_physicsnemo_mgn_lung_motion_data/g; s/\bDownloadDukeHeart4DLabelmapsData\b/download_duke_heart_4d_labelmaps_data/g; s/\bVerifyDukeHeart4DLabelmapsData\b/verify_duke_heart_4d_labelmaps_data/g; s/\bDownloadSlicerHeartCTData\b/download_slicer_heart_ct_data/g; s/\bDownloadKCLHeartModelData\b/download_kcl_heart_model_data/g; s/\bVerifySlicerHeartCTData\b/verify_slicer_heart_ct_data/g; s/\bVerifyKCLHeartModelData\b/verify_kcl_heart_model_data/g; s/\bDownloadCHOPValve4DData\b/download_chop_valve_4d_data/g; s/\bDownloadTCIA4DLungData\b/download_tcia_4d_lung_data/g; s/\bVerifyCHOPValve4DData\b/verify_chop_valve_4d_data/g; s/\bVerifyTCIA4DLungData\b/verify_tcia_4d_lung_data/g; s/\bVerifyDirLab4DCTData\b/verify_dirlab_4dct_data/g; s/\bDownloadChestCTData\b/download_chest_ct_data/g; s/\bVerifyChestCTData\b/verify_chest_ct_data/g; s/\bFixDirLab4DCTData\b/fix_dirlab_4dct_data/g'
 ```
+
+## WorkflowInferMovement.create_deformation_field - no normal image, no files
+
+**Change:** `WorkflowInferMovement.create_deformation_field` no longer takes
+`output_directory` and no longer computes a surface-normal image. It returns
+only `deformation_field`, `weight_image` and `deformed_surface`; the
+`normal_image` key and the `*_file` keys are gone, and it writes nothing.
+`monai-physio-infer-physicsnemo --reference-image` now requires `--output` and
+writes `deformation_field.mha`, `deformation_weight.mha` and the stage surface
+there itself; it no longer writes `surface_normal_field.mha`.
+
+**Why:** the normal image existed only for the exterior restriction, which now
+uses the mask's own normal, and the files were intermediate results. A workflow
+returns its results; the caller decides what to keep on disk.
+
+**Before**
+
+```python
+result = movement.create_deformation_field(
+    parameters, stage, reference_image, fitted_mesh, output_directory=out_dir
+)
+normals = result["normal_image"]
+field_file = result["deformation_field_file"]
+```
+
+**After**
+
+```python
+result = movement.create_deformation_field(
+    parameters, stage, reference_image, fitted_mesh
+)
+itk.imwrite(result["deformation_field"], str(out_dir / "deformation_field.mha"))
+```
+
+**Automated conversion:** None needed. Drop `output_directory` and write the
+returned images where they are wanted; drop any use of `normal_image`.

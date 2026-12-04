@@ -131,7 +131,6 @@ needs about 43 GB free: the hundred warped CT volumes are 40 GB of it.
   heart substituted in, the one everything downstream reads.
 - ``heart_fit/`` - this patient's Duke-heart-SSM coefficients and fitted mesh.
 - ``deformation_field_<rhythm>_s<sss>.mha`` /
-  ``surface_normal_field_<rhythm>_s<sss>.mha`` /
   ``deformed_<rhythm>_surface_s<sss>.vtp`` - per-stage inferred motion.
 - ``interior_mask_<rhythm>.mha`` - the binary organ mask each rhythm's normal
   restriction and falloff are computed against.
@@ -615,11 +614,6 @@ if __name__ == "__main__":
             itk.imwrite(
                 fields["forward"]["deformation_field"],
                 str(output_dir / f"deformation_field_{tag}_s{pct:03d}.mha"),
-                compression=True,
-            )
-            itk.imwrite(
-                fields["forward"]["normal_image"],
-                str(output_dir / f"surface_normal_field_{tag}_s{pct:03d}.mha"),
                 compression=True,
             )
             fields["forward"]["deformed_surface"].save(
