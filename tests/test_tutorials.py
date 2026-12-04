@@ -1779,6 +1779,9 @@ class TestTutorial21SimulateAortaFlowFSINSChest3DCT:
 
     _class_name = "tutorial_21_simulate_aorta_flow_fsi_ns_chest_3d_ct"
 
+    # The FSI solve takes about 40 minutes, beyond the suite-wide 1200 s
+    # pytest-timeout backstop, which on Windows kills the whole run.
+    @pytest.mark.timeout(5400)
     def test_run(self, test_directories: dict[str, Path]) -> None:
         _require_netgen()
         require_cudss()
