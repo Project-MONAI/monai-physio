@@ -902,14 +902,15 @@ Inner API usage
    .. code-block:: python
 
       workflow = WorkflowConvertVTKToUSD(
+      )
+      workflow.set_appearance("anatomy")
+      workflow.set_static_merge(True)
+      workflow.set_separate_by_connectivity(True)
+      results = workflow.process(
           input_meshes=meshes,
           usd_project_name=project_name,
           output_directory=output_dir,
-          appearance="anatomy",
-          static_merge=True,
-          separate_by_connectivity=True,
       )
-      results = workflow.process()
 
    Each input surface keeps the structure name that
    :class:`~monai_physio.WorkflowConvertImageToVTK` wrote into its

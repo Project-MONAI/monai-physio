@@ -34,123 +34,184 @@ class WorkflowConvertVTKToUSD(MONAIPhysioBase):
 
     def __init__(
         self,
-        input_meshes: Sequence[Union[pv.DataSet, vtk.vtkDataSet]],
-        usd_project_name: str,
-        output_directory: Union[str, Path],
-        *,
-        separate_by_connectivity: bool = True,
-        separate_by_cell_type: bool = False,
-        frames_per_second: float = 60.0,
-        extract_surface: bool = True,
-        static_merge: bool = False,
-        time_codes: Optional[list[float]] = None,
-        appearance: AppearanceKind = "solid",
-        solid_color: tuple[float, float, float] = (0.8, 0.8, 0.8),
-        anatomy_type: Optional[str] = None,
-        object_names: Optional[Sequence[str]] = None,
-        label_names: Optional[Mapping[int, str]] = None,
         segmenter: Optional[SegmentAnatomyBase] = None,
-        colormap_primvar: Optional[str] = None,
-        colormap_name: str = "viridis",
-        colormap_intensity_range: Optional[tuple[float, float]] = None,
         log_level: int | str = logging.INFO,
     ) -> None:
         """
         Initialize the VTK-to-USD workflow.
 
+        The meshes, project name and output directory are given to
+        :meth:`process`; splitting and appearance have ``set_*`` methods.
+
         Args:
-            input_meshes: One or more PyVista/VTK meshes. A single mesh, or
-                static_merge=True, produces a static scene; multiple meshes
-                with static_merge=False (default) are treated as ordered
-                time-series frames, in list order.
-            usd_project_name: Project name; used as the root USD prim name
-                (/World/{usd_project_name}) and the output filename. A
-                trailing USD extension (.usd, .usda, .usdc) is stripped from
-                the prim name but preserved for the output filename; if
-                omitted, ".usd" is used.
-            output_directory: Directory where the output USD file is written.
-            separate_by_connectivity: If True, split mesh into separate objects by connectivity.
-            separate_by_cell_type: If True, split mesh by cell type (triangle/quad/...).
-                Cannot be True when separate_by_connectivity is True.
-            frames_per_second: FPS for time-varying data.
-            extract_surface: For volumetric meshes, extract surface before conversion.
-            static_merge: If True, input_meshes is not a time series - each mesh is
-                written as a separate static object with no time samples (see
-                ConvertVTKToUSD).
-            time_codes: Explicit time codes aligned to input_meshes, used when
-                static_merge is False. If None, uses sequential integers [0, 1, 2, ...].
-            appearance: "solid" | "anatomy" | "colormap".
-            solid_color: RGB in [0,1] when appearance == "solid".
-            anatomy_type: Anatomy material name applied to every mesh when
-                appearance == "anatomy" (e.g. heart, lung, bone, soft_tissue).
-                None (default) instead resolves a material per mesh prim from
-                that prim's name, so a stage whose objects are named after the
-                structures they hold gets per-structure materials (e.g.
-                ventricle_left vs. myocardium). A name matching no material
-                falls back to the object's ``field_data['AnatomyGroup']``
-                (so "rib_left_3" still reaches the bone material) and then to
-                the "other" material.
-            object_names: Prim names aligned to input_meshes, used when
-                static_merge is True. None (default) derives them from each
-                mesh's ``field_data['SegmentationLabelNames']`` when that holds
-                exactly one name (as written by
-                :class:`WorkflowConvertImageToVTK`), and falls back to
-                ``{usd_project_name}_{index}`` otherwise.
-            label_names: Mapping of label id → structure name. Each input mesh
-                is then split on its per-cell ``SegmentationLabelIds`` array,
-                so every structure becomes its own
-                prim at ``/World/{usd_project_name}/{group}/{structure}``:
-                time-varying across frames, or static from a single mesh. This
-                is the only way structure identity survives a time series;
-                without it, parts are named by connectivity-component order,
-                which is positional per frame. None (default) reads the ids off
-                the meshes themselves when they carry the per-cell array, and
-                names them from *segmenter*'s taxonomy - so passing a mesh
-                merged by :meth:`ProcessSurfaceMesh.combine_surfaces` splits by
-                structure without further arguments. ``static_merge`` accepts
-                only one labeled mesh: several would collide on one prim path
-                per label.
             segmenter: Segmenter whose taxonomy groups the labels of
-                *label_names* by anatomy type. Also selects each structure's
-                material when appearance == "anatomy", through
+                :meth:`set_label_names` (or of the meshes' per-cell label
+                array) by anatomy type. Also selects each structure's material
+                when the appearance is "anatomy", through
                 :meth:`ProcessUSDAnatomy.enhance_meshes`, which falls back to the
                 containing group for a structure with no material of its own.
-            colormap_primvar: Primvar name for coloring when appearance == "colormap"
-                (e.g. vtk_point_stress_c0). If None, a candidate is auto-picked when possible.
-            colormap_name: Matplotlib colormap name when appearance == "colormap".
-            colormap_intensity_range: Optional (vmin, vmax) for colormap; None = auto from data.
             log_level: Logging level.
         """
         super().__init__(class_name=self.__class__.__name__, log_level=log_level)
-        self.input_meshes = list(input_meshes)
-        suffix = Path(usd_project_name).suffix
-        if suffix.lower() in {".usd", ".usda", ".usdc"}:
-            self.usd_project_name = usd_project_name[: -len(suffix)]
-            self._usd_extension = suffix
-        else:
-            self.usd_project_name = usd_project_name
-            self._usd_extension = ".usd"
-        self.output_directory = Path(output_directory)
-        self.separate_by_connectivity = separate_by_connectivity
-        self.separate_by_cell_type = separate_by_cell_type
-        self.frames_per_second = frames_per_second
-        self.extract_surface = extract_surface
-        self.static_merge = static_merge
-        self.time_codes = time_codes
-        self.appearance = appearance
-        self.solid_color = solid_color
-        self.anatomy_type = anatomy_type
-        self.object_names = list(object_names) if object_names is not None else None
-        self.label_names = dict(label_names) if label_names is not None else None
         self.segmenter = segmenter
-        self.colormap_primvar = colormap_primvar
-        self.colormap_name = colormap_name
-        self.colormap_intensity_range = colormap_intensity_range
 
-        if separate_by_connectivity and separate_by_cell_type:
+        # Settings; each has a set_* method.
+        self.separate_by_connectivity = True
+        self.separate_by_cell_type = False
+        self.frames_per_second = 60.0
+        self.extract_surface = True
+        self.static_merge = False
+        self.appearance: AppearanceKind = "solid"
+        self.solid_color: tuple[float, float, float] = (0.8, 0.8, 0.8)
+        self.anatomy_type: Optional[str] = None
+        self.label_names: Optional[dict[int, str]] = None
+        self.colormap_primvar: Optional[str] = None
+        self.colormap_name = "viridis"
+        self.colormap_intensity_range: Optional[tuple[float, float]] = None
+
+        # Inputs of the current process() call.
+        self.input_meshes: list[Union[pv.DataSet, vtk.vtkDataSet]] = []
+        self.usd_project_name = ""
+        self._usd_extension = ".usd"
+        self.output_directory = Path()
+        self.time_codes: Optional[list[float]] = None
+        self.object_names: Optional[list[str]] = None
+
+    def set_separate_by_connectivity(self, separate_by_connectivity: bool) -> None:
+        """Split each mesh into separate objects by connectivity.
+
+        Cannot be combined with :meth:`set_separate_by_cell_type`.
+
+        Args:
+            separate_by_connectivity: Whether to split. Default: True
+        """
+        self.separate_by_connectivity = separate_by_connectivity
+
+    def set_separate_by_cell_type(self, separate_by_cell_type: bool) -> None:
+        """Split each mesh by cell type (triangle, quad, ...).
+
+        Cannot be combined with :meth:`set_separate_by_connectivity`.
+
+        Args:
+            separate_by_cell_type: Whether to split. Default: False
+        """
+        self.separate_by_cell_type = separate_by_cell_type
+
+    def set_frames_per_second(self, frames_per_second: float) -> None:
+        """Set the playback rate of time-varying data.
+
+        Args:
+            frames_per_second: Frames per second. Default: 60.0
+
+        Raises:
+            ValueError: If it is not positive.
+        """
+        if not frames_per_second > 0:
+            raise ValueError(f"frames_per_second must be > 0, got {frames_per_second}")
+        self.frames_per_second = frames_per_second
+
+    def set_extract_surface(self, extract_surface: bool) -> None:
+        """Extract the surface of volumetric meshes before conversion.
+
+        Args:
+            extract_surface: Whether to extract it. Default: True
+        """
+        self.extract_surface = extract_surface
+
+    def set_static_merge(self, static_merge: bool) -> None:
+        """Treat the meshes as separate static objects rather than a time series.
+
+        Each mesh is then written as its own object with no time samples (see
+        :class:`ConvertVTKToUSD`).
+
+        Args:
+            static_merge: Whether to. Default: False
+        """
+        self.static_merge = static_merge
+
+    def set_appearance(self, appearance: AppearanceKind) -> None:
+        """Choose how the meshes are colored: "solid", "anatomy" or "colormap".
+
+        Args:
+            appearance: Appearance kind. Default: "solid"
+
+        Raises:
+            ValueError: If it is not one of the three.
+        """
+        if appearance not in ("solid", "anatomy", "colormap"):
             raise ValueError(
-                "separate_by_connectivity and separate_by_cell_type cannot both be True"
+                f"appearance must be 'solid', 'anatomy' or 'colormap', got {appearance}"
             )
+        self.appearance = appearance
+
+    def set_solid_color(self, solid_color: tuple[float, float, float]) -> None:
+        """Set the RGB color, in [0, 1], of the "solid" appearance.
+
+        Args:
+            solid_color: RGB triple. Default: (0.8, 0.8, 0.8)
+        """
+        self.solid_color = solid_color
+
+    def set_anatomy_type(self, anatomy_type: Optional[str]) -> None:
+        """Choose one anatomy material for every mesh of the "anatomy" appearance.
+
+        None (default) instead resolves a material per mesh prim from that
+        prim's name, so a stage whose objects are named after the structures
+        they hold gets per-structure materials (e.g. ventricle_left vs.
+        myocardium). A name matching no material falls back to the object's
+        ``field_data['AnatomyGroup']`` (so "rib_left_3" still reaches the bone
+        material) and then to the "other" material.
+
+        Args:
+            anatomy_type: Material name (e.g. heart, lung, bone, soft_tissue).
+        """
+        self.anatomy_type = anatomy_type
+
+    def set_label_names(self, label_names: Optional[Mapping[int, str]]) -> None:
+        """Split every mesh on its per-cell ``SegmentationLabelIds`` array.
+
+        Every structure then becomes its own prim at
+        ``/World/{usd_project_name}/{group}/{structure}``: time-varying across
+        frames, or static from a single mesh. This is the only way structure
+        identity survives a time series; without it, parts are named by
+        connectivity-component order, which is positional per frame. None
+        (default) reads the ids off the meshes themselves when they carry the
+        per-cell array, and names them from the segmenter's taxonomy - so a mesh
+        merged by :meth:`ProcessSurfaceMesh.combine_surfaces` splits by
+        structure without further settings. A static merge accepts only one
+        labeled mesh: several would collide on one prim path per label.
+
+        Args:
+            label_names: Mapping of label id to structure name, or None.
+        """
+        self.label_names = dict(label_names) if label_names is not None else None
+
+    def set_colormap_primvar(self, colormap_primvar: Optional[str]) -> None:
+        """Choose the primvar the "colormap" appearance colors by.
+
+        Args:
+            colormap_primvar: Primvar name (e.g. vtk_point_stress_c0). None
+                (default) picks a candidate automatically when possible.
+        """
+        self.colormap_primvar = colormap_primvar
+
+    def set_colormap_name(self, colormap_name: str) -> None:
+        """Choose the Matplotlib colormap of the "colormap" appearance.
+
+        Args:
+            colormap_name: Colormap name. Default: "viridis"
+        """
+        self.colormap_name = colormap_name
+
+    def set_colormap_intensity_range(
+        self, colormap_intensity_range: Optional[tuple[float, float]]
+    ) -> None:
+        """Fix the (vmin, vmax) of the "colormap" appearance.
+
+        Args:
+            colormap_intensity_range: Range, or None (default) for the data's.
+        """
+        self.colormap_intensity_range = colormap_intensity_range
 
     @staticmethod
     def _as_pyvista(
@@ -274,14 +335,62 @@ class WorkflowConvertVTKToUSD(MONAIPhysioBase):
         group = object_groups.get(object_name)
         return [object_name] if group is None else [object_name, group]
 
-    def process(self) -> dict[str, Any]:
+    def process(
+        self,
+        input_meshes: Sequence[Union[pv.DataSet, vtk.vtkDataSet]],
+        usd_project_name: str,
+        output_directory: Union[str, Path],
+        *,
+        time_codes: Optional[list[float]] = None,
+        object_names: Optional[Sequence[str]] = None,
+    ) -> dict[str, Any]:
         """
         Run the full workflow: convert meshes to USD, then apply the chosen appearance.
+
+        Args:
+            input_meshes: One or more PyVista/VTK meshes. A single mesh, or a
+                static merge, produces a static scene; multiple meshes without
+                a static merge are treated as ordered time-series frames, in
+                list order.
+            usd_project_name: Project name; used as the root USD prim name
+                (/World/{usd_project_name}) and the output filename. A
+                trailing USD extension (.usd, .usda, .usdc) is stripped from
+                the prim name but preserved for the output filename; if
+                omitted, ".usd" is used.
+            output_directory: Directory where the output USD file is written.
+            time_codes: Explicit time codes aligned to input_meshes, used for a
+                time series. If None, uses sequential integers [0, 1, 2, ...].
+            object_names: Prim names aligned to input_meshes, used for a static
+                merge. None (default) derives them from each mesh's
+                ``field_data['SegmentationLabelNames']`` when that holds
+                exactly one name (as written by
+                :class:`WorkflowConvertImageToVTK`), and falls back to
+                ``{usd_project_name}_{index}`` otherwise.
 
         Returns:
             Dict with the results of the workflow:
                 - "usd_file" (str): Path to the created USD file.
+
+        Raises:
+            ValueError: If input_meshes is empty, or if splitting by
+                connectivity and by cell type are both set.
         """
+        if self.separate_by_connectivity and self.separate_by_cell_type:
+            raise ValueError(
+                "separate_by_connectivity and separate_by_cell_type cannot both be True"
+            )
+        self.input_meshes = list(input_meshes)
+        suffix = Path(usd_project_name).suffix
+        if suffix.lower() in {".usd", ".usda", ".usdc"}:
+            self.usd_project_name = usd_project_name[: -len(suffix)]
+            self._usd_extension = suffix
+        else:
+            self.usd_project_name = usd_project_name
+            self._usd_extension = ".usd"
+        self.output_directory = Path(output_directory)
+        self.time_codes = time_codes
+        self.object_names = list(object_names) if object_names is not None else None
+
         self.log_section("VTK to USD conversion workflow")
 
         if not self.input_meshes:

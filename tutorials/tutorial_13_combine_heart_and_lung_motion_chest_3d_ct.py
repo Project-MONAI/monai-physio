@@ -682,16 +682,18 @@ if __name__ == "__main__":
         (lung_surfaces, "breathing_lungs", "lung", True),
         (heart_surfaces, "beating_heart", "heart", False),
     ):
-        WorkflowConvertVTKToUSD(
+        usd_workflow = WorkflowConvertVTKToUSD(
+            log_level=log_level,
+        )
+        usd_workflow.set_appearance("anatomy")
+        usd_workflow.set_anatomy_type(anatomy)
+        usd_workflow.set_separate_by_connectivity(by_connectivity)
+        usd_workflow.set_frames_per_second(float(len(rhythm_meshes)))
+        usd_workflow.process(
             input_meshes=rhythm_meshes,
             usd_project_name=rhythm_name,
             output_directory=output_dir,
-            appearance="anatomy",
-            anatomy_type=anatomy,
-            separate_by_connectivity=by_connectivity,
-            frames_per_second=float(len(rhythm_meshes)),
-            log_level=log_level,
-        ).process()
+        )
 
     # ========================================================================
     # Stage 3: combine the two rhythms.

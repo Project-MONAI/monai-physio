@@ -115,17 +115,18 @@ if __name__ == "__main__":
 
         # One frame per time code and one cardiac cycle per second of playback.
         workflow = WorkflowConvertVTKToUSD(
+            segmenter=segmenter,
+            log_level=log_level,
+        )
+        workflow.set_separate_by_connectivity(False)
+        workflow.set_appearance("anatomy")
+        workflow.set_label_names(mask_ids)
+        workflow.set_frames_per_second(float(len(frame_meshes)))
+        results = workflow.process(
             input_meshes=frame_meshes,
             usd_project_name=case_id,
             output_directory=output_dir,
-            separate_by_connectivity=False,
-            appearance="anatomy",
-            label_names=mask_ids,
-            segmenter=segmenter,
-            frames_per_second=float(len(frame_meshes)),
-            log_level=log_level,
         )
-        results = workflow.process()
         usd_files.append(Path(results["usd_file"]))
         last_time_codes.append(float(len(frame_meshes) - 1))
 

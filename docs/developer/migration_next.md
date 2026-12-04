@@ -588,3 +588,47 @@ result = evaluate.process(case_id, pca_file, mesh_file, truth, out_dir)
 
 **Automated conversion:** None needed; move each keyword to the setter of the
 same name before the call.
+
+## WorkflowConvertVTKToUSD - meshes to process(), options by setter
+
+**Change:** `WorkflowConvertVTKToUSD(...)` takes only `segmenter` and
+`log_level`. The meshes and where to write them go to
+`process(input_meshes, usd_project_name, output_directory, *, time_codes=None,
+object_names=None)`; every other option has a setter of the same name:
+`set_separate_by_connectivity`, `set_separate_by_cell_type`,
+`set_frames_per_second`, `set_extract_surface`, `set_static_merge`,
+`set_appearance`, `set_solid_color`, `set_anatomy_type`, `set_label_names`,
+`set_colormap_primvar`, `set_colormap_name`, `set_colormap_intensity_range`.
+Defaults are unchanged; an invalid appearance or frame rate raises from its
+setter, and the connectivity/cell-type conflict raises from `process()`.
+
+**Why:** the constructor mixed what the workflow converts with how it
+converts it, so converting a second set of meshes meant rebuilding the
+workflow and repeating every option. One configured workflow now converts many
+inputs.
+
+**Before**
+
+```python
+result = WorkflowConvertVTKToUSD(
+    input_meshes=meshes,
+    usd_project_name="heart",
+    output_directory=out_dir,
+    appearance="anatomy",
+    anatomy_type="heart",
+).process()
+```
+
+**After**
+
+```python
+workflow = WorkflowConvertVTKToUSD()
+workflow.set_appearance("anatomy")
+workflow.set_anatomy_type("heart")
+result = workflow.process(
+    input_meshes=meshes, usd_project_name="heart", output_directory=out_dir
+)
+```
+
+**Automated conversion:** None needed; move each constructor keyword to
+`process()` or to the setter of the same name.

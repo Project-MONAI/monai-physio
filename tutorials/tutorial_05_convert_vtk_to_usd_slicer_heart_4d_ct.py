@@ -104,17 +104,16 @@ if __name__ == "__main__":
     # each object's name select its material, and object names default to the
     # structure names read from field_data above.
     workflow = WorkflowConvertVTKToUSD(
-        input_meshes=meshes,
-        usd_project_name=project_name,
-        output_directory=output_dir,
-        appearance="anatomy",
-        static_merge=True,
-        separate_by_connectivity=True,
         log_level=log_level,
     )
+    workflow.set_appearance("anatomy")
+    workflow.set_static_merge(True)
+    workflow.set_separate_by_connectivity(True)
 
     # Workflow execution
-    results = workflow.process()
+    results = workflow.process(
+        input_meshes=meshes, usd_project_name=project_name, output_directory=output_dir
+    )
 
     # Testing
     tt = ProcessTests(

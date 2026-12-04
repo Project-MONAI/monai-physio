@@ -255,16 +255,16 @@ if __name__ == "__main__":
     )
 
     # Assemble the ordered frames into a single animated 4D USD.
-    usd_workflow = WorkflowConvertVTKToUSD(
+    usd_workflow = WorkflowConvertVTKToUSD()
+    usd_workflow.set_appearance("solid")
+    usd_workflow.set_solid_color((0.82, 0.70, 0.66))
+    usd_workflow.set_separate_by_connectivity(False)
+    usd_workflow.set_frames_per_second(FRAMES_PER_SECOND)
+    usd_result = usd_workflow.process(
         input_meshes=usd_frames,
         usd_project_name="heart_and_lungs_combined",
         output_directory=output_dir,
-        appearance="solid",
-        solid_color=(0.82, 0.70, 0.66),
-        separate_by_connectivity=False,
-        frames_per_second=FRAMES_PER_SECOND,
     )
-    usd_result = usd_workflow.process()
     logger.info("Wrote 4D USD: %s", usd_result["usd_file"])
 
     tutorial_results = {
