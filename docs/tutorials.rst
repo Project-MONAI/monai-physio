@@ -993,8 +993,8 @@ Inner API usage
       workflow = WorkflowCreateStatisticalModel(
           sample_meshes=sample_surfaces,
           reference_mesh=reference_surface,
-          number_of_pca_components=number_of_pca_components,
       )
+      workflow.set_number_of_pca_components(number_of_pca_components)
       result = workflow.process()
 
 Run

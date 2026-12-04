@@ -51,9 +51,6 @@ class WorkflowCreateMeanSurface(MONAIPhysioBase):
     def __init__(
         self,
         surfaces: list[pv.DataSet],
-        template_surface: Optional[pv.DataSet] = None,
-        spatial_resolution: float = 1.0,
-        buffer_factor: float = 0.25,
         log_level: int | str = logging.INFO,
     ) -> None:
         """Initialize the mean-surface workflow.
@@ -61,40 +58,28 @@ class WorkflowCreateMeanSurface(MONAIPhysioBase):
         Args:
             surfaces: Population of surfaces to average. Point counts and
                 topologies may differ; only the template's topology survives.
-            template_surface: Surface providing the topology of the mean and the
-                starting point of the atlas iteration. Defaults to the middle
-                entry of ``surfaces``. With enough iterations the result no
-                longer depends on this choice.
-            spatial_resolution: Voxel size of the distance-map grid used for
-                registration. Default: 1.0
-            buffer_factor: Padding around the template bounding box for that
-                grid. Default: 0.25
             log_level: Logging level. Default: ``logging.INFO``.
 
         Raises:
             ValueError: If fewer than two surfaces are supplied.
         """
-        super().__init__(class_name="WorkflowCreateMeanSurface", log_level=log_level)
+        super().__init__(class_name=self.__class__.__name__, log_level=log_level)
 
         if len(surfaces) < 2:
             raise ValueError(f"At least 2 surfaces are required, got {len(surfaces)}")
 
         self.contour_tools = ProcessSurfaceMesh(log_level=log_level)
         self.surfaces = [self.contour_tools.extract_surface(s) for s in surfaces]
-        self.template_surface = (
-            self.contour_tools.extract_surface(template_surface)
-            if template_surface is not None
-            else self.surfaces[len(self.surfaces) // 2]
-        )
-        self.spatial_resolution = spatial_resolution
-        self.buffer_factor = buffer_factor
+        self.template_surface = self.surfaces[len(self.surfaces) // 2]
+        self.spatial_resolution = 1.0
+        self.buffer_factor = 0.25
 
         # Atlas iteration controls.
         self.number_of_iterations: int = 3
         self.convergence_tolerance: float = 0.1  # mm of RMS point motion
         # Rigid alignment keeps size differences in the averaged shape; use
         # "Affine" to average only the residual, size-and-pose-normalized shape.
-        self.alignment_transform_type: str = "Rigid"
+        self.icp_transform_type: str = "Rigid"
         self.registration_transform_type: str = "Deformable"
         self.greedy_iterations: list[int] = [40, 20, 10]
         self.icon_iterations: int = 20
@@ -113,6 +98,45 @@ class WorkflowCreateMeanSurface(MONAIPhysioBase):
         self.iteration_rms_mm: list[float] = []
 
     # ─────────────────────────── Tuning setters ────────────────────────────
+    def set_template_surface(self, template_surface: pv.DataSet) -> None:
+        """Choose the surface giving the mean its topology and starting shape.
+
+        Defaults to the middle entry of the surfaces. With enough iterations
+        the result no longer depends on this choice.
+
+        Args:
+            template_surface: Template surface (its surface is extracted).
+        """
+        self.template_surface = self.contour_tools.extract_surface(template_surface)
+
+    def set_spatial_resolution(self, spatial_resolution: float) -> None:
+        """Set the voxel size of the distance-map grid used for registration.
+
+        Args:
+            spatial_resolution: Voxel size in millimeters. Default: 1.0
+
+        Raises:
+            ValueError: If it is not positive.
+        """
+        if not spatial_resolution > 0:
+            raise ValueError(
+                f"spatial_resolution must be > 0, got {spatial_resolution}"
+            )
+        self.spatial_resolution = spatial_resolution
+
+    def set_buffer_factor(self, buffer_factor: float) -> None:
+        """Set the padding around the template bounding box for that grid.
+
+        Args:
+            buffer_factor: Fraction of the bounding box. Default: 0.25
+
+        Raises:
+            ValueError: If it is negative.
+        """
+        if buffer_factor < 0:
+            raise ValueError(f"buffer_factor must be >= 0, got {buffer_factor}")
+        self.buffer_factor = buffer_factor
+
     def set_number_of_iterations(self, number_of_iterations: int) -> None:
         """Set the atlas iteration count; ``1`` is a single template-biased pass."""
         if number_of_iterations < 1:
@@ -138,13 +162,17 @@ class WorkflowCreateMeanSurface(MONAIPhysioBase):
         self.convergence_tolerance = convergence_tolerance
 
     def set_icp_transform_type(self, transform_type: str) -> None:
-        """Set the ICP alignment type: ``'Rigid'`` (default) or ``'Affine'``."""
-        if transform_type not in ("Rigid", "Affine"):
+        """Set the ICP alignment: ``'Rigid'`` (default), ``'Similarity'`` or ``'Affine'``.
+
+        Rigid alignment keeps size differences in the averaged shape;
+        ``'Affine'`` averages only the residual, size-and-pose-normalized shape.
+        """
+        if transform_type not in ("Rigid", "Similarity", "Affine"):
             raise ValueError(
-                f"Invalid alignment transform '{transform_type}'. "
-                "Must be 'Rigid' or 'Affine'."
+                f"Invalid ICP transform '{transform_type}'. "
+                "Must be 'Rigid', 'Similarity' or 'Affine'."
             )
-        self.alignment_transform_type = transform_type
+        self.icp_transform_type = transform_type
 
     def set_mask_dilation_mm(self, mask_dilation_mm: float) -> None:
         """Set the dilation (mm) of the binary masks the Greedy stage registers in."""
@@ -216,7 +244,7 @@ class WorkflowCreateMeanSurface(MONAIPhysioBase):
             "Averaging %d surfaces (%s alignment, %s correspondence, %d point(s) "
             "in template)",
             len(self.surfaces),
-            self.alignment_transform_type,
+            self.icp_transform_type,
             self.registration_transform_type,
             self.template_surface.n_points,
         )
@@ -322,7 +350,7 @@ class WorkflowCreateMeanSurface(MONAIPhysioBase):
             icp_registrar = RegisterModelsICP(
                 fixed_model=template, log_level=self.log_level
             )
-            icp_registrar.set_transform_type(self.alignment_transform_type)
+            icp_registrar.set_transform_type(self.icp_transform_type)
             aligned.append(icp_registrar.register(surface)["registered_model"])
 
         # The distance-map grid must contain the template *and* every aligned

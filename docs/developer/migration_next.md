@@ -755,3 +755,51 @@ result = workflow.process(
 
 **Automated conversion:** None needed; move each constructor keyword to
 `process()` or to the setter of the same name.
+
+## WorkflowCreateMeanSurface and WorkflowCreateStatisticalModel - options by setter
+
+**Change:** the constructors keep only what defines the model:
+`WorkflowCreateMeanSurface(surfaces, log_level)` and
+`WorkflowCreateStatisticalModel(sample_meshes, reference_mesh, log_level)`.
+Their optional keywords moved to setters of the same name:
+
+- `WorkflowCreateMeanSurface`: `set_template_surface`,
+  `set_spatial_resolution`, `set_buffer_factor`. Its `set_icp_transform_type`
+  now stores `icp_transform_type` (was `alignment_transform_type`) and also
+  accepts `"Similarity"`, like the other workflows.
+- `WorkflowCreateStatisticalModel`: `set_number_of_pca_components` (already
+  existed), `set_reference_spatial_resolution`, `set_reference_buffer_factor`,
+  `set_solve_for_surface_pca`, `set_icp_transform_type` (already existed),
+  `set_mask_dilation_mm`, `set_distance_squared_max`,
+  `set_project_to_measured_surfaces`, `set_projection_max_distance_mm`. An unset
+  `distance_squared_max` is now derived from the mask dilation when used, so
+  setting the dilation later still sizes it.
+
+Defaults are unchanged.
+
+**Why:** options were accepted in two places (constructor and setter) for some
+names and only one for others; every option now has exactly one setter.
+
+**Before**
+
+```python
+workflow = WorkflowCreateStatisticalModel(
+    sample_meshes=meshes,
+    reference_mesh=mean_mesh,
+    number_of_pca_components=6,
+    mask_dilation_mm=15.0,
+)
+```
+
+**After**
+
+```python
+workflow = WorkflowCreateStatisticalModel(
+    sample_meshes=meshes, reference_mesh=mean_mesh
+)
+workflow.set_number_of_pca_components(6)
+workflow.set_mask_dilation_mm(15.0)
+```
+
+**Automated conversion:** None needed; move each keyword to the setter of the
+same name.

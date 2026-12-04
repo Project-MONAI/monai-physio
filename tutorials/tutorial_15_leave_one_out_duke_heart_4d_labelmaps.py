@@ -509,9 +509,10 @@ if __name__ == "__main__":
                     )
                 mean_workflow = WorkflowCreateMeanSurface(
                     surfaces=sample_surfaces,
-                    template_surface=template_surface,
                     log_level=log_level,
                 )
+                if template_surface is not None:
+                    mean_workflow.set_template_surface(template_surface)
                 mean_workflow.set_number_of_iterations(mean_surface_iterations)
                 mean_workflow.set_mask_dilation_mm(
                     DUKE_HEART_4D_LABELMAPS.mask_dilation_mm
@@ -525,11 +526,17 @@ if __name__ == "__main__":
             model_workflow = WorkflowCreateStatisticalModel(
                 sample_meshes=sample_surfaces,
                 reference_mesh=pv.read(str(reference_surface_file)),
-                number_of_pca_components=number_of_pca_components,
-                icp_transform_type=DUKE_HEART_4D_LABELMAPS.icp_transform_type,
-                mask_dilation_mm=DUKE_HEART_4D_LABELMAPS.mask_dilation_mm,
-                distance_squared_max=DUKE_HEART_4D_LABELMAPS.distancemap_squared_max,
                 log_level=log_level,
+            )
+            model_workflow.set_number_of_pca_components(number_of_pca_components)
+            model_workflow.set_icp_transform_type(
+                DUKE_HEART_4D_LABELMAPS.icp_transform_type
+            )
+            model_workflow.set_mask_dilation_mm(
+                DUKE_HEART_4D_LABELMAPS.mask_dilation_mm
+            )
+            model_workflow.set_distance_squared_max(
+                DUKE_HEART_4D_LABELMAPS.distancemap_squared_max
             )
             model_result = model_workflow.process()
             pca_model_file.write_text(
