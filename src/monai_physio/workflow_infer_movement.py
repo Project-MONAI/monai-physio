@@ -572,9 +572,8 @@ class WorkflowInferMovement(MONAIPhysioBase):
 
         The stage's deformation field (:meth:`create_deformation_field`) is
         spread into a continuous field with
-        :meth:`ProcessTransforms.smooth_deformation_field_transform`, and its
-        surface normals are spread the same way. With ``exterior_mask`` the
-        field is then restricted outside the organ with
+        :meth:`ProcessTransforms.smooth_deformation_field_transform`. With
+        ``exterior_mask`` the field is then restricted outside the organ with
         :meth:`ProcessTransforms.restrict_deformation_field_to_normal_falloff_outside_mask`.
         The mask is given in the reference frame, which is the frame a
         ``"forward"`` field is indexed in; an ``"inverse"`` field is indexed in
@@ -631,18 +630,10 @@ class WorkflowInferMovement(MONAIPhysioBase):
             )
         else:
             stage_mask = exterior_mask
-        # The normal image (also on the reference grid) is spread the same way
-        # the deformation field itself was.
-        stage_normals = transform_tools.smooth_deformation_field_transform(
-            field["normal_image"],
-            sigma=smoothing_sigma_mm,
-            weight_image=field["weight_image"],
-        )
         del field
         restricted = (
             transform_tools.restrict_deformation_field_to_normal_falloff_outside_mask(
                 transform.GetDisplacementField(),
-                stage_normals.GetDisplacementField(),
                 stage_mask,
                 slip_layer_mm=slip_layer_mm,
                 normal_fade_ratio=normal_fade_ratio,

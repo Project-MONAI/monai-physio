@@ -860,7 +860,6 @@ class ProcessTransforms(MONAIPhysioBase):
     def restrict_deformation_field_to_normal_falloff_outside_mask(
         self,
         field: itk.Image,
-        normal_image: itk.Image,
         mask: itk.Image,
         *,
         slip_layer_mm: float = 2.0,
@@ -934,10 +933,6 @@ class ProcessTransforms(MONAIPhysioBase):
             field (itk.Image): Dense vector deformation field, e.g. the output
                 of :meth:`smooth_deformation_field_transform`
                 (``.GetDisplacementField()``).
-            normal_image (itk.Image): Per-voxel surface normal on ``field``'s
-                grid. Only checked against that grid: the normals are taken
-                from ``mask`` itself, which splits the motion where the
-                restriction applies.
             mask (itk.Image): Binary or label image on ``field``'s grid; any
                 non-zero value marks the organ's interior.
             slip_layer_mm (float): Thickness, in millimeters, of the slip
@@ -962,8 +957,8 @@ class ProcessTransforms(MONAIPhysioBase):
             itk.DisplacementFieldTransform: The restricted field transform.
 
         Raises:
-            ValueError: If ``normal_image``, ``mask`` or
-                ``zero_displacement_distance_map`` does not lie on
+            ValueError: If ``mask`` or ``zero_displacement_distance_map``
+                does not lie on
                 ``field``'s grid (size, spacing, origin, direction), if
                 ``slip_layer_mm`` or ``normal_fade_ratio`` is not a finite
                 value greater than zero, or if ``mask`` is empty.
@@ -975,7 +970,7 @@ class ProcessTransforms(MONAIPhysioBase):
             if not (np.isfinite(value) and value > 0.0):
                 raise ValueError(f"{name} must be finite and > 0, got {value}.")
         field_size = field.GetLargestPossibleRegion().GetSize()
-        grid_images = [("normal_image", normal_image), ("mask", mask)]
+        grid_images = [("mask", mask)]
         if zero_displacement_distance_map is not None:
             grid_images.append(
                 ("zero_displacement_distance_map", zero_displacement_distance_map)
@@ -993,12 +988,10 @@ class ProcessTransforms(MONAIPhysioBase):
                 )
 
         field_arr = itk.array_from_image(field).astype(np.float64)
-        normals = itk.array_from_image(normal_image).astype(np.float64)
         mask_arr = itk.array_from_image(mask).astype(np.float64)
-        if normals.shape != field_arr.shape or mask_arr.shape != field_arr.shape[:3]:
+        if mask_arr.shape != field_arr.shape[:3]:
             raise ValueError(
-                f"normal_image {normals.shape} and mask {mask_arr.shape} must "
-                f"lie on the field's grid {field_arr.shape}."
+                f"mask {mask_arr.shape} must lie on the field's grid {field_arr.shape}."
             )
 
         inside = mask_arr > 0.5
@@ -1048,7 +1041,7 @@ class ProcessTransforms(MONAIPhysioBase):
         boundary_normals = (
             gradient_index[boundary] @ itk.array_from_matrix(mask.GetDirection()).T
         )
-        del gradient_index, normals
+        del gradient_index
 
         # Where the smoothed distance has no slope (a ridge of a thin mask),
         # the normal is near zero. The direction from that boundary voxel to

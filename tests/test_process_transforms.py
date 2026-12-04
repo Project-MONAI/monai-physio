@@ -21,11 +21,10 @@ from monai_physio.process_transforms import ProcessTransforms
 
 def _sphere_shell_samples(
     radius_mm: float = 12.0, size: int = 40
-) -> tuple[Any, Any, Any, Any, Any]:
+) -> tuple[Any, Any, Any, Any]:
     """A one-voxel sphere shell of displacement samples on a 1 mm grid.
 
-    Returns the shell's unit normals, a purely radial (expanding) field, a
-    purely tangential (rotating) field, the per-voxel sample weights, and a
+    Returns a purely radial (expanding) field, a purely tangential (rotating) field, the per-voxel sample weights, and a
     binary mask of the sphere's interior. The two fields are the extremes the
     normal/tangential split has to separate: the radial one survives it whole,
     the tangential one is entirely what it must stop at the boundary.
@@ -50,7 +49,7 @@ def _sphere_shell_samples(
 
     weights = shell.astype(np.float32)
     interior = (distance <= radius_mm).astype(np.float32)
-    return normals, radial, tangential, weights, interior
+    return radial, tangential, weights, interior
 
 
 def _as_field(array: Any) -> Any:
@@ -71,7 +70,7 @@ def test_restrict_deformation_field_to_normal_falloff_outside_mask_stops_sliding
     motion.
     """
     radius_mm, sigma_mm = 12.0, 4.0
-    normals, radial, tangential, weights, interior = _sphere_shell_samples(radius_mm)
+    radial, tangential, weights, interior = _sphere_shell_samples(radius_mm)
     samples = 2.0 * radial + tangential / 3.0
     tools = ProcessTransforms()
     weight_image = itk.image_from_array(weights)
@@ -80,7 +79,7 @@ def test_restrict_deformation_field_to_normal_falloff_outside_mask_stops_sliding
             _as_field(samples), sigma_mm, weight_image
         ).GetDisplacementField()
     )
-    held, _ = _restrict_radial(samples, normals, weights, interior, sigma_mm)
+    held, _ = _restrict_radial(samples, weights, interior, sigma_mm)
 
     grid = np.arange(40.0) - 19.5
     dz, dy, dx = np.meshgrid(grid, grid, grid, indexing="ij")
@@ -114,11 +113,11 @@ def test_restrict_deformation_field_to_normal_falloff_outside_mask_stops_sliding
 def test_restrict_deformation_field_drops_sliding_within_band(
     direction_sign: float,
 ) -> None:
-    """Sliding fades out within the fixed band; without normals the mask's is used.
+    """Sliding fades out within the fixed band, split along the mask's normal.
 
     The synthetic volume is 64 x 8 x 8 voxels at 0.5 x 0.5 x 2 mm, the mask
     the half with x index below 32. The field pushes 2 mm across that face and
-    slides 3 mm along it, and the normal image is zero everywhere. At the mask
+    slides 3 mm along it. At the mask
     the slide must continue the interior's, a few millimeters past the default
     2 mm band it must be gone however large it was, and the push must survive
     throughout -- also when the image direction flips its x axis.
@@ -140,7 +139,6 @@ def test_restrict_deformation_field_drops_sliding_within_band(
         ProcessTransforms()
         .restrict_deformation_field_to_normal_falloff_outside_mask(
             _image(field_arr, True),
-            _image(np.zeros_like(field_arr), True),
             _image(mask_arr),
         )
         .GetDisplacementField()
@@ -186,7 +184,6 @@ def test_restrict_deformation_field_slides_over_two_voxels_on_a_coarse_grid(
         ProcessTransforms()
         .restrict_deformation_field_to_normal_falloff_outside_mask(
             _image(field_arr, True),
-            _image(np.zeros_like(field_arr), True),
             _image(mask_arr),
         )
         .GetDisplacementField()
@@ -206,7 +203,6 @@ def test_restrict_deformation_field_rejects_non_positive_distances() -> None:
         with pytest.raises(ValueError, match="must be finite and > 0"):
             ProcessTransforms().restrict_deformation_field_to_normal_falloff_outside_mask(
                 field,
-                field,
                 mask,
                 slip_layer_mm=slip_layer_mm,
                 normal_fade_ratio=normal_fade_ratio,
@@ -222,19 +218,15 @@ def test_restrict_deformation_field_to_normal_falloff_outside_mask_decays_to_zer
     no further than that.
     """
     radius_mm, sigma_mm = 12.0, 4.0
-    normals, radial, _, weights, interior = _sphere_shell_samples(radius_mm)
+    radial, _, weights, interior = _sphere_shell_samples(radius_mm)
     weight_image = itk.image_from_array(weights)
     tools = ProcessTransforms()
 
     smoothed = tools.smooth_deformation_field_transform(
         _as_field(radial), sigma_mm, weight_image
     )
-    normal_image = tools.smooth_deformation_field_transform(
-        _as_field(normals), sigma_mm, weight_image
-    ).GetDisplacementField()
     restricted = tools.restrict_deformation_field_to_normal_falloff_outside_mask(
         smoothed.GetDisplacementField(),
-        normal_image,
         itk.image_from_array(interior),
     )
     restricted_arr = itk.array_from_image(restricted.GetDisplacementField())
@@ -256,7 +248,6 @@ def test_restrict_deformation_field_to_normal_falloff_outside_mask_decays_to_zer
 
 def _restrict_radial(
     radial: Any,
-    normals: Any,
     weights: Any,
     interior: Any,
     sigma_mm: float,
@@ -268,12 +259,8 @@ def _restrict_radial(
     smoothed = tools.smooth_deformation_field_transform(
         _as_field(radial), sigma_mm, weight_image
     ).GetDisplacementField()
-    normal_image = tools.smooth_deformation_field_transform(
-        _as_field(normals), sigma_mm, weight_image
-    ).GetDisplacementField()
     restricted = tools.restrict_deformation_field_to_normal_falloff_outside_mask(
         smoothed,
-        normal_image,
         itk.image_from_array(interior),
         zero_displacement_distance_map=zero_displacement_distance_map,
     )
@@ -313,11 +300,9 @@ def test_restrict_deformation_field_falloff_never_folds_a_shrinking_organ() -> N
     synthetic volume is 64 voxels per side.
     """
     radius_mm, sigma_mm, size = 8.0, 4.0, 64
-    normals, radial, _, weights, interior = _sphere_shell_samples(radius_mm, size)
+    radial, _, weights, interior = _sphere_shell_samples(radius_mm, size)
     # 5 mm outward at the surface, over half the radius: a hard test for the fade.
-    restricted, _ = _restrict_radial(
-        radial * (5.0 / 3.0), normals, weights, interior, sigma_mm
-    )
+    restricted, _ = _restrict_radial(radial * (5.0 / 3.0), weights, interior, sigma_mm)
     assert _outward_field_jacobian(restricted, size, radius_mm).min() > 0.2
 
 
@@ -336,8 +321,6 @@ def test_restrict_deformation_field_does_not_fold_at_boundary_on_anisotropic_gri
     spacing = (0.5, 0.5, 5.0)
     field_arr = np.zeros(shape + (3,), dtype=np.float32)
     field_arr[..., 0] = 2.0
-    normal_arr = np.zeros_like(field_arr)
-    normal_arr[..., 0] = 1.0
     mask_arr = np.zeros(shape, dtype=np.uint8)
     mask_arr[..., :32] = 1
 
@@ -349,7 +332,6 @@ def test_restrict_deformation_field_does_not_fold_at_boundary_on_anisotropic_gri
     tools = ProcessTransforms()
     restricted = tools.restrict_deformation_field_to_normal_falloff_outside_mask(
         _image(field_arr, True),
-        _image(normal_arr, True),
         _image(mask_arr),
     ).GetDisplacementField()
     jacobian = itk.array_from_image(
@@ -375,14 +357,11 @@ def test_restrict_deformation_field_does_not_fold_between_slabs_on_coarse_axis()
     shape = (24, 8, 8)
     spacing = (0.5, 0.5, 5.0)
     field_arr = np.zeros(shape + (3,), dtype=np.float32)
-    normal_arr = np.zeros_like(field_arr)
     mask_arr = np.zeros(shape, dtype=np.uint8)
     mask_arr[:7] = 1
     mask_arr[9:] = 1
     field_arr[:7, ..., 2] = 6.0
     field_arr[9:, ..., 2] = -6.0
-    normal_arr[:7, ..., 2] = 1.0
-    normal_arr[9:, ..., 2] = -1.0
 
     def _image(array: Any, is_vector: bool = False) -> Any:
         image = itk.image_from_array(array, is_vector=is_vector)
@@ -392,7 +371,6 @@ def test_restrict_deformation_field_does_not_fold_between_slabs_on_coarse_axis()
     tools = ProcessTransforms()
     restricted = tools.restrict_deformation_field_to_normal_falloff_outside_mask(
         _image(field_arr, True),
-        _image(normal_arr, True),
         _image(mask_arr),
     ).GetDisplacementField()
     jacobian = itk.array_from_image(
@@ -485,8 +463,6 @@ def test_restrict_with_zero_displacement_map_fades_to_its_edge() -> None:
     shape = (8, 8, 64)
     field_arr = np.zeros(shape + (3,), dtype=np.float32)
     field_arr[..., 0] = 2.0
-    normal_arr = np.zeros_like(field_arr)
-    normal_arr[..., 0] = 1.0
     mask_arr = np.zeros(shape, dtype=np.uint8)
     mask_arr[..., :32] = 1
     union = np.zeros(shape, dtype=bool)
@@ -501,7 +477,6 @@ def test_restrict_with_zero_displacement_map_fades_to_its_edge() -> None:
     pushed = itk.array_from_image(
         tools.restrict_deformation_field_to_normal_falloff_outside_mask(
             _as_field(field_arr),
-            _as_field(normal_arr),
             mask_image,
             zero_displacement_distance_map=distance_map,
         ).GetDisplacementField()
@@ -529,8 +504,6 @@ def test_restrict_with_zero_displacement_map_stops_a_wider_slip_layer_at_its_edg
     shape = (8, 8, 64)
     field_arr = np.zeros(shape + (3,), dtype=np.float32)
     field_arr[..., 0] = 2.0
-    normal_arr = np.zeros_like(field_arr)
-    normal_arr[..., 0] = 1.0
     mask_arr = np.zeros(shape, dtype=np.uint8)
     mask_arr[..., :32] = 1
     union = np.zeros(shape, dtype=bool)
@@ -540,7 +513,6 @@ def test_restrict_with_zero_displacement_map_stops_a_wider_slip_layer_at_its_edg
     pushed = itk.array_from_image(
         tools.restrict_deformation_field_to_normal_falloff_outside_mask(
             _as_field(field_arr),
-            _as_field(normal_arr),
             itk.image_from_array(mask_arr),
             slip_layer_mm=12.0,
             zero_displacement_distance_map=tools.interior_distance_map(
@@ -563,13 +535,12 @@ def test_restrict_with_shared_map_gives_every_stage_one_boundary() -> None:
     voxels per side at 1 mm, around a 10 mm sphere.
     """
     radius_mm, sigma_mm, size = 10.0, 4.0, 64
-    normals, radial, _, weights, interior = _sphere_shell_samples(radius_mm, size)
+    radial, _, weights, interior = _sphere_shell_samples(radius_mm, size)
     stages = [radial, radial / 3.0]
     tools = ProcessTransforms()
 
     by_ratio = [
-        _restrict_radial(stage, normals, weights, interior, sigma_mm)[0]
-        for stage in stages
+        _restrict_radial(stage, weights, interior, sigma_mm)[0] for stage in stages
     ]
     displaced = [
         itk.array_from_image(tools.displaced_voxel_mask(_as_field(field))) > 0
@@ -578,7 +549,7 @@ def test_restrict_with_shared_map_gives_every_stage_one_boundary() -> None:
     union = displaced[0] | displaced[1] | (interior > 0.5)
     distance_map = tools.interior_distance_map(_mask_image(union, (1.0, 1.0, 1.0)))
     by_map = [
-        _restrict_radial(stage, normals, weights, interior, sigma_mm, distance_map)[0]
+        _restrict_radial(stage, weights, interior, sigma_mm, distance_map)[0]
         for stage in stages
     ]
 
@@ -605,16 +576,15 @@ def test_restrict_with_shared_map_never_folds_a_shrinking_organ() -> None:
     itself.
     """
     radius_mm, sigma_mm, size = 8.0, 4.0, 64
-    normals, radial, _, weights, interior = _sphere_shell_samples(radius_mm, size)
+    radial, _, weights, interior = _sphere_shell_samples(radius_mm, size)
     push = radial * (5.0 / 3.0)
     tools = ProcessTransforms()
-    by_ratio, _ = _restrict_radial(push, normals, weights, interior, sigma_mm)
+    by_ratio, _ = _restrict_radial(push, weights, interior, sigma_mm)
     union = (
         itk.array_from_image(tools.displaced_voxel_mask(_as_field(by_ratio))) > 0
     ) | (interior > 0.5)
     restricted, _ = _restrict_radial(
         push,
-        normals,
         weights,
         interior,
         sigma_mm,
@@ -629,7 +599,6 @@ def test_restrict_rejects_a_distance_map_off_the_field_grid() -> None:
     mask = itk.image_from_array(np.ones((4, 4, 4), dtype=np.uint8))
     with pytest.raises(ValueError, match="zero_displacement_distance_map must lie"):
         ProcessTransforms().restrict_deformation_field_to_normal_falloff_outside_mask(
-            field,
             field,
             mask,
             zero_displacement_distance_map=itk.image_from_array(
