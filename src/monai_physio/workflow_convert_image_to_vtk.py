@@ -126,6 +126,108 @@ class WorkflowConvertImageToVTK(MONAIPhysioBase):
             self._segmenter.taxonomy.group_names()
         )
 
+        # Surface options; each has a set_* method.
+        self.surface_reduction_rate = 0.0
+        self.extract_label_surfaces = False
+        self.extract_group_surfaces = True
+        self.isotropic_spacing_mm: Optional[float] = None
+        self.smoothing_iterations = 30
+        self.tetrahedra_element_size_mm: Optional[float] = None
+
+    def set_surface_reduction_rate(self, surface_reduction_rate: float) -> None:
+        """Remove this fraction of each surface's triangles by ACVD remeshing.
+
+        ``0.0`` keeps them all, and only then do neighboring surfaces share
+        their walls exactly; see :meth:`ProcessSurfaceMesh.extract_label_surfaces`.
+
+        Args:
+            surface_reduction_rate: Fraction in ``[0, 1)``. Default: 0.0
+
+        Raises:
+            ValueError: If it is outside ``[0, 1)``.
+        """
+        if not 0.0 <= surface_reduction_rate < 1.0:
+            raise ValueError(
+                f"surface_reduction_rate must be in [0, 1), got {surface_reduction_rate}"
+            )
+        self.surface_reduction_rate = surface_reduction_rate
+
+    def set_extract_label_surfaces(self, extract_label_surfaces: bool) -> None:
+        """Also extract one surface per structure (label) of the processed groups.
+
+        For example ``left_ventricle`` and ``right_ventricle`` separately
+        within ``heart``.
+
+        Args:
+            extract_label_surfaces: Whether to. Default: False
+        """
+        self.extract_label_surfaces = extract_label_surfaces
+
+    def set_extract_group_surfaces(self, extract_group_surfaces: bool) -> None:
+        """Extract one surface per group.
+
+        Args:
+            extract_group_surfaces: Whether to. Default: True
+        """
+        self.extract_group_surfaces = extract_group_surfaces
+
+    def set_isotropic_spacing_mm(self, isotropic_spacing_mm: Optional[float]) -> None:
+        """Set the grid pitch the surfaces are contoured on.
+
+        It sets their triangle count.
+
+        Args:
+            isotropic_spacing_mm: Pitch in millimeters; None (default) uses the
+                labelmap's finest spacing.
+
+        Raises:
+            ValueError: If it is not positive.
+        """
+        if isotropic_spacing_mm is not None and not isotropic_spacing_mm > 0:
+            raise ValueError(
+                f"isotropic_spacing_mm must be > 0, got {isotropic_spacing_mm}"
+            )
+        self.isotropic_spacing_mm = isotropic_spacing_mm
+
+    def set_smoothing_iterations(self, smoothing_iterations: int) -> None:
+        """Set the number of Taubin smoothing iterations.
+
+        Args:
+            smoothing_iterations: Iterations; 0 disables smoothing. Default: 30
+
+        Raises:
+            ValueError: If it is negative.
+        """
+        if smoothing_iterations < 0:
+            raise ValueError(
+                f"smoothing_iterations must be >= 0, got {smoothing_iterations}"
+            )
+        self.smoothing_iterations = smoothing_iterations
+
+    def set_tetrahedra_element_size_mm(
+        self, tetrahedra_element_size_mm: Optional[float]
+    ) -> None:
+        """Also build a tetrahedral mesh of every surface at this element size.
+
+        Each is relaxed onto its surface.
+
+        Args:
+            tetrahedra_element_size_mm: Element size in millimeters; None
+                (default) builds none.
+
+        Raises:
+            ValueError: If it is not positive.
+        """
+        if (
+            tetrahedra_element_size_mm is not None
+            and not tetrahedra_element_size_mm > 0
+        ):
+            raise ValueError(
+                "tetrahedra_element_size_mm must be > 0, got "
+                f"{tetrahedra_element_size_mm}"
+            )
+        self.tetrahedra_element_size_mm = tetrahedra_element_size_mm
+
     # ─────────────────────────── Internal helpers ──────────────────────────
 
     def _annotate(
@@ -179,43 +281,25 @@ class WorkflowConvertImageToVTK(MONAIPhysioBase):
         self,
         input_image: Optional[itk.Image] = None,
         anatomy_groups: Optional[list[str]] = None,
-        surface_reduction_rate: float = 0.0,
-        extract_label_surfaces: bool = False,
         *,
         labelmap_image: Optional[itk.Image] = None,
-        extract_group_surfaces: bool = True,
         groups: Optional[Mapping[str, list[int]]] = None,
-        isotropic_spacing_mm: Optional[float] = None,
-        smoothing_iterations: int = 30,
-        tetrahedra_element_size_mm: Optional[float] = None,
     ) -> dict[str, Any]:
         """Extract per-group and per-label surfaces from an image or a labelmap.
+
+        The surface and tetrahedra options come from this workflow's ``set_*``
+        methods.
 
         Args:
             input_image: CT image to segment.  Give this or *labelmap_image*.
             anatomy_groups: Subset of the taxonomy's groups to process.
                 ``None`` (default) processes all of them.  Valid names are given
                 by :attr:`anatomy_groups`.
-            surface_reduction_rate: Fraction in ``[0, 1)`` of each surface's
-                triangles to remove by ACVD remeshing.  ``0.0`` (default) keeps
-                them all, and only then do neighboring surfaces share their
-                walls exactly; see
-                :meth:`ProcessSurfaceMesh.extract_label_surfaces`.
-            extract_label_surfaces: Also extract one surface per structure
-                (label) of the processed groups, e.g. ``left_ventricle`` and
-                ``right_ventricle`` separately within ``heart``.
             labelmap_image: Labelmap produced by this workflow's segmenter, used
                 in place of segmenting *input_image*.
-            extract_group_surfaces: Extract one surface per group (default).
             groups: Group name → label ids, each extracted as one surface.
                 ``None`` uses the processed taxonomy groups.  The groups must not
                 share a label.
-            isotropic_spacing_mm: Grid pitch the surfaces are contoured on,
-                which sets their triangle count.  ``None`` uses the labelmap's
-                finest spacing.
-            smoothing_iterations: Taubin smoothing iterations (0 disables).
-            tetrahedra_element_size_mm: When set, also build a tetrahedral mesh
-                of every surface at this element size, relaxed onto the surface.
 
         Returns:
             ``dict`` with the following keys:
@@ -233,6 +317,12 @@ class WorkflowConvertImageToVTK(MONAIPhysioBase):
                 *groups* share a label.
         """
         self.log_section("STARTING IMAGE TO VTK WORKFLOW")
+        surface_reduction_rate = self.surface_reduction_rate
+        extract_label_surfaces = self.extract_label_surfaces
+        extract_group_surfaces = self.extract_group_surfaces
+        isotropic_spacing_mm = self.isotropic_spacing_mm
+        smoothing_iterations = self.smoothing_iterations
+        tetrahedra_element_size_mm = self.tetrahedra_element_size_mm
 
         if (input_image is None) == (labelmap_image is None):
             raise ValueError("Give exactly one of input_image and labelmap_image")

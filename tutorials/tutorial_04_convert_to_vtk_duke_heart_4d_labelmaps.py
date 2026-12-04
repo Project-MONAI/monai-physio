@@ -132,13 +132,17 @@ def convert_frame(
     stem = frame_stem(labelmap_file)
 
     labelmap = itk.imread(str(labelmap_file))
+    workflow.set_extract_label_surfaces(full)
+    workflow.set_isotropic_spacing_mm(DUKE_HEART_4D_LABELMAPS.surface_spacing_mm)
+    workflow.set_smoothing_iterations(
+        DUKE_HEART_4D_LABELMAPS.surface_smoothing_iterations
+    )
+    workflow.set_tetrahedra_element_size_mm(
+        DUKE_HEART_4D_LABELMAPS.mesh_element_size_mm
+    )
     result = workflow.process(
         labelmap_image=labelmap,
         groups=DUKE_HEART_4D_LABELMAPS.surface_groups(labelmap),
-        extract_label_surfaces=full,
-        isotropic_spacing_mm=DUKE_HEART_4D_LABELMAPS.surface_spacing_mm,
-        smoothing_iterations=DUKE_HEART_4D_LABELMAPS.surface_smoothing_iterations,
-        tetrahedra_element_size_mm=DUKE_HEART_4D_LABELMAPS.mesh_element_size_mm,
     )
     if whole_heart not in result["surfaces"]:
         workflow.log_warning("%s: no whole-heart surface; skipping", labelmap_file.name)

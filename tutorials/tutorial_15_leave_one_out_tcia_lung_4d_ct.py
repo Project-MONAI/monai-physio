@@ -476,12 +476,14 @@ if __name__ == "__main__":
         surface_file, labelmap_file = shared_segmentation_files(case_id)
         if not (surface_file.exists() and labelmap_file.exists()):
             logger.log_info("Segmenting %s %s", case_id, reference_phase)
+            segmentation_workflow.set_surface_reduction_rate(
+                TCIA_LUNG_4D_CT.surface_reduction_rate
+            )
+            segmentation_workflow.set_extract_label_surfaces(True)
+            segmentation_workflow.set_extract_group_surfaces(False)
             segmentation_result = segmentation_workflow.process(
                 input_image=itk.imread(str(case_phase_file(case_id, reference_phase))),
                 anatomy_groups=[TCIA_LUNG_4D_CT.anatomy_group],
-                surface_reduction_rate=TCIA_LUNG_4D_CT.surface_reduction_rate,
-                extract_label_surfaces=True,
-                extract_group_surfaces=False,
             )
             WorkflowConvertImageToVTK.save_combined_surfaces(
                 segmentation_result["label_surfaces"], str(surface_file)

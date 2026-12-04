@@ -174,11 +174,11 @@ Examples
                 args.segmentation_method, contrast=args.contrast
             ),
         )
+        workflow.set_surface_reduction_rate(args.surface_reduction_rate)
+        workflow.set_extract_label_surfaces(args.output_mode == "label")
         result = workflow.process(
             input_image=input_image,
             anatomy_groups=args.anatomy_groups,
-            surface_reduction_rate=args.surface_reduction_rate,
-            extract_label_surfaces=(args.output_mode == "label"),
         )
     except (ValueError, RuntimeError, OSError) as exc:
         print(f"Error during workflow: {exc}")

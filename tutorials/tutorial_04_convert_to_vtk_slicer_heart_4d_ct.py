@@ -76,10 +76,10 @@ if __name__ == "__main__":
         ),
         log_level=log_level,
     )
+    workflow.set_surface_reduction_rate(SLICER_HEART_4D_CT.surface_reduction_rate)
+    workflow.set_extract_label_surfaces(True)
     result = workflow.process(
         input_image=ct_image,
-        surface_reduction_rate=SLICER_HEART_4D_CT.surface_reduction_rate,
-        extract_label_surfaces=True,
     )
 
     # Result saving

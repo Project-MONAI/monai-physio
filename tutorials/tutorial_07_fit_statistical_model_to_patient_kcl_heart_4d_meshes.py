@@ -108,10 +108,12 @@ if __name__ == "__main__":
     heart_surface_file = output_dir / f"{project_name}_heart_surface.vtp"
     heart_labelmap_file = output_dir / f"{project_name}_heart_labelmap.nii.gz"
     if not (heart_surface_file.exists() and heart_labelmap_file.exists()):
+        segmentation_workflow.set_surface_reduction_rate(
+            KCL_HEART_4D_MESHES.surface_reduction_rate
+        )
         segmentation_result = segmentation_workflow.process(
             input_image=patient_image,
             anatomy_groups=[KCL_HEART_4D_MESHES.anatomy_group],
-            surface_reduction_rate=KCL_HEART_4D_MESHES.surface_reduction_rate,
         )
         segmentation_result["surfaces"][KCL_HEART_4D_MESHES.anatomy_group].save(
             str(heart_surface_file)

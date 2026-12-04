@@ -214,13 +214,16 @@ if __name__ == "__main__":
     # DUKE_HEART_4D_LABELMAPS.whole_heart_surface, which would read Tutorial
     # 4's file and so leave this step's cost out of the from-scratch
     # runtimes.
-    heart_surface = WorkflowConvertImageToVTK(
+    vtk_workflow = WorkflowConvertImageToVTK(
         DUKE_HEART_4D_LABELMAPS.segmenter(test_mode, log_level), log_level=log_level
-    ).process(
+    )
+    vtk_workflow.set_isotropic_spacing_mm(DUKE_HEART_4D_LABELMAPS.surface_spacing_mm)
+    vtk_workflow.set_smoothing_iterations(
+        DUKE_HEART_4D_LABELMAPS.surface_smoothing_iterations
+    )
+    heart_surface = vtk_workflow.process(
         labelmap_image=reference_labelmap,
         groups=DUKE_HEART_4D_LABELMAPS.surface_groups(reference_labelmap),
-        isotropic_spacing_mm=DUKE_HEART_4D_LABELMAPS.surface_spacing_mm,
-        smoothing_iterations=DUKE_HEART_4D_LABELMAPS.surface_smoothing_iterations,
     )["surfaces"][DUKE_HEART_4D_LABELMAPS.whole_heart_name]
     heart_surface.save(str(output_dir / f"{case_id}_heart_surface.vtp"))
     step_start = _record_step(step_times_s, "contour_reference", step_start)
