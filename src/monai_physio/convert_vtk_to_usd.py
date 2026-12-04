@@ -236,7 +236,7 @@ class ConvertVTKToUSD(MONAIPhysioBase):
             frames_per_second=frames_per_second,
         )
 
-        self.logger.info(
+        self.log_info(
             f"Initialized converter with {len(input_polydata)} time steps, "
             f"mask_ids={'enabled' if mask_ids else 'disabled'}, "
             f"separate_by='{separate_by}'"
@@ -485,7 +485,7 @@ class ConvertVTKToUSD(MONAIPhysioBase):
                         )
                         cast(list[int], meta["present_in_steps"]).append(time_idx)
 
-        self.logger.debug(f"Found {len(available_arrays)} data arrays")
+        self.log_debug(f"Found {len(available_arrays)} data arrays")
         return available_arrays
 
     def set_colormap(
@@ -515,7 +515,7 @@ class ConvertVTKToUSD(MONAIPhysioBase):
         self.colormap = colormap
         self.intensity_range = intensity_range
 
-        self.logger.info(
+        self.log_info(
             f"Colormap configured: array='{color_by_array}', "
             f"colormap='{colormap}', range={intensity_range}"
         )
@@ -591,7 +591,7 @@ class ConvertVTKToUSD(MONAIPhysioBase):
 
         # Invalidate cached MeshData so convert() picks up the new array.
         self._cached_mesh_data = None
-        self.logger.info(
+        self.log_info(
             "Computed %s from %s on %d input mesh(es)",
             output_name,
             stress_array_name,
@@ -648,7 +648,7 @@ class ConvertVTKToUSD(MONAIPhysioBase):
         if compute_normals is not None:
             self.settings.compute_normals = compute_normals
 
-        self.logger.info(
+        self.log_info(
             f"Converting {len(self.input_polydata)} meshes to {output_usd_file}"
         )
 
@@ -656,7 +656,7 @@ class ConvertVTKToUSD(MONAIPhysioBase):
         output_path = Path(output_usd_file)
         if output_path.exists():
             output_path.unlink()
-            self.logger.debug(f"Removed existing file: {output_path}")
+            self.log_debug(f"Removed existing file: {output_path}")
 
         # USD caches layers globally by identifier, so a prior call in the
         # same Python session can block CreateNew even after the file is
@@ -705,11 +705,11 @@ class ConvertVTKToUSD(MONAIPhysioBase):
         # Add a framing camera with tight near-clip so Omniverse Kit and other
         # USD viewers can zoom close without geometry vanishing.
         if add_framing_camera(stage) is None:
-            self.logger.debug("Skipped framing camera: no stage bounds available")
+            self.log_debug("Skipped framing camera: no stage bounds available")
 
         # Save stage
         stage.Save()
-        self.logger.info(f"Saved USD file: {output_path}")
+        self.log_info(f"Saved USD file: {output_path}")
 
         return stage
 
@@ -721,7 +721,7 @@ class ConvertVTKToUSD(MONAIPhysioBase):
         mesh_converter: UsdMeshConverter,
     ) -> None:
         """Convert all meshes as a single mesh (or split by connectivity/cell_type)."""
-        self.logger.debug("Converting mesh(es), separate_by='%s'", self.separate_by)
+        self.log_debug("Converting mesh(es), separate_by='%s'", self.separate_by)
 
         # Reuse pre-converted data built during topology validation in from_files();
         # fall back to computing fresh when called without the file-based factory.
@@ -791,7 +791,7 @@ class ConvertVTKToUSD(MONAIPhysioBase):
 
         Used when multiple files don't match a time-series pattern.
         """
-        self.logger.debug(
+        self.log_debug(
             "Static merge: writing %d mesh(es) as separate prims",
             len(self.input_polydata),
         )
@@ -828,7 +828,7 @@ class ConvertVTKToUSD(MONAIPhysioBase):
         """Convert meshes split by anatomical labels."""
         mask_ids = self.mask_ids
         assert mask_ids is not None
-        self.logger.debug(f"Converting with {len(mask_ids)} anatomical labels")
+        self.log_debug(f"Converting with {len(mask_ids)} anatomical labels")
 
         # Extract labeled meshes for each time step
         labeled_meshes_by_time = []
@@ -847,7 +847,7 @@ class ConvertVTKToUSD(MONAIPhysioBase):
 
         # Convert each label separately
         for label_name in sorted(all_labels):
-            self.logger.debug(f"Processing label: {label_name}")
+            self.log_debug(f"Processing label: {label_name}")
 
             # Collect mesh data for this label across time, tracking which
             # original frame indices contribute so time codes stay aligned.
@@ -859,7 +859,7 @@ class ConvertVTKToUSD(MONAIPhysioBase):
                     label_frame_indices.append(time_idx)
                 else:
                     # Label not present in this time step - skip
-                    self.logger.warning(f"Label '{label_name}' missing in time step")
+                    self.log_warning(f"Label '{label_name}' missing in time step")
 
             if not label_mesh_sequence:
                 continue
@@ -1088,7 +1088,7 @@ class ConvertVTKToUSD(MONAIPhysioBase):
         try:
             cmap = colormaps[cmap_name]
         except KeyError:
-            self.logger.warning(
+            self.log_warning(
                 f"Colormap '{self.colormap}' not found, falling back to 'viridis'"
             )
             cmap = colormaps["viridis"]

@@ -962,3 +962,32 @@ result = workflow.process(labelmap, inflow_m3_s=inflow, inflow_interval_s=dt)
 
 **Automated conversion:** None needed; move each keyword (and the two
 positional label arguments) to the setter of the same name.
+
+## MONAIPhysioBase logging - each object's log_level is honored
+
+**Change:** every object now logs at its own `log_level`. Before, the first
+object constructed set the level of the shared `MONAIPhysio` logger and later
+objects' `log_level` was ignored. `MONAIPhysioBase.set_log_level` is now a
+floor on every object: raising it still silences messages below it, but
+lowering it no longer makes an object log below its own `log_level`.
+
+**Why:** a caller can quiet one noisy object, or debug one stage, without
+changing every other object's output, and the result no longer depends on
+which object happened to be constructed first.
+
+**Before**
+
+```python
+workflow = WorkflowInferMovement(inference_workflow)
+MONAIPhysioBase.set_log_level(logging.DEBUG)  # every object logged DEBUG
+```
+
+**After**
+
+```python
+workflow = WorkflowInferMovement(inference_workflow, log_level=logging.DEBUG)
+MONAIPhysioBase.set_log_level(logging.DEBUG)  # only lowers the floor
+```
+
+**Automated conversion:** None needed; pass `log_level` to each object that
+should log below INFO.

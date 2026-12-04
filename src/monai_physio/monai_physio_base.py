@@ -190,8 +190,10 @@ class MONAIPhysioBase:
         for handler in list(cls._shared_logger.handlers):
             if handler.get_name() == cls._HANDLER_NAME:
                 cls._shared_logger.removeHandler(handler)
+        # By class name: a filter from before a reload is an instance of the
+        # previous ClassNameFilter class object.
         for old_filter in list(cls._shared_logger.filters):
-            if isinstance(old_filter, ClassNameFilter):
+            if type(old_filter).__name__ == ClassNameFilter.__name__:
                 cls._shared_logger.removeFilter(old_filter)
 
         # On the logger rather than a handler, so it also applies to messages

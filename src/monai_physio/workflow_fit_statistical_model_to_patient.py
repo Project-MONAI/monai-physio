@@ -228,6 +228,24 @@ class WorkflowFitStatisticalModelToPatient(MONAIPhysioBase):
         # affine + warp, no ICON at all)
         self.l2l_deformable_engine: str = "icon"
 
+        # Stage 1.5: PCA registration (optional; enable via set_use_pca_registration(True, pca_model, number_of_pca_components))
+        self.use_pca_registration = False
+        self.pca_model: Optional[dict[str, Any]] = None
+        self.number_of_pca_components: int = 0
+        self.use_surface: bool = False
+
+        # Stage 2: Labelmap-to-labelmap registration
+        self.use_l2l_registration = True
+
+        # Stage 3: Labelmap-to-image registration (disabled by default; enable via set_use_labelmap_to_image_registration(True, template_labelmap, ...))
+        self.use_l2i_registration = False
+
+        self.use_icon_registration_refinement = False
+
+        self._clear_results()
+
+    def _clear_results(self) -> None:
+        """Forget the previous patient's stage results; prepare_patient calls this."""
         # Stage 1: ICP alignment results
         self.icp_registrar: Optional[RegisterModelsICPITK] = None
         self.icp_fixed_to_moving_transform: Optional[itk.Transform] = None
@@ -236,34 +254,26 @@ class WorkflowFitStatisticalModelToPatient(MONAIPhysioBase):
         self.icp_template_model_surface: Optional[pv.PolyData] = None
         self.icp_template_labelmap: Optional[itk.Image] = None
 
-        # Stage 1.5: PCA registration results (optional; enable via set_use_pca_registration(True, pca_model, number_of_pca_components))
-        self.use_pca_registration = False
+        # Stage 1.5: PCA registration results
         self.pca_registrar: Optional[RegisterModelsPCA] = None
         self.pca_moving_to_fixed_transform: Optional[itk.Transform] = None
         self.pca_fixed_to_moving_transform: Optional[itk.Transform] = None
-        self.pca_model: Optional[dict[str, Any]] = None
-        self.number_of_pca_components: int = 0
         self.pca_coefficients: Optional[np.ndarray] = None
         self.pca_template_model: Optional[pv.DataSet] = None
         self.pca_template_model_surface: Optional[pv.PolyData] = None
         self.pca_template_labelmap: Optional[itk.Image] = None
-        self.use_surface: bool = False
 
         # Stage 2: Labelmap-to-labelmap registration results
-        self.use_l2l_registration = True
         self.l2l_moving_to_fixed_transform: Optional[itk.Transform] = None
         self.l2l_fixed_to_moving_transform: Optional[itk.Transform] = None
         self.l2l_template_model_surface: Optional[pv.PolyData] = None
         self.l2l_template_labelmap: Optional[itk.Image] = None
 
-        # Stage 3: Labelmap-to-image registration results (disabled by default; enable via set_use_labelmap_to_image_registration(True, template_labelmap, ...))
-        self.use_l2i_registration = False
+        # Stage 3: Labelmap-to-image registration results
         self.l2i_moving_to_fixed_transform: Optional[itk.Transform] = None
         self.l2i_fixed_to_moving_transform: Optional[itk.Transform] = None
         self.l2i_template_model_surface: Optional[pv.PolyData] = None
         self.l2i_template_labelmap: Optional[itk.Image] = None
-
-        self.use_icon_registration_refinement = False
 
         # Final result
         self.fitted_reference_model: Optional[pv.DataSet] = None
@@ -356,6 +366,7 @@ class WorkflowFitStatisticalModelToPatient(MONAIPhysioBase):
             patient_image is None or patient_labelmap is None
         ):
             raise ValueError("Fitting crop requires patient_image and patient_labelmap")
+        self._clear_results()
         self.original_patient_image = patient_image
         self._custom_fitting_grid = (
             fitting_crop_margin_mm is not None or fitting_spacing_mm is not None

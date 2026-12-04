@@ -232,3 +232,33 @@ def test_caller_handler_survives_logger_initialization(
     assert [record.getMessage() for record in records] == [
         "ProgressTest stage 0.100 -> file.vtp"
     ]
+
+
+def test_converter_honors_its_own_level(fresh_logger: logging.Logger) -> None:
+    """ConvertVTKToUSD logs through the per-object level, not the raw logger."""
+    import pyvista as pv
+
+    from monai_physio import ConvertVTKToUSD
+
+    collector = _Collect()
+    fresh_logger.addHandler(collector)
+    ConvertVTKToUSD("quiet", [pv.Sphere()], log_level=logging.CRITICAL)
+    assert collector.messages == []
+    ConvertVTKToUSD("chatty", [pv.Sphere()], log_level=logging.INFO)
+    assert any("Initialized converter" in m for m in collector.messages)
+
+
+def test_initialization_removes_a_class_filter_from_before_a_reload(
+    fresh_logger: logging.Logger,
+) -> None:
+    """A filter of an earlier ClassNameFilter class object is still replaced."""
+
+    class ClassNameFilter(logging.Filter):  # what a module reload leaves behind
+        def filter(self, record: logging.LogRecord) -> bool:
+            return False
+
+    fresh_logger.addFilter(ClassNameFilter())
+    collector = _Collect()
+    fresh_logger.addHandler(collector)
+    MONAIPhysioBase(class_name="Obj").log_info("kept")
+    assert collector.messages == ["Obj kept"]

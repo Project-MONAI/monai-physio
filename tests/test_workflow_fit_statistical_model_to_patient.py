@@ -656,3 +656,21 @@ def test_clamped_component_count_reaches_the_pca_registrar(
         workflow.register_model_to_model_pca()
 
     assert captured["pca_number_of_modes"] == 2
+
+
+def test_prepare_patient_clears_the_previous_patients_results() -> None:
+    """A reused workflow does not apply one patient's PCA fit to the next."""
+    image = itk.image_from_array(np.zeros((3, 3, 3), dtype=np.float32))
+    model = pv.PolyData(np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]]))
+    workflow = WorkflowFitStatisticalModelToPatient(template_model=model)
+    workflow.prepare_patient(patient_models=[model], patient_image=image)
+    workflow.pca_coefficients = np.ones(2)
+    workflow.icp_moving_to_fixed_transform = itk.AffineTransform[itk.D, 3].New()
+    workflow.fitted_reference_model = model
+
+    workflow.prepare_patient(patient_models=[model], patient_image=image)
+
+    assert workflow.pca_coefficients is None
+    assert workflow.pca_registrar is None
+    assert workflow.icp_moving_to_fixed_transform is None
+    assert workflow.fitted_reference_model is None
