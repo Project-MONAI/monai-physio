@@ -286,15 +286,16 @@ if __name__ == "__main__":
         registration_method = TCIA_LUNG_4D_CT.registrar(test_mode, log_level=log_level)
 
         reg_workflow = WorkflowReconstruct4D(
-            time_series_images=time_series,
-            reference_image=reference_image,
-            reference_time_frame=phase_ids.index(reference_phase),
-            register_reference_time_frame_to_reference_image=False,
             registration_method=registration_method,
             log_level=log_level,
         )
+        reg_workflow.set_register_reference_time_frame_to_reference_image(False)
         reg_workflow.set_modality("ct")
-        reg_result = reg_workflow.process()
+        reg_result = reg_workflow.process(
+            time_series_images=time_series,
+            reference_image=reference_image,
+            reference_time_frame=phase_ids.index(reference_phase),
+        )
 
         # Step 4: warp the fitted SSM surface to every respiratory phase
         phase_outputs = []

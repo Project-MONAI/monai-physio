@@ -764,13 +764,14 @@ Inner API usage
       registration_method = SLICER_HEART_4D_CT.registrar(test_mode, log_level=log_level)
 
       workflow = WorkflowReconstruct4D(
-          time_series_images=time_series,
-          reference_image=reference_image,
-          reference_time_frame=reference_time_frame,
           registration_method=registration_method,
       )
       workflow.set_modality("ct")
-      result = workflow.process()
+      result = workflow.process(
+          time_series_images=time_series,
+          reference_image=reference_image,
+          reference_time_frame=reference_time_frame,
+      )
 
 Run
    .. code-block:: bash
@@ -1148,11 +1149,13 @@ Inner API usage
       fit_workflow.set_use_pca_registration(True, pca_model=pca_model)
 
       reg_workflow = WorkflowReconstruct4D(
+          registration_method=registration_method,
+      )
+      reg_workflow.set_register_reference_time_frame_to_reference_image(False)
+      reg_workflow.prepare_series(
           time_series_images=time_series,
           reference_image=reference_image,
           reference_time_frame=phase_ids.index(reference_phase),
-          register_reference_time_frame_to_reference_image=False,
-          registration_method=registration_method,
       )
 
 Run

@@ -803,3 +803,48 @@ workflow.set_mask_dilation_mm(15.0)
 
 **Automated conversion:** None needed; move each keyword to the setter of the
 same name.
+
+## WorkflowReconstruct4D - series to process()
+
+**Change:** `WorkflowReconstruct4D(registration_method=None, log_level=...)`.
+The series moves to `process(time_series_images, reference_image,
+reference_time_frame=0, fixed_mask=None, moving_masks=None)`, replacing the
+constructor arguments and `set_fixed_mask` / `set_moving_masks`. To run the
+stages one by one (`register_time_series`, `reconstruct_time_series`), call
+`prepare_series(...)` with the same arguments first; `process` calls it
+itself. `register_reference_time_frame_to_reference_image` moved to
+`set_register_reference_time_frame_to_reference_image`. The other setters
+(`set_modality`, `set_mask_dilation_mm`, `set_composite_mode`,
+`set_upsample_to_fixed_resolution`) are unchanged.
+
+**Why:** a workflow configured with a registrar and options now reconstructs
+any number of series, and the masks travel with the series they belong to.
+
+**Before**
+
+```python
+workflow = WorkflowReconstruct4D(
+    time_series_images=frames,
+    reference_image=reference,
+    reference_time_frame=7,
+    register_reference_time_frame_to_reference_image=False,
+)
+workflow.set_fixed_mask(mask)
+result = workflow.process()
+```
+
+**After**
+
+```python
+workflow = WorkflowReconstruct4D()
+workflow.set_register_reference_time_frame_to_reference_image(False)
+result = workflow.process(
+    time_series_images=frames,
+    reference_image=reference,
+    reference_time_frame=7,
+    fixed_mask=mask,
+)
+```
+
+**Automated conversion:** None needed; move the series and masks to
+`process()` (or `prepare_series()`).

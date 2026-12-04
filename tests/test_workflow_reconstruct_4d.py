@@ -21,7 +21,8 @@ def _small_image() -> itk.Image:
 
 def test_default_registration_method_is_greedy() -> None:
     """Omitting registration_method defaults to RegisterImagesGreedy."""
-    workflow = WorkflowReconstruct4D(
+    workflow = WorkflowReconstruct4D()
+    workflow.prepare_series(
         time_series_images=[_small_image(), _small_image()],
         reference_image=_small_image(),
     )
@@ -32,8 +33,6 @@ def test_registration_method_rejects_wrong_type() -> None:
     """A non-RegisterImagesBase registration_method raises TypeError."""
     with pytest.raises(TypeError, match="registration_method must be"):
         WorkflowReconstruct4D(
-            time_series_images=[_small_image(), _small_image()],
-            reference_image=_small_image(),
             registration_method="ICON",  # type: ignore[arg-type]
         )
 
@@ -42,9 +41,11 @@ def test_caller_supplied_instance_is_used_as_is() -> None:
     """A caller-supplied registration_method instance is stored unmodified."""
     registrar: RegisterImagesBase = RegisterImagesICON()
     workflow = WorkflowReconstruct4D(
+        registration_method=registrar,
+    )
+    workflow.prepare_series(
         time_series_images=[_small_image(), _small_image()],
         reference_image=_small_image(),
-        registration_method=registrar,
     )
     assert workflow.registrar.registrar is registrar
 
@@ -57,7 +58,8 @@ def test_percentile_reconstruction(
     """Synthetic 3-cubed images test cached and direct percentile reconstruction."""
     images = [itk.image_from_array(np.full((3, 3, 3), v, np.float32)) for v in (20, 30)]
     reference = itk.image_from_array(np.full((3, 3, 3), 10, np.float32))
-    workflow = WorkflowReconstruct4D(images, reference)
+    workflow = WorkflowReconstruct4D()
+    workflow.prepare_series(images, reference)
     assert workflow.composite_mode == "reference"
     assert workflow.composite_percentile == 95.0
     if percentile == 95.0:
@@ -88,6 +90,6 @@ def test_percentile_reconstruction(
 @pytest.mark.parametrize("percentile", [-1.0, 101.0, np.nan, np.inf, -np.inf])
 def test_percentile_configuration_rejects_invalid_values(percentile: float) -> None:
     """Invalid percentiles fail at configuration time on synthetic 3-cubed images."""
-    workflow = WorkflowReconstruct4D([_small_image()], _small_image())
+    workflow = WorkflowReconstruct4D()
     with pytest.raises(ValueError, match="percentile"):
         workflow.set_composite_mode("percentile", percentile=percentile)

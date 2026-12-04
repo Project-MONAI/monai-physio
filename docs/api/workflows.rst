@@ -202,14 +202,15 @@ Statistical Shape Modeling
 
    time_series_images = [itk.imread(f"phase_{idx:02d}.mha") for idx in range(10)]
    workflow = WorkflowReconstruct4D(
-       time_series_images=time_series_images,
-       reference_image=time_series_images[0],
-       reference_time_frame=0,
        registration_method=RegisterImagesGreedyICON(),
    )
 
    workflow.set_modality("ct")
-   result = workflow.process()
+   result = workflow.process(
+       time_series_images=time_series_images,
+       reference_image=time_series_images[0],
+       reference_time_frame=0,
+   )
 
 Finetune ICON Registration
 ==========================

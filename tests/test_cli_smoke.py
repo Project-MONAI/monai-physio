@@ -72,7 +72,7 @@ def test_reconstruction_cli_percentile(
     image = itk.image_from_array(np.zeros((3, 3, 3), np.float32))
     monkeypatch.setattr(itk, "imread", lambda *args, **kwargs: image)
 
-    def process(workflow: WorkflowReconstruct4D) -> dict[str, Any]:
+    def process(workflow: WorkflowReconstruct4D, **kwargs: Any) -> dict[str, Any]:
         assert workflow.composite_mode == "percentile"
         assert workflow.composite_percentile == float(percentile or 95)
         return {"reconstructed_images": []}

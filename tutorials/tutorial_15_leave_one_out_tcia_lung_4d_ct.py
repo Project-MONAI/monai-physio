@@ -522,19 +522,20 @@ if __name__ == "__main__":
                     "Registering %d phases of %s", len(phase_files), case_id
                 )
                 reg_workflow = WorkflowReconstruct4D(
-                    time_series_images=[itk.imread(str(path)) for path in phase_files],
-                    reference_image=itk.imread(
-                        str(case_phase_file(case_id, reference_phase))
-                    ),
-                    reference_time_frame=phase_ids.index(reference_phase),
-                    register_reference_time_frame_to_reference_image=False,
                     registration_method=TCIA_LUNG_4D_CT.registrar(
                         False, log_level=log_level
                     ),
                     log_level=log_level,
                 )
+                reg_workflow.set_register_reference_time_frame_to_reference_image(False)
                 reg_workflow.set_modality("ct")
-                reg_result = reg_workflow.process()
+                reg_result = reg_workflow.process(
+                    time_series_images=[itk.imread(str(path)) for path in phase_files],
+                    reference_image=itk.imread(
+                        str(case_phase_file(case_id, reference_phase))
+                    ),
+                    reference_time_frame=phase_ids.index(reference_phase),
+                )
                 for phase_index, destination in enumerate(wanted):
                     itk.transformwrite(
                         reg_result["fixed_to_moving_transforms"][phase_index],

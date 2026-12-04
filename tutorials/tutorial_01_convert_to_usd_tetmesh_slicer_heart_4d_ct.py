@@ -347,14 +347,19 @@ if __name__ == "__main__":
 
     # Registration and per-phase tetmesh warping
 
-    fixed_to_moving_transforms = WorkflowReconstruct4D(
+    recon_workflow = WorkflowReconstruct4D(
+        registration_method=registration_method,
+        log_level=log_level,
+    )
+    recon_workflow.set_register_reference_time_frame_to_reference_image(False)
+    recon_workflow.prepare_series(
         time_series_images=time_series_images,
         reference_image=reference_image,
         reference_time_frame=reference_index,
-        register_reference_time_frame_to_reference_image=False,
-        registration_method=registration_method,
-        log_level=log_level,
-    ).register_time_series()["fixed_to_moving_transforms"]
+    )
+    fixed_to_moving_transforms = recon_workflow.register_time_series()[
+        "fixed_to_moving_transforms"
+    ]
 
     tetmesh_files: dict[str, list[Path]] = {}
     usd_files: dict[str, Path] = {}
