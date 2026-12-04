@@ -51,14 +51,18 @@ def fit_inputs(
 
 
 def _workflow(fit_inputs: FitInputs) -> WorkflowFitStatisticalModelToPatient:
-    template, patient, pca_model, patient_image = fit_inputs
-    workflow = WorkflowFitStatisticalModelToPatient(
-        template_model=template, patient_models=[patient], patient_image=patient_image
-    )
+    template, _, pca_model, _ = fit_inputs
+    workflow = WorkflowFitStatisticalModelToPatient(template_model=template)
     workflow.set_use_pca_registration(
         True, pca_model=pca_model, number_of_pca_components=1, use_surface=True
     )
     return workflow
+
+
+def _patient(fit_inputs: FitInputs) -> dict[str, Any]:
+    """The process() arguments naming the patient of ``fit_inputs``."""
+    _, patient, _, patient_image = fit_inputs
+    return {"patient_models": [patient], "patient_image": patient_image}
 
 
 def _check_progress(calls: list[tuple[float, str]], stages: list[str]) -> None:
@@ -80,7 +84,7 @@ def test_fit_progress_with_greedy_deformable(
     workflow.set_progress_callback(
         lambda fraction, message: calls.append((fraction, message))
     )
-    workflow.process()
+    workflow.process(**_patient(fit_inputs))
 
     _check_progress(calls, ["ICP", "PCA", "Labelmap-to-labelmap", "Apply transforms"])
     messages = [message for _, message in calls]
@@ -97,7 +101,7 @@ def test_fit_progress_reports_icon_steps_without_printing(
     workflow.set_progress_callback(
         lambda fraction, message: calls.append((fraction, message))
     )
-    workflow.process()
+    workflow.process(**_patient(fit_inputs))
 
     _check_progress(calls, ["ICP", "PCA", "Labelmap-to-labelmap", "Apply transforms"])
     messages = [message for _, message in calls]
@@ -116,7 +120,7 @@ def test_omitting_the_callback_changes_nothing(
         workflow = _workflow(fit_inputs)
         workflow.set_use_labelmap_to_labelmap_registration(False)
         workflow.set_progress_callback(callback)
-        results.append(workflow.process())
+        results.append(workflow.process(**_patient(fit_inputs)))
 
     without, with_callback = results
     assert np.array_equal(

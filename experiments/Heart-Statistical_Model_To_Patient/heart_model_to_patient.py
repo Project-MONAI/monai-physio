@@ -134,6 +134,8 @@ if __name__ == "__main__":
         pca_model = json.load(f)
     registrar = WorkflowFitStatisticalModelToPatient(
         template_model=template_model,
+    )
+    registrar.prepare_patient(
         patient_models=[patient_model],
         patient_image=patient_image,
     )

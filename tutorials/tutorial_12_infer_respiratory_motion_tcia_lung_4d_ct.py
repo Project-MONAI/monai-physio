@@ -250,13 +250,8 @@ if __name__ == "__main__":
     # Keep reference_image at its original resolution for the motion warp.
     fit_workflow = WorkflowFitStatisticalModelToPatient(
         template_model=pca_mean_surface,
-        patient_models=[lung_surface],
-        patient_image=reference_image,
         # Only the lungs: every other structure in the segmenter's labelmap
         # would score as on-target in the fit's distance map.
-        patient_labelmap=segmentation_method.create_anatomy_group_labelmaps(
-            lung_labelmap
-        )[TCIA_LUNG_4D_CT.anatomy_group],
         log_level=log_level,
     )
     fit_workflow.set_use_pca_registration(
@@ -267,12 +262,18 @@ if __name__ == "__main__":
     )
     fit_workflow.set_icp_transform_type(TCIA_LUNG_4D_CT.icp_transform_type)
     fit_workflow.set_mask_dilation_mm(TCIA_LUNG_4D_CT.mask_dilation_mm)
-    fit_workflow.set_distancemap_squared_max(TCIA_LUNG_4D_CT.distancemap_squared_max)
+    fit_workflow.set_distance_squared_max(TCIA_LUNG_4D_CT.distancemap_squared_max)
     if use_finetuned_distancemap_weights:
         fit_workflow.set_labelmap_to_labelmap_icon_weights_path(
             str(icon_distancemap_weights_path)
         )
-    fit_result = fit_workflow.process()
+    fit_result = fit_workflow.process(
+        patient_models=[lung_surface],
+        patient_image=reference_image,
+        patient_labelmap=segmentation_method.create_anatomy_group_labelmaps(
+            lung_labelmap
+        )[TCIA_LUNG_4D_CT.anatomy_group],
+    )
 
     pca_coefficients = fit_workflow.pca_coefficients
     assert pca_coefficients is not None

@@ -228,8 +228,6 @@ Examples:
 
         workflow = WorkflowFitStatisticalModelToPatient(
             template_model=template_model,
-            patient_models=patient_models,
-            patient_image=patient_image,
         )
         if args.pca_json is not None:
             with open(args.pca_json, encoding="utf-8") as f:
@@ -262,8 +260,10 @@ Examples:
         # Execute registration workflow
         print("\nStarting registration pipeline...")
         print("=" * 70)
+        workflow.set_use_icon_registration_refinement(args.use_icon_refinement)
         result = workflow.process(
-            use_icon_registration_refinement=args.use_icon_refinement,
+            patient_models=patient_models,
+            patient_image=patient_image,
         )
 
         # Save results

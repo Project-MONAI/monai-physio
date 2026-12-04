@@ -434,9 +434,6 @@ if __name__ == "__main__":
             )
             fit_workflow = WorkflowFitStatisticalModelToPatient(
                 template_model=pca_mean_volume,
-                patient_models=[reference_frame_surface],
-                patient_image=None,
-                patient_labelmap=reference_labelmap,
                 labelmap_interior_object_ids=interior_object_ids,
                 log_level=log_level,
             )
@@ -448,12 +445,16 @@ if __name__ == "__main__":
             )
             fit_workflow.set_icp_transform_type(parameters.icp_transform_type)
             fit_workflow.set_mask_dilation_mm(parameters.mask_dilation_mm)
-            fit_workflow.set_distancemap_squared_max(parameters.distancemap_squared_max)
+            fit_workflow.set_distance_squared_max(parameters.distancemap_squared_max)
             if use_finetuned_weights:
                 fit_workflow.set_labelmap_to_labelmap_icon_weights_path(
                     str(icon_weights_path)
                 )
-            fit_result = fit_workflow.process()
+            fit_result = fit_workflow.process(
+                patient_models=[reference_frame_surface],
+                patient_image=None,
+                patient_labelmap=reference_labelmap,
+            )
 
             pca_coefficients = fit_workflow.pca_coefficients
             assert pca_coefficients is not None

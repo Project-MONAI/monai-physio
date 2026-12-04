@@ -85,7 +85,7 @@ class WorkflowFitStatisticalModelToPatient(MONAIPhysioBase):
         icp_transform_type (str): Alignment the Stage 1 ICP solves for, one of
             "Rigid", "Similarity" or "Affine". It has to match the value the
             statistical model was built with (set via set_icp_transform_type)
-        distancemap_squared_max (Optional[float]): Saturation radius of the
+        distance_squared_max (Optional[float]): Saturation radius of the
             labelmap-to-labelmap distance maps, in squared millimeters. None
             means derive it from mask_dilation_mm as (1.25 * mask_dilation_mm)**2
         transform_tools (ProcessTransforms): Transform utilities
@@ -119,76 +119,47 @@ class WorkflowFitStatisticalModelToPatient(MONAIPhysioBase):
 
     Example:
         >>> # Initialize with minimal parameters (no labelmap; no patient image -> reference created from patient models)
-        >>> registrar = WorkflowFitStatisticalModelToPatient(
-        ...     template_model=heart_model,
-        ...     patient_models=[lv_model, mc_model, rv_model],
-        ... )
+        >>> registrar = WorkflowFitStatisticalModelToPatient(template_model=heart_model)
         >>> registrar.set_mask_dilation_mm(20)
         >>> # To enable PCA registration, call before process():
         >>> # registrar.set_use_pca_registration(True, pca_model=pca_model_dict, number_of_pca_components=10)
         >>> # To enable labelmap-to-image refinement:
         >>> # registrar.set_use_labelmap_to_image_registration(True, template_labelmap, organ_mesh_ids, organ_extra_ids, background_ids)
-        >>> result = registrar.process()
+        >>> result = registrar.process(patient_models=[lv_model, mc_model, rv_model])
     """
 
     def __init__(
         self,
         template_model: pv.DataSet,
-        patient_models: list[pv.DataSet] | None = None,
-        patient_image: Optional[itk.Image] = None,
-        patient_labelmap: Optional[itk.Image] = None,
         template_labelmap: Optional[itk.Image] = None,
         labelmap_interior_object_ids: Optional[list] = None,
         segmentation_method: Optional[SegmentAnatomyBase] = None,
         log_level: int | str = logging.INFO,
-        *,
-        fitting_crop_margin_mm: Optional[float] = None,
-        fitting_spacing_mm: Optional[float] = None,
     ):
         """Initialize the model-to-image-and-model registration pipeline.
 
+        The patient is given to :meth:`process` (or :meth:`prepare_patient`,
+        when the stages are run one by one); options have ``set_*`` methods.
+
         Args:
             template_model: Generic anatomical model to be registered
-            patient_models: List of patient-specific models extracted from imaging
-                data. Typically 3 models for cardiac applications: LV, myocardium, RV.
-            patient_image: Optional patient image providing the target coordinate frame.
-                If None, a reference image is created from the patient model surface
-                via create_reference_image (contour_tools).
-            patient_labelmap: Optional anatomy-specific patient labels for PCA's
-                distance map and, when requested, the fitting crop bounds.
             template_labelmap: Optional labels propagated with the fitted template.
             labelmap_interior_object_ids: Optional list of labelmap IDs that should
                 not be used when computing the distance map since they are interior (surrounded
                 by other objects).
             segmentation_method: Segmentation backend instance used by
-                WorkflowConvertImageToVTK when patient_models is None and
-                patient_image is provided. Defaults to a new
+                WorkflowConvertImageToVTK when a patient is given as an image
+                without models. Defaults to a new
                 :class:`SegmentHeartSimplewareTrimmedBranches` (matches
                 KCL-Heart-Model template extent) when None.
-                Ignored when patient_models is supplied.
             log_level: Logging level (logging.DEBUG, logging.INFO, logging.WARNING).
                 Default: logging.INFO
-            fitting_crop_margin_mm: Optional crop to the nonzero patient_labelmap
-                bounds plus this margin in millimeters, before resampling. Requires
-                a labelmap on the patient image grid. None keeps the full image.
-            fitting_spacing_mm: Optional positive isotropic fitting spacing in
-                millimeters. None preserves the existing finest-spacing behavior.
-                The original CT is retained as ``original_patient_image`` for
-                full-resolution warping. With either fitting option, labelmaps are
-                resampled with nearest-neighbor interpolation before distance maps
-                are constructed. Choose these options for the anatomy and validate
-                fit accuracy; they do not change mesh physical coordinates.
 
         Raises:
             TypeError: If segmentation_method is neither None nor a
                 SegmentAnatomyBase instance.
-            ValueError: For invalid fitting spacing/margin or a crop without a
-                patient image and labelmap on the same grid.
         """
-        # Initialize base class with logging
-        super().__init__(
-            class_name="WorkflowFitStatisticalModelToPatient", log_level=log_level
-        )
+        super().__init__(class_name=self.__class__.__name__, log_level=log_level)
 
         if segmentation_method is not None and not isinstance(
             segmentation_method, SegmentAnatomyBase
@@ -196,24 +167,9 @@ class WorkflowFitStatisticalModelToPatient(MONAIPhysioBase):
             raise TypeError(
                 "segmentation_method must be a SegmentAnatomyBase instance or None"
             )
+        self.segmentation_method = segmentation_method
 
         self.template_model = template_model
-        if fitting_spacing_mm is not None and (
-            not np.isfinite(fitting_spacing_mm) or fitting_spacing_mm <= 0
-        ):
-            raise ValueError("fitting_spacing_mm must be finite and positive")
-        if fitting_crop_margin_mm is not None and (
-            not np.isfinite(fitting_crop_margin_mm) or fitting_crop_margin_mm < 0
-        ):
-            raise ValueError("fitting_crop_margin_mm must be finite and nonnegative")
-        if fitting_crop_margin_mm is not None and (
-            patient_image is None or patient_labelmap is None
-        ):
-            raise ValueError("Fitting crop requires patient_image and patient_labelmap")
-        self.original_patient_image = patient_image
-        self._custom_fitting_grid = (
-            fitting_crop_margin_mm is not None or fitting_spacing_mm is not None
-        )
         self.template_model_surface = template_model.extract_surface(
             algorithm="dataset_surface"
         )
@@ -224,64 +180,24 @@ class WorkflowFitStatisticalModelToPatient(MONAIPhysioBase):
 
         self.labelmap_interior_object_ids: Optional[list] = labelmap_interior_object_ids
 
-        if patient_models is None and patient_image is not None:
-            if segmentation_method is None:
-                segmentation_method = SegmentHeartSimplewareTrimmedBranches(
-                    log_level=log_level
-                )
-            convert_image_to_vtk = WorkflowConvertImageToVTK(
-                segmentation_method=segmentation_method,
-                log_level=log_level,
-            )
-            patient_models_data = convert_image_to_vtk.process(
-                input_image=patient_image,
-                anatomy_groups=["heart"],
-            )
-            patient_models = [patient_models_data["surfaces"]["heart"]]
-        elif patient_models is None:
-            raise ValueError("Either patient_models or patient_image must be provided.")
-        self.patient_models = patient_models
-        patient_models_surfaces = [
-            model.extract_surface(algorithm="dataset_surface")
-            for model in patient_models
-        ]
-        self.combined_patient_model = pv.merge(patient_models_surfaces)
-        self.patient_model_surface = self.combined_patient_model.extract_surface(
-            algorithm="dataset_surface"
-        )
-        self.patient_labelmap = patient_labelmap
-        self._patient_labelmap_source = patient_labelmap
+        # Fitting grid options; each has a set_* method.
+        self.fitting_crop_margin_mm: Optional[float] = None
+        self.fitting_spacing_mm: Optional[float] = None
+
+        # The patient, set by prepare_patient() (process() calls it).
+        self.patient_models: list[pv.DataSet]
+        self.combined_patient_model: pv.PolyData
+        self.patient_model_surface: pv.PolyData
+        self.patient_image: itk.Image
+        self.original_patient_image: Optional[itk.Image] = None
+        self.patient_labelmap: Optional[itk.Image] = None
+        self._patient_labelmap_source: Optional[itk.Image] = None
+        self._custom_fitting_grid = False
 
         # Utilities (needed for create_reference_image when patient_image is None)
         self.transform_tools = ProcessTransforms()
         self.contour_tools = ProcessSurfaceMesh()
         self.labelmap_tools = ProcessLabelmaps()
-
-        if patient_image is not None:
-            self.patient_image = patient_image
-            if fitting_crop_margin_mm is not None:
-                self.patient_image = ProcessImages().crop_to_mask(
-                    patient_image, patient_labelmap, fitting_crop_margin_mm
-                )
-            spacing = np.asarray(patient_image.GetSpacing(), dtype=np.float64)
-            isotropic_spacing = bool(np.allclose(spacing, spacing[0]))
-            if fitting_spacing_mm is not None or not isotropic_spacing:
-                self.patient_image = ProcessImages().make_isotropic_image(
-                    self.patient_image,
-                    spacing=fitting_spacing_mm if fitting_spacing_mm is not None else 0,
-                )
-        else:
-            self.patient_image = self.contour_tools.create_reference_image(
-                mesh=self.patient_model_surface,
-                spatial_resolution=(
-                    fitting_spacing_mm if fitting_spacing_mm is not None else 1.0
-                ),
-                buffer_factor=0.25,
-                ptype=itk.F,
-            )
-
-        if self._custom_fitting_grid and self.patient_labelmap is not None:
-            self.patient_labelmap = self._resample_fitting_labelmap(self.patient_image)
 
         self.registrar_greedy = RegisterImagesGreedy(log_level=self.log_level)
         self.registrar_greedy.set_number_of_iterations([5, 2, 5])
@@ -302,7 +218,7 @@ class WorkflowFitStatisticalModelToPatient(MONAIPhysioBase):
 
         # Parameters for labelmap and mask generation
         self.mask_dilation_mm: float = 10.0  # For binary registration mask generation
-        self.distancemap_squared_max: Optional[float] = None
+        self.distance_squared_max: Optional[float] = None
 
         # Optional finetuned ICON checkpoint for the labelmap-to-labelmap stage
         self.l2l_icon_weights_path: Optional[str] = None
@@ -354,6 +270,152 @@ class WorkflowFitStatisticalModelToPatient(MONAIPhysioBase):
         self.fitted_reference_mesh: Optional[pv.PolyData] = None
         self.fitted_reference_labelmap: Optional[itk.Image] = None
 
+    def set_fitting_crop_margin_mm(
+        self, fitting_crop_margin_mm: Optional[float]
+    ) -> None:
+        """Crop the fitting grid to the patient labelmap's nonzero bounds plus a margin.
+
+        Applied before resampling. It needs a patient image and labelmap on
+        the same grid. With either fitting option, labelmaps are resampled with
+        nearest-neighbor interpolation before distance maps are constructed.
+        Choose the options for the anatomy and validate fit accuracy; they do
+        not change mesh physical coordinates.
+
+        Args:
+            fitting_crop_margin_mm: Margin in millimeters; None (default) keeps
+                the full image.
+
+        Raises:
+            ValueError: If it is negative or not finite.
+        """
+        if fitting_crop_margin_mm is not None and (
+            not np.isfinite(fitting_crop_margin_mm) or fitting_crop_margin_mm < 0
+        ):
+            raise ValueError("fitting_crop_margin_mm must be finite and nonnegative")
+        self.fitting_crop_margin_mm = fitting_crop_margin_mm
+
+    def set_fitting_spacing_mm(self, fitting_spacing_mm: Optional[float]) -> None:
+        """Fit on an isotropic grid of this spacing.
+
+        The original CT is retained as ``original_patient_image`` for
+        full-resolution warping.
+
+        Args:
+            fitting_spacing_mm: Spacing in millimeters; None (default) keeps
+                the finest spacing of the patient image.
+
+        Raises:
+            ValueError: If it is not finite and positive.
+        """
+        if fitting_spacing_mm is not None and (
+            not np.isfinite(fitting_spacing_mm) or fitting_spacing_mm <= 0
+        ):
+            raise ValueError("fitting_spacing_mm must be finite and positive")
+        self.fitting_spacing_mm = fitting_spacing_mm
+
+    def set_use_icon_registration_refinement(
+        self, use_icon_registration_refinement: bool
+    ) -> None:
+        """Apply ICON refinement in the labelmap-to-image stage.
+
+        The labelmap-to-labelmap stage is unaffected.
+
+        Args:
+            use_icon_registration_refinement: Whether to. Default: False
+        """
+        self.use_icon_registration_refinement = use_icon_registration_refinement
+
+    def prepare_patient(
+        self,
+        patient_models: Optional[list[pv.DataSet]] = None,
+        patient_image: Optional[itk.Image] = None,
+        patient_labelmap: Optional[itk.Image] = None,
+    ) -> None:
+        """Set the patient the stages fit to; :meth:`process` calls this first.
+
+        Call it directly only to run the stages one by one.
+
+        Args:
+            patient_models: Patient-specific models extracted from imaging
+                data. Typically 3 models for cardiac applications: LV,
+                myocardium, RV. When None, they are segmented from
+                ``patient_image`` (heart group).
+            patient_image: Optional patient image providing the target
+                coordinate frame. If None, a reference image is created from
+                the patient model surface via create_reference_image.
+            patient_labelmap: Optional anatomy-specific patient labels for
+                PCA's distance map and, when requested, the fitting crop bounds.
+
+        Raises:
+            ValueError: If neither patient_models nor patient_image is given,
+                or a fitting crop is set without a patient image and labelmap.
+        """
+        fitting_crop_margin_mm = self.fitting_crop_margin_mm
+        fitting_spacing_mm = self.fitting_spacing_mm
+        if fitting_crop_margin_mm is not None and (
+            patient_image is None or patient_labelmap is None
+        ):
+            raise ValueError("Fitting crop requires patient_image and patient_labelmap")
+        self.original_patient_image = patient_image
+        self._custom_fitting_grid = (
+            fitting_crop_margin_mm is not None or fitting_spacing_mm is not None
+        )
+
+        if patient_models is None and patient_image is not None:
+            segmentation_method = self.segmentation_method
+            if segmentation_method is None:
+                segmentation_method = SegmentHeartSimplewareTrimmedBranches(
+                    log_level=self.log_level
+                )
+            convert_image_to_vtk = WorkflowConvertImageToVTK(
+                segmentation_method=segmentation_method,
+                log_level=self.log_level,
+            )
+            patient_models_data = convert_image_to_vtk.process(
+                input_image=patient_image,
+                anatomy_groups=["heart"],
+            )
+            patient_models = [patient_models_data["surfaces"]["heart"]]
+        elif patient_models is None:
+            raise ValueError("Either patient_models or patient_image must be provided.")
+        self.patient_models = patient_models
+        patient_models_surfaces = [
+            model.extract_surface(algorithm="dataset_surface")
+            for model in patient_models
+        ]
+        self.combined_patient_model = pv.merge(patient_models_surfaces)
+        self.patient_model_surface = self.combined_patient_model.extract_surface(
+            algorithm="dataset_surface"
+        )
+        self.patient_labelmap = patient_labelmap
+        self._patient_labelmap_source = patient_labelmap
+
+        if patient_image is not None:
+            self.patient_image = patient_image
+            if fitting_crop_margin_mm is not None:
+                self.patient_image = ProcessImages().crop_to_mask(
+                    patient_image, patient_labelmap, fitting_crop_margin_mm
+                )
+            spacing = np.asarray(patient_image.GetSpacing(), dtype=np.float64)
+            isotropic_spacing = bool(np.allclose(spacing, spacing[0]))
+            if fitting_spacing_mm is not None or not isotropic_spacing:
+                self.patient_image = ProcessImages().make_isotropic_image(
+                    self.patient_image,
+                    spacing=fitting_spacing_mm if fitting_spacing_mm is not None else 0,
+                )
+        else:
+            self.patient_image = self.contour_tools.create_reference_image(
+                mesh=self.patient_model_surface,
+                spatial_resolution=(
+                    fitting_spacing_mm if fitting_spacing_mm is not None else 1.0
+                ),
+                buffer_factor=0.25,
+                ptype=itk.F,
+            )
+
+        if self._custom_fitting_grid and self.patient_labelmap is not None:
+            self.patient_labelmap = self._resample_fitting_labelmap(self.patient_image)
+
     def set_mask_dilation_mm(self, mask_dilation_mm: float) -> None:
         """Set dilation amount for binary registration masks.
 
@@ -383,7 +445,7 @@ class WorkflowFitStatisticalModelToPatient(MONAIPhysioBase):
             )
         self.icp_transform_type = transform_type
 
-    def set_distancemap_squared_max(self, distancemap_squared_max: float) -> None:
+    def set_distance_squared_max(self, distance_squared_max: float) -> None:
         """Set the saturation radius of the labelmap-to-labelmap distance maps.
 
         The radius fixes those images' intensity distribution, so it has to
@@ -393,15 +455,15 @@ class WorkflowFitStatisticalModelToPatient(MONAIPhysioBase):
         one value per organ.  Left unset, it is derived from ``mask_dilation_mm``.
 
         Args:
-            distancemap_squared_max: Maximum squared distance, in squared
+            distance_squared_max: Maximum squared distance, in squared
                 millimeters, the distance maps are normalized against.
         """
-        self.distancemap_squared_max = distancemap_squared_max
+        self.distance_squared_max = distance_squared_max
 
-    def _distancemap_squared_max(self) -> float:
+    def _distance_squared_max(self) -> float:
         """Return the configured saturation radius, or one sized to the mask."""
-        if self.distancemap_squared_max is not None:
-            return self.distancemap_squared_max
+        if self.distance_squared_max is not None:
+            return self.distance_squared_max
         return (1.25 * self.mask_dilation_mm) ** 2
 
     def set_labelmap_to_labelmap_icon_weights_path(self, weights_path: str) -> None:
@@ -667,7 +729,7 @@ class WorkflowFitStatisticalModelToPatient(MONAIPhysioBase):
         size = np.asarray(self.patient_image.GetLargestPossibleRegion().GetSize())
         margin_mm = max(
             2.5 * self.mask_dilation_mm,
-            np.sqrt(self._distancemap_squared_max()),
+            np.sqrt(self._distance_squared_max()),
             10.0,
         )
         margin = np.maximum(1, np.ceil(margin_mm / spacing)).astype(int)
@@ -938,7 +1000,7 @@ class WorkflowFitStatisticalModelToPatient(MONAIPhysioBase):
             reference_image=padded_patient_image,
         )
         labelmap_registrar.set_mask_dilation_mm(self.mask_dilation_mm)
-        labelmap_registrar.set_distance_squared_max(self._distancemap_squared_max())
+        labelmap_registrar.set_distance_squared_max(self._distance_squared_max())
         labelmap_registrar.set_transform_type("Deformable")
         labelmap_registrar.set_deformable_engine(self.l2l_deformable_engine)
         if self.l2l_icon_weights_path is not None:
@@ -1199,7 +1261,9 @@ class WorkflowFitStatisticalModelToPatient(MONAIPhysioBase):
 
     def process(
         self,
-        use_icon_registration_refinement: bool = False,
+        patient_models: Optional[list[pv.DataSet]] = None,
+        patient_image: Optional[itk.Image] = None,
+        patient_labelmap: Optional[itk.Image] = None,
     ) -> dict:
         """Execute the complete multi-stage registration workflow.
 
@@ -1212,9 +1276,9 @@ class WorkflowFitStatisticalModelToPatient(MONAIPhysioBase):
             set via set_use_labelmap_to_image_registration(True, ...).
 
         Args:
-            use_icon_registration_refinement: Whether to apply ICON refinement in the
-                labelmap-to-image stage (Stage 4). The labelmap-to-labelmap stage always
-                uses Greedy affine + ICON deformable. Default: False
+            patient_models: Patient-specific models; see :meth:`prepare_patient`.
+            patient_image: Patient image; see :meth:`prepare_patient`.
+            patient_labelmap: Patient labels; see :meth:`prepare_patient`.
 
         Returns:
             dict with fitted_reference_model and fitted_reference_mesh
@@ -1227,7 +1291,7 @@ class WorkflowFitStatisticalModelToPatient(MONAIPhysioBase):
         """
         self.log_section("STARTING COMPLETE MODEL REGISTRATION WORKFLOW", width=70)
 
-        self.use_icon_registration_refinement = use_icon_registration_refinement
+        self.prepare_patient(patient_models, patient_image, patient_labelmap)
 
         # Progress shares follow each stage's run time in Tutorial 0's lung fit
         # on a GPU; labelmap-to-image is not part of that fit, so its share is
@@ -1251,7 +1315,7 @@ class WorkflowFitStatisticalModelToPatient(MONAIPhysioBase):
         if self.use_l2i_registration:
             with self._progress_range(0.75, 0.98, "Labelmap-to-image"):
                 self.register_labelmap_to_image(
-                    use_icon_refinement=use_icon_registration_refinement
+                    use_icon_refinement=self.use_icon_registration_refinement
                 )
 
         with self._progress_range(0.98, 1.0, "Apply transforms"):

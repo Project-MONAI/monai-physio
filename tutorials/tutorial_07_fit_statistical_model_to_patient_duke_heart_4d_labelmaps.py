@@ -134,11 +134,8 @@ if __name__ == "__main__":
 
     workflow = WorkflowFitStatisticalModelToPatient(
         template_model=pca_mean,
-        patient_models=[heart_surface],
         # This dataset carries no intensity image, so the workflow rasterizes
         # its own reference grid from the patient surface.
-        patient_image=None,
-        patient_labelmap=patient_labelmap,
         log_level=log_level,
         # The labels the whole-heart surface leaves out are the ones a distance
         # map must not measure to either.
@@ -146,9 +143,7 @@ if __name__ == "__main__":
     )
     workflow.set_icp_transform_type(DUKE_HEART_4D_LABELMAPS.icp_transform_type)
     workflow.set_mask_dilation_mm(DUKE_HEART_4D_LABELMAPS.mask_dilation_mm)
-    workflow.set_distancemap_squared_max(
-        DUKE_HEART_4D_LABELMAPS.distancemap_squared_max
-    )
+    workflow.set_distance_squared_max(DUKE_HEART_4D_LABELMAPS.distancemap_squared_max)
     workflow.set_use_pca_registration(
         use_pca_registration=True,
         pca_model=pca_model,
@@ -172,7 +167,11 @@ if __name__ == "__main__":
         )
 
     # Workflow execution
-    workflow_results = workflow.process()
+    workflow_results = workflow.process(
+        patient_models=[heart_surface],
+        patient_image=None,
+        patient_labelmap=patient_labelmap,
+    )
 
     # Result saving
     registered_coefficients = workflow.pca_coefficients

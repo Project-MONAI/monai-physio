@@ -632,3 +632,50 @@ result = workflow.process(
 
 **Automated conversion:** None needed; move each constructor keyword to
 `process()` or to the setter of the same name.
+
+## WorkflowFitStatisticalModelToPatient - patient to process(), options by setter
+
+**Change:** the constructor keeps what defines the fit - `template_model`,
+`template_labelmap`, `labelmap_interior_object_ids`, `segmentation_method`,
+`log_level`. The patient moves to `process(patient_models=None,
+patient_image=None, patient_labelmap=None)`; running the stages one by one
+instead starts with `prepare_patient(...)` (same arguments), which `process`
+calls itself. Segmenting a patient image now happens there, not in the
+constructor. Options moved to setters: `fitting_crop_margin_mm` and
+`fitting_spacing_mm` to `set_fitting_crop_margin_mm` / `set_fitting_spacing_mm`
+(call them before `process`), and `process(use_icon_registration_refinement=)`
+to `set_use_icon_registration_refinement`. `set_distancemap_squared_max` is
+renamed `set_distance_squared_max`, the name the other workflows use.
+
+**Why:** one template and its settings now fit many patients, and the
+constructor no longer runs a segmentation.
+
+**Before**
+
+```python
+fit = WorkflowFitStatisticalModelToPatient(
+    template_model=template,
+    patient_models=[surface],
+    patient_image=image,
+    patient_labelmap=labels,
+    fitting_spacing_mm=1.5,
+)
+fit.set_distancemap_squared_max(100.0)
+result = fit.process(use_icon_registration_refinement=True)
+```
+
+**After**
+
+```python
+fit = WorkflowFitStatisticalModelToPatient(template_model=template)
+fit.set_fitting_spacing_mm(1.5)
+fit.set_distance_squared_max(100.0)
+fit.set_use_icon_registration_refinement(True)
+result = fit.process(
+    patient_models=[surface], patient_image=image, patient_labelmap=labels
+)
+```
+
+**Automated conversion:** rename the distance setter with
+`git grep -lz set_distancemap_squared_max | xargs -0 sed -i 's/set_distancemap_squared_max/set_distance_squared_max/g'`;
+move the patient and fitting keywords by hand as shown.

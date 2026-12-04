@@ -129,9 +129,6 @@ if __name__ == "__main__":
 
     workflow = WorkflowFitStatisticalModelToPatient(
         template_model=pca_mean,
-        patient_models=[heart_surface],
-        patient_image=patient_image,
-        patient_labelmap=heart_labelmap,
         log_level=log_level,
         # This patient is segmented with TotalSegmentator, so its chamber ids
         # are the ones to keep out of the distance map.
@@ -141,7 +138,7 @@ if __name__ == "__main__":
     )
     workflow.set_icp_transform_type(KCL_HEART_4D_MESHES.icp_transform_type)
     workflow.set_mask_dilation_mm(KCL_HEART_4D_MESHES.mask_dilation_mm)
-    workflow.set_distancemap_squared_max(KCL_HEART_4D_MESHES.distancemap_squared_max)
+    workflow.set_distance_squared_max(KCL_HEART_4D_MESHES.distancemap_squared_max)
     if pca_model is not None:
         workflow.set_use_pca_registration(
             use_pca_registration=True,
@@ -166,7 +163,11 @@ if __name__ == "__main__":
         )
 
     # Workflow execution
-    workflow_results = workflow.process()
+    workflow_results = workflow.process(
+        patient_models=[heart_surface],
+        patient_image=patient_image,
+        patient_labelmap=heart_labelmap,
+    )
 
     # Result saving
     registered_coefficients = workflow.pca_coefficients

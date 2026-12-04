@@ -93,11 +93,13 @@ For an initial lung configuration to validate on your data::
 
    fit = WorkflowFitStatisticalModelToPatient(
        template_model=mean_lung_model,
+   )
+   fit.set_fitting_crop_margin_mm(40.0)
+   fit.set_fitting_spacing_mm(1.5)
+   fit.prepare_patient(
        patient_models=[patient_lung_surface],
        patient_image=ct,
        patient_labelmap=lung_labelmap,
-       fitting_crop_margin_mm=40.0,
-       fitting_spacing_mm=1.5,
    )
 
 These values are examples, not heart or lung defaults. Omitting both options
