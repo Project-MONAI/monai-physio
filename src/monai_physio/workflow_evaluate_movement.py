@@ -115,6 +115,119 @@ class WorkflowEvaluateMovement(MONAIPhysioBase):
         self.displacement_data_file: Optional[Path] = None
         self.report_tools = ReportEvaluateMovement(log_level=log_level)
 
+        # Every stage's warped image is the reference labelmap carried into
+        # that stage, so the movement workflow resamples labels.
+        movement_workflow.set_warp_interpolation("nearest")
+        movement_workflow.set_warp_background_value(0.0)
+
+        # None takes the cohort's own value; each has a set_* method.
+        self.smoothing_sigma_mm: Optional[float] = None
+        self.evaluation_spacing_mm: Optional[float] = None
+        self.report_dice: Optional[bool] = None
+        self.report_displacement_data = False
+        self.include_predicted_displacements = False
+        self.include_true_displacements = False
+        self.include_displacement_error = False
+
+    def set_smoothing_sigma_mm(self, smoothing_sigma_mm: Optional[float]) -> None:
+        """Set the sigma that spreads the network's surface-shell deformation.
+
+        Args:
+            smoothing_sigma_mm: Gaussian sigma in millimeters; ``None`` takes
+                the cohort's own value. Default: None
+
+        Raises:
+            ValueError: If it is not positive.
+        """
+        if smoothing_sigma_mm is not None and not smoothing_sigma_mm > 0.0:
+            raise ValueError(
+                f"smoothing_sigma_mm must be > 0, got {smoothing_sigma_mm}"
+            )
+        self.smoothing_sigma_mm = smoothing_sigma_mm
+
+    def set_evaluation_spacing_mm(self, evaluation_spacing_mm: Optional[float]) -> None:
+        """Set the isotropic pitch every metric is measured on.
+
+        It sets both the voxel volume the Dice and volume figures are
+        quantized to and the resolution of the deformation fields, whose
+        memory grows with its cube.
+
+        Args:
+            evaluation_spacing_mm: Pitch in millimeters; ``None`` takes the
+                cohort's own value. Default: None
+
+        Raises:
+            ValueError: If it is not positive.
+        """
+        if evaluation_spacing_mm is not None and not evaluation_spacing_mm > 0.0:
+            raise ValueError(
+                f"evaluation_spacing_mm must be > 0, got {evaluation_spacing_mm}"
+            )
+        self.evaluation_spacing_mm = evaluation_spacing_mm
+
+    def set_report_dice(self, report_dice: Optional[bool]) -> None:
+        """Report the Dice overlap.
+
+        Turn it off for a structure whose motion is small against its own
+        size: Dice is an overlap fraction, so a lung lobe scores over 0.96
+        undeformed and the column says more about the organ's bulk than about
+        the motion. The volume and surface figures still resolve it.
+
+        Args:
+            report_dice: Whether to report it; ``None`` takes the cohort's own
+                value. Default: None
+        """
+        self.report_dice = report_dice
+
+    def set_report_displacement_data(self, report_displacement_data: bool) -> None:
+        """Write ``displacement_per_point.csv``.
+
+        One row per mesh point per stage, carrying that point's predicted and
+        true displacement and the error between them.
+
+        Args:
+            report_displacement_data: Whether to write it. Default: False
+        """
+        self.report_displacement_data = report_displacement_data
+
+    def set_include_predicted_displacements(
+        self, include_predicted_displacements: bool
+    ) -> None:
+        """Carry ``predicted_displacement_mm`` on every stage's predicted surface.
+
+        Args:
+            include_predicted_displacements: Whether to. Default: False
+        """
+        self.include_predicted_displacements = include_predicted_displacements
+
+    def set_include_true_displacements(self, include_true_displacements: bool) -> None:
+        """Carry ``true_displacement_mm`` on every stage's predicted surface.
+
+        Args:
+            include_true_displacements: Whether to. Default: False
+        """
+        self.include_true_displacements = include_true_displacements
+
+    def set_include_displacement_error(self, include_displacement_error: bool) -> None:
+        """Measure and report the point-by-point displacement error.
+
+        Carries ``displacement_error_mm``, the distance between the predicted
+        and the true position, as point data on every stage's predicted
+        surface, and reports that error's RMS, 95th percentile and maximum ---
+        per structure on every metric row and in the report, and pooled over
+        every point and stage in the report and the returned dict. It is the
+        one metric here measured point by point, so a displacement predicted in
+        the wrong direction cannot cancel against another. A shape-model point
+        is attributed to the structure its own per-cell
+        ``SegmentationLabelIds`` names, or, on a model carrying no such ids, to
+        the structure whose reference-frame surface is nearest --- the same
+        nearest-label partition the labelmap metrics are already scored under.
+
+        Args:
+            include_displacement_error: Whether to. Default: False
+        """
+        self.include_displacement_error = include_displacement_error
+
     # ─────────────────────────── Public API ────────────────────────────────
     def process(
         self,
@@ -123,15 +236,11 @@ class WorkflowEvaluateMovement(MONAIPhysioBase):
         fitted_reference_mesh: Path,
         ground_truth: MovementGroundTruth,
         output_directory: Path,
-        smoothing_sigma_mm: Optional[float] = None,
-        evaluation_spacing_mm: Optional[float] = None,
-        report_dice: Optional[bool] = None,
-        report_displacement_data: bool = False,
-        include_predicted_displacements: bool = False,
-        include_true_displacements: bool = False,
-        include_displacement_error: bool = False,
     ) -> dict[str, Any]:
         """Score every gated time point of one case.
+
+        The smoothing, grid, Dice and displacement options come from this
+        workflow's ``set_*`` methods.
 
         Args:
             case_id: Name of the case being scored, recorded in every output.
@@ -148,41 +257,6 @@ class WorkflowEvaluateMovement(MONAIPhysioBase):
                 :meth:`monai_physio.EvaluateMovementBase.assemble_ground_truth`.
             output_directory: Directory the report, the CSV and the per-stage
                 geometry are written to.
-            smoothing_sigma_mm: Gaussian sigma, in millimeters, that turns the
-                network's surface-shell deformation into a continuous field.
-                ``None`` takes the cohort's own value.
-            evaluation_spacing_mm: Isotropic pitch every metric is measured on.
-                It sets both the voxel volume the Dice and volume figures are
-                quantized to and the resolution of the deformation fields, whose
-                memory grows with its cube. ``None`` takes the cohort's own
-                value.
-            report_dice: Report the Dice overlap. Turn it off for a structure
-                whose motion is small against its own size: Dice is an overlap
-                fraction, so a lung lobe scores over 0.96 undeformed and the
-                column says more about the organ's bulk than about the motion.
-                The volume and surface figures still resolve it. ``None`` takes
-                the cohort's own value.
-            report_displacement_data: Write ``displacement_per_point.csv``, one
-                row per mesh point per stage carrying that point's predicted and
-                true displacement and the error between them.
-            include_predicted_displacements: Carry
-                ``predicted_displacement_mm`` as point data on every stage's
-                predicted surface.
-            include_true_displacements: Carry ``true_displacement_mm`` as point
-                data on every stage's predicted surface.
-            include_displacement_error: Carry ``displacement_error_mm``, the
-                distance between the predicted and the true position, as point
-                data on every stage's predicted surface, and report that error's
-                RMS, 95th percentile and maximum --- per structure on every
-                metric row and in the report, and pooled over every point and
-                stage in the report and the returned dict. It is the one metric
-                here measured point by point, so a displacement predicted in the
-                wrong direction cannot cancel against another. A shape-model
-                point is attributed to the structure its own per-cell
-                ``SegmentationLabelIds`` names, or, on a model carrying no such
-                ids, to the structure whose reference-frame surface is nearest
-                --- the same nearest-label partition the labelmap metrics are
-                already scored under.
 
         Returns:
             Dict with ``rows`` (every metric row), ``csv_file``,
@@ -191,7 +265,8 @@ class WorkflowEvaluateMovement(MONAIPhysioBase):
             ``displacement_statistics`` (one entry per stage, empty unless
             ``include_displacement_error``) and that error pooled over every
             point and stage as ``displacement_rms_mm``,
-            ``displacement_95th_mm`` and ``displacement_max_mm``.
+            ``displacement_95th_mm`` and ``displacement_max_mm``. The movement
+            workflow's smoothing sigma is set to this one's for the call.
 
         Raises:
             ValueError: If ``ground_truth.labelmaps`` is empty, any stage it
@@ -217,11 +292,14 @@ class WorkflowEvaluateMovement(MONAIPhysioBase):
             )
 
         # A setting the caller left unset is the cohort's to decide.
-        smoothing_sigma_mm = self._setting(smoothing_sigma_mm, "smoothing_sigma_mm")
-        evaluation_spacing_mm = self._setting(
-            evaluation_spacing_mm, "evaluation_spacing_mm"
+        smoothing_sigma_mm = self._setting(
+            self.smoothing_sigma_mm, "smoothing_sigma_mm"
         )
-        report_dice = self._setting(report_dice, "report_dice")
+        evaluation_spacing_mm = self._setting(
+            self.evaluation_spacing_mm, "evaluation_spacing_mm"
+        )
+        report_dice = self._setting(self.report_dice, "report_dice")
+        include_displacement_error = self.include_displacement_error
 
         out_dir = Path(output_directory)
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -246,15 +324,13 @@ class WorkflowEvaluateMovement(MONAIPhysioBase):
         # One deformation per stage, from the network's own predictions. Each
         # stage's warped image is the reference labelmap carried into that
         # stage, which is exactly what the metrics below compare.
+        self.movement_workflow.set_smoothing_sigma_mm(smoothing_sigma_mm)
         series = self.movement_workflow.process_time_series(
             shape_parameters=shape_parameters,
             stages=stages,
             output_directory=out_dir,
             fitted_reference_mesh=fitted_reference_mesh,
             reference_image=reference_on_grid,
-            warp_interpolation="nearest",
-            warp_background_value=0.0,
-            smoothing_sigma_mm=smoothing_sigma_mm,
         )
 
         # The per-point displacement error is the mesh-space counterpart of the
@@ -266,9 +342,9 @@ class WorkflowEvaluateMovement(MONAIPhysioBase):
             fitted_reference_surface,
             ground_truth_meshes,
             out_dir,
-            report_displacement_data=report_displacement_data,
-            include_predicted_displacements=include_predicted_displacements,
-            include_true_displacements=include_true_displacements,
+            report_displacement_data=self.report_displacement_data,
+            include_predicted_displacements=self.include_predicted_displacements,
+            include_true_displacements=self.include_true_displacements,
             include_displacement_error=include_displacement_error,
         )
         pooled = self.pool_displacement_error(

@@ -119,15 +119,16 @@ parameters instead of three:
 | `direction_offset_mm` (0) and `direction_transition_mm` (5, widened to 3 x the tangential motion) | `slip_layer_mm` (2): thickness of the slip layer outside the mask across which the tangential motion fades out, widened to two voxels along the local normal on coarser grids |
 | `falloff_length_per_displacement` (3: fade length per mm of the whole displacement, from the mask) | `normal_fade_ratio` (2: fade length per mm of the normal displacement, past the slip layer) |
 
-`WorkflowInferMovement.process_time_series` follows with the same two names:
+`WorkflowInferMovement` follows with the same two names as setters:
 `exterior_direction_offset_mm` and `exterior_direction_transition_mm` are
-replaced by `slip_layer_mm`, and `exterior_falloff_length_per_displacement` by
-`normal_fade_ratio`. Its arguments after `fitted_reference_mesh` are now
+replaced by `set_slip_layer_mm`, and `exterior_falloff_length_per_displacement`
+by `set_normal_fade_ratio` (see the WorkflowInferMovement entry below). Its
+`process_time_series` arguments after `fitted_reference_mesh` are now
 keyword-only. Exterior warps change accordingly; the
 `movement_time_series_exterior` test baselines were regenerated.
 
-Also new, with no old counterpart: `process_time_series(shared_fade_boundary=True)`
-fades every stage to one boundary shared by all stages, built by the new
+Also new, with no old counterpart: `set_shared_fade_boundary(True)` makes
+`process_time_series` fade every stage to one boundary shared by all stages, built by the new
 `WorkflowInferMovement.create_zero_displacement_distance_map` from
 `ProcessTransforms.displaced_voxel_mask` and
 `ProcessTransforms.interior_distance_map`; `WorkflowInferMovement.stage_transform`
@@ -167,9 +168,9 @@ workflow.process_time_series(
 transform = transform_tools.restrict_deformation_field_to_normal_falloff_outside_mask(
     field, mask, slip_layer_mm=2.0, normal_fade_ratio=2.0
 )
-workflow.process_time_series(
-    ..., exterior_mask=mask, slip_layer_mm=2.0, normal_fade_ratio=2.0
-)
+workflow.set_slip_layer_mm(2.0)
+workflow.set_normal_fade_ratio(2.0)
+workflow.process_time_series(..., exterior_mask=mask)
 ```
 
 **Automated conversion:** None needed. Drop the `normal_image` argument (and
@@ -509,3 +510,81 @@ pca_result = pca.register()
 
 **Automated conversion:** None needed; each call site changes in the few lines
 shown above.
+
+## WorkflowInferMovement and WorkflowEvaluateMovement - options by setter
+
+**Change:** options that stay the same across runs moved from method
+arguments to `set_*` methods; the methods keep only per-run inputs. Defaults
+are unchanged, and invalid values raise `ValueError` from the setter.
+
+| Class | Argument (method) | Setter |
+| --- | --- | --- |
+| `WorkflowInferMovement` | `warp_interpolation`, `warp_background_value` (`process_time_series`) | `set_warp_interpolation`, `set_warp_background_value` |
+| `WorkflowInferMovement` | `smoothing_sigma_mm` (`process_time_series`, `stage_transform`, `create_zero_displacement_distance_map`) | `set_smoothing_sigma_mm` |
+| `WorkflowInferMovement` | `slip_layer_mm`, `normal_fade_ratio` (same three methods) | `set_slip_layer_mm`, `set_normal_fade_ratio` |
+| `WorkflowInferMovement` | `displaced_threshold_mm` (`create_zero_displacement_distance_map`) | `set_displaced_threshold_mm` |
+| `WorkflowInferMovement` | `anatomy_type`, `separate_by_connectivity`, `shared_fade_boundary`, `return_transforms` (`process_time_series`) | `set_anatomy_type`, `set_separate_by_connectivity`, `set_shared_fade_boundary`, `set_return_transforms` |
+| `WorkflowEvaluateMovement` | `smoothing_sigma_mm`, `evaluation_spacing_mm`, `report_dice` (`process`; `None` still takes the cohort's value) | `set_smoothing_sigma_mm`, `set_evaluation_spacing_mm`, `set_report_dice` |
+| `WorkflowEvaluateMovement` | `report_displacement_data`, `include_predicted_displacements`, `include_true_displacements`, `include_displacement_error` (`process`) | the matching `set_*` |
+
+`process_time_series` keeps `shape_parameters`, `stages`, `output_directory`,
+`fitted_reference_mesh`, `reference_image`, `usd_project_name`,
+`exterior_mask` and `zero_displacement_distance_map`; `stage_transform` and
+`create_zero_displacement_distance_map` keep their inputs and `direction`.
+`WorkflowEvaluateMovement` sets its movement workflow to nearest-neighbour,
+zero-background warps when it is constructed, and passes its smoothing sigma
+on at each `process` call.
+
+**Why:** the smoothing, slip layer and fade ratio had to be repeated, with the
+same values, on every call that builds part of one time series; as instance
+settings they cannot diverge between the shared-boundary pass and the warp
+pass. Settings now persist across calls, so a workflow configured once can
+process many cases.
+
+**Before**
+
+```python
+infer_result = WorkflowInferMovement(infer_workflow).process_time_series(
+    shape_parameters=pca_file,
+    stages=stages,
+    output_directory=out_dir,
+    fitted_reference_mesh=mesh_file,
+    reference_image=ct,
+    warp_background_value=-1000.0,
+    smoothing_sigma_mm=10.0,
+    anatomy_type="lung",
+    usd_project_name="lung",
+)
+result = evaluate.process(
+    case_id,
+    pca_file,
+    mesh_file,
+    truth,
+    out_dir,
+    evaluation_spacing_mm=2.0,
+    report_dice=False,
+)
+```
+
+**After**
+
+```python
+movement = WorkflowInferMovement(infer_workflow)
+movement.set_warp_background_value(-1000.0)
+movement.set_smoothing_sigma_mm(10.0)
+movement.set_anatomy_type("lung")
+infer_result = movement.process_time_series(
+    shape_parameters=pca_file,
+    stages=stages,
+    output_directory=out_dir,
+    fitted_reference_mesh=mesh_file,
+    reference_image=ct,
+    usd_project_name="lung",
+)
+evaluate.set_evaluation_spacing_mm(2.0)
+evaluate.set_report_dice(False)
+result = evaluate.process(case_id, pca_file, mesh_file, truth, out_dir)
+```
+
+**Automated conversion:** None needed; move each keyword to the setter of the
+same name before the call.

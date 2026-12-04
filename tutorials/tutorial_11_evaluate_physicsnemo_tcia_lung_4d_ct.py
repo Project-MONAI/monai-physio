@@ -176,18 +176,20 @@ if __name__ == "__main__":
         cohort=cohort,
         log_level=log_level,
     )
+    evaluate_workflow.set_smoothing_sigma_mm(smoothing_sigma_mm)
+    evaluate_workflow.set_evaluation_spacing_mm(evaluation_spacing_mm)
+    evaluate_workflow.set_report_displacement_data(report_displacement_data)
+    evaluate_workflow.set_include_predicted_displacements(
+        include_predicted_displacements
+    )
+    evaluate_workflow.set_include_true_displacements(include_true_displacements)
+    evaluate_workflow.set_include_displacement_error(include_displacement_error)
     result = evaluate_workflow.process(
         case_id=case_id,
         shape_parameters=pca_file,
         fitted_reference_mesh=fitted_reference_mesh_file,
         ground_truth=ground_truth,
         output_directory=output_dir,
-        smoothing_sigma_mm=smoothing_sigma_mm,
-        evaluation_spacing_mm=evaluation_spacing_mm,
-        report_displacement_data=report_displacement_data,
-        include_predicted_displacements=include_predicted_displacements,
-        include_true_displacements=include_true_displacements,
-        include_displacement_error=include_displacement_error,
     )
 
     # Step 3: the report and the CSV are written by the workflow.

@@ -379,6 +379,7 @@ def test_every_stage_and_structure_reaches_the_report(tmp_path: Path) -> None:
 
     # A stage with a labelmap but no fitted surface has nothing to measure a
     # per-point displacement against.
+    workflow.set_include_displacement_error(True)
     with pytest.raises(ValueError, match="fitted surface for every stage"):
         workflow.process(
             case_id="synthetic_case",
@@ -391,9 +392,14 @@ def test_every_stage_and_structure_reaches_the_report(tmp_path: Path) -> None:
                 meshes={0.0: ground_truth_meshes[0.0]},
             ),
             output_directory=output_directory,
-            include_displacement_error=True,
         )
 
+    workflow.set_smoothing_sigma_mm(2.0)
+    workflow.set_evaluation_spacing_mm(_SPACING_MM)
+    workflow.set_report_displacement_data(True)
+    workflow.set_include_predicted_displacements(True)
+    workflow.set_include_true_displacements(True)
+    workflow.set_include_displacement_error(True)
     result = workflow.process(
         case_id="synthetic_case",
         shape_parameters=shape_parameters,
@@ -405,12 +411,6 @@ def test_every_stage_and_structure_reaches_the_report(tmp_path: Path) -> None:
             meshes=ground_truth_meshes,
         ),
         output_directory=output_directory,
-        smoothing_sigma_mm=2.0,
-        evaluation_spacing_mm=_SPACING_MM,
-        report_displacement_data=True,
-        include_predicted_displacements=True,
-        include_true_displacements=True,
-        include_displacement_error=True,
     )
 
     # Two stages, one structure.
@@ -516,6 +516,11 @@ def test_every_stage_and_structure_reaches_the_report(tmp_path: Path) -> None:
     # but the pooled figures are only reported when the error was asked for, so
     # measuring it here would put per-stage rows in the report beside a pooled
     # RMS of nan.
+    # Settings persist on the workflow, so the plain run turns the options off.
+    workflow.set_report_displacement_data(False)
+    workflow.set_include_predicted_displacements(False)
+    workflow.set_include_true_displacements(False)
+    workflow.set_include_displacement_error(False)
     plain = workflow.process(
         case_id="synthetic_case",
         shape_parameters=shape_parameters,
@@ -527,8 +532,6 @@ def test_every_stage_and_structure_reaches_the_report(tmp_path: Path) -> None:
             meshes=ground_truth_meshes,
         ),
         output_directory=tmp_path / "evaluation_plain",
-        smoothing_sigma_mm=2.0,
-        evaluation_spacing_mm=_SPACING_MM,
     )
     assert plain["displacement_statistics"] == []
     assert np.isnan(plain["displacement_rms_mm"])

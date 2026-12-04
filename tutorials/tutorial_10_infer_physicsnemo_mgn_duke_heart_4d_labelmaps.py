@@ -168,20 +168,19 @@ if __name__ == "__main__":
         model_directory=model_dir, epoch=epoch, log_level=log_level
     )
     infer_workflow.check_held_out(case_id)
-    infer_result = WorkflowInferMovement(
-        infer_workflow, log_level=log_level
-    ).process_time_series(
+    movement = WorkflowInferMovement(infer_workflow, log_level=log_level)
+    movement.set_warp_interpolation("nearest")
+    movement.set_warp_background_value(0.0)
+    movement.set_smoothing_sigma_mm(smoothing_sigma_mm)
+    movement.set_anatomy_type("heart")
+    movement.set_separate_by_connectivity(False)
+    infer_result = movement.process_time_series(
         shape_parameters=pca_file,
         stages=stages,
         output_directory=output_dir,
         fitted_reference_mesh=fitted_reference_mesh_file,
         reference_image=itk.imread(str(reference_labelmaps[0])),
-        warp_interpolation="nearest",
-        warp_background_value=0.0,
-        smoothing_sigma_mm=smoothing_sigma_mm,
         usd_project_name=f"{case_id}_mgn_motion",
-        anatomy_type="heart",
-        separate_by_connectivity=False,
     )
 
     tutorial_results: dict[str, Any] = dict(infer_result)

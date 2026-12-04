@@ -703,6 +703,11 @@ if __name__ == "__main__":
                 cohort=cohort,
                 log_level=log_level,
             )
+            evaluate_workflow.set_smoothing_sigma_mm(smoothing_sigma_mm)
+            evaluate_workflow.set_evaluation_spacing_mm(evaluation_spacing_mm)
+            # The point-by-point error, which is what separates a fold that
+            # placed the chambers right from one that merely kept their size.
+            evaluate_workflow.set_include_displacement_error(True)
             fold_result = evaluate_workflow.process(
                 case_id=held_out_case,
                 shape_parameters=case_fit_dir
@@ -710,11 +715,6 @@ if __name__ == "__main__":
                 fitted_reference_mesh=case_fit_dir / f"{held_out_case}_ssm_surface.vtp",
                 ground_truth=fold_ground_truth,
                 output_directory=fold_dir / "evaluation",
-                smoothing_sigma_mm=smoothing_sigma_mm,
-                evaluation_spacing_mm=evaluation_spacing_mm,
-                # The point-by-point error, which is what separates a fold that
-                # placed the chambers right from one that merely kept their size.
-                include_displacement_error=True,
             )
             for row in fold_result["rows"]:
                 all_rows.append(
