@@ -471,7 +471,11 @@ class WorkflowInferMovement(MONAIPhysioBase):
                     f"{label}: creating deformation field",
                 )
                 # Only the transform is kept: holding the stage mask too would
-                # keep it alive into the next stage.
+                # keep it alive into the next stage. The fields are handed over
+                # without a reference here, so stage_transform can free their
+                # rasters before the restriction allocates its own.
+                handoff = [fields]
+                del fields
                 transform = self.stage_transform(
                     shape_parameters,
                     stage,
@@ -480,9 +484,8 @@ class WorkflowInferMovement(MONAIPhysioBase):
                     direction="inverse",
                     exterior_mask=exterior_mask,
                     zero_displacement_distance_map=zero_displacement_distance_map,
-                    fields=fields,
+                    fields=handoff.pop(),
                 )[0]
-                del fields
                 if self.return_transforms:
                     transforms.append(transform)
                 self._report_progress(
@@ -687,6 +690,9 @@ class WorkflowInferMovement(MONAIPhysioBase):
             sigma=self.smoothing_sigma_mm,
             weight_image=field["weight_image"],
         )
+        # The smoothed transform owns its own field; the rasters are freed
+        # here unless the caller still holds them.
+        del field, fields
         if exterior_mask is None:
             return transform, None
         if direction == "inverse":
@@ -698,7 +704,6 @@ class WorkflowInferMovement(MONAIPhysioBase):
             )
         else:
             stage_mask = exterior_mask
-        del field
         restricted = (
             transform_tools.restrict_deformation_field_to_normal_falloff_outside_mask(
                 transform.GetDisplacementField(),
