@@ -78,7 +78,7 @@ Notes
 points every subject is expressed on, and - for the MeshGraphNet - the graph
 topology. Pass a ``.vtu`` to train on volume points, a ``.vtp`` to train on
 surface points. When the PCA model is volumetric but your manifests reference
-surfaces, set ``use_template_surface=True`` and the workflow trains on the
+surfaces, call ``set_use_template_surface(True)`` and the workflow trains on the
 template's extracted surface.
 
 **Target width is inferred.** The stored target array's column count becomes

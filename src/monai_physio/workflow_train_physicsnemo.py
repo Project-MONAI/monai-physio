@@ -66,8 +66,6 @@ class WorkflowTrainPhysicsNeMo(MONAIPhysioBase):
         val_manifests: list[Path],
         pca_mean_mesh: Path,
         output_directory: Path,
-        use_template_surface: bool = False,
-        resume_from: Optional[Path] = None,
         training_method: Optional[TrainPhysicsNeMoBase] = None,
         log_level: int | str = logging.INFO,
     ) -> None:
@@ -86,12 +84,6 @@ class WorkflowTrainPhysicsNeMo(MONAIPhysioBase):
                 ``pca_model.json`` (if present) is copied into
                 ``output_directory`` for inference.
             output_directory: Directory for checkpoints, metadata and logs.
-            use_template_surface: Train on the template's extracted surface
-                instead of its own points. Set this when the PCA model is
-                volumetric but the manifests reference surface meshes.
-            resume_from: Optional ``*_stage_model.pt`` to resume from; its
-                normalization statistics are inherited so the loaded weights stay
-                valid, and a fresh numbered output directory is used.
             training_method: Training method instance carrying the network and
                 its hyper-parameters. Defaults to a new
                 :class:`monai_physio.TrainPhysicsNeMoMGN`.
@@ -122,7 +114,7 @@ class WorkflowTrainPhysicsNeMo(MONAIPhysioBase):
         self.val_manifest_paths = [Path(p) for p in val_manifests]
         self.pca_mean_mesh = pca_mean_mesh
         self.output_directory = Path(output_directory)
-        self.resume_from = Path(resume_from) if resume_from is not None else None
+        self.resume_from: Optional[Path] = None
         self.training_method = (
             training_method
             if training_method is not None
@@ -130,12 +122,9 @@ class WorkflowTrainPhysicsNeMo(MONAIPhysioBase):
         )
 
         # PCA assets shared by every subject.
-        self.use_template_surface = use_template_surface
-        self._template_mesh: pv.DataSet = pv.read(str(pca_mean_mesh))
-        if use_template_surface:
-            self._template_mesh = self._template_mesh.extract_surface(
-                algorithm="dataset_surface"
-            )
+        self.use_template_surface = False
+        self._full_template_mesh: pv.DataSet = pv.read(str(pca_mean_mesh))
+        self._template_mesh: pv.DataSet = self._full_template_mesh
         self._template_coords = np.asarray(self._template_mesh.points, dtype=np.float32)
         self._pca_model_path: Optional[Path] = None
         candidate = pca_mean_mesh.parent / "pca_model.json"
@@ -150,6 +139,39 @@ class WorkflowTrainPhysicsNeMo(MONAIPhysioBase):
         self.metadata_file: Optional[Path] = None
         self.training_loss: Optional[list[float]] = None
         self.val_rmse_log: Optional[list[dict]] = None
+
+    def set_use_template_surface(self, use_template_surface: bool) -> None:
+        """Train on the template's extracted surface instead of its own points.
+
+        Set this when the PCA model is volumetric but the manifests reference
+        surface meshes.
+
+        Args:
+            use_template_surface: Whether to. Default: False
+        """
+        self.use_template_surface = use_template_surface
+        self._template_mesh = (
+            self._full_template_mesh.extract_surface(algorithm="dataset_surface")
+            if use_template_surface
+            else self._full_template_mesh
+        )
+        self._template_coords = np.asarray(self._template_mesh.points, dtype=np.float32)
+
+    def set_resume_from(self, resume_from: Optional[Path]) -> None:
+        """Resume training from a ``*_stage_model.pt`` checkpoint.
+
+        Its normalization statistics are inherited so the loaded weights stay
+        valid, and a fresh numbered output directory is used.
+
+        Args:
+            resume_from: Checkpoint file, or None (default) to start fresh.
+
+        Raises:
+            FileNotFoundError: If the checkpoint does not exist.
+        """
+        if resume_from is not None and not Path(resume_from).exists():
+            raise FileNotFoundError(f"resume_from not found: {resume_from}")
+        self.resume_from = Path(resume_from) if resume_from is not None else None
 
     def set_cache_size(self, cache_max_samples: int) -> None:
         """Set the RAM cache budget (decoded phase arrays); ``0`` = unbounded."""
