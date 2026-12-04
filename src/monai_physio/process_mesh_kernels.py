@@ -237,11 +237,18 @@ class ProcessMeshKernels(MONAIPhysioBase):
             log_level: Logging level (default: logging.INFO)
         """
         super().__init__(class_name=self.__class__.__name__, log_level=log_level)
+
+    @property
+    def device(self) -> str:
+        """The current CUDA device, e.g. ``"cuda:0"``.
+
+        Read at each use, so a process that selected another device
+        (``torch.cuda.set_device``, as torchrun workers do) computes there, and
+        constructing this class initializes no GPU.
+        """
         import torch
 
-        # The current CUDA device, so a process that selected another one
-        # (torch.cuda.set_device, as torchrun workers do) computes there.
-        self.device = f"cuda:{torch.cuda.current_device()}"
+        return f"cuda:{torch.cuda.current_device()}"
 
     def build_surface_mesh(self, surface: pv.PolyData) -> wp.Mesh:
         """Upload *surface*'s triangles to the GPU for closest-point queries."""
