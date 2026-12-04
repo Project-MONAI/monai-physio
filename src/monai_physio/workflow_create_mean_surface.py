@@ -319,14 +319,11 @@ class WorkflowCreateMeanSurface(MONAIPhysioBase):
         aligned: list[pv.PolyData] = []
         for index, surface in enumerate(self.surfaces):
             self.log_info("  aligning surface %d/%d", index + 1, len(self.surfaces))
-            icp_result = RegisterModelsICP(
+            icp_registrar = RegisterModelsICP(
                 fixed_model=template, log_level=self.log_level
-            ).register(
-                moving_model=surface,
-                transform_type=self.alignment_transform_type,
-                max_iterations=2000,
             )
-            aligned.append(icp_result["registered_model"])
+            icp_registrar.set_transform_type(self.alignment_transform_type)
+            aligned.append(icp_registrar.register(surface)["registered_model"])
 
         # The distance-map grid must contain the template *and* every aligned
         # sample: a sample clipped by the grid registers as if it were smaller,
@@ -350,18 +347,18 @@ class WorkflowCreateMeanSurface(MONAIPhysioBase):
             self.log_info("  registering surface %d/%d", index + 1, len(aligned))
 
             registrar = RegisterModelsDistanceMaps(
-                moving_model=aligned_surface,
                 fixed_model=template,
                 reference_image=reference_image,
-                distance_squared_max=self._distance_squared_max(),
-                mask_dilation_mm=self.mask_dilation_mm,
                 log_level=self.log_level,
             )
+            registrar.set_distance_squared_max(self._distance_squared_max())
+            registrar.set_mask_dilation_mm(self.mask_dilation_mm)
+            registrar.set_transform_type(self.registration_transform_type)
             if self.icon_weights_path is not None:
                 registrar.set_icon_weights_path(self.icon_weights_path)
             registrar.registrar_greedy.set_number_of_iterations(self.greedy_iterations)
             registrar.registrar_icon.set_number_of_iterations(self.icon_iterations)
-            result = registrar.register(transform_type=self.registration_transform_type)
+            result = registrar.register(aligned_surface)
 
             # fixed_to_moving_transform maps template points into the sample's
             # shape, so warping the template by it yields template topology

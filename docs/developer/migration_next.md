@@ -445,3 +445,67 @@ single["stage_mesh"].save(str(out_dir / "prediction.vtp"))
 
 **Automated conversion:** None needed. Drop `output_directory`, then save the
 returned meshes where they are wanted.
+
+## Model registration - one base, settings by setter, moving model per call
+
+**Change:** `RegisterModelsICP`, `RegisterModelsICPITK`,
+`RegisterModelsDistanceMaps` and `RegisterModelsPCA` now derive from the new
+`RegisterModelsBase`. The fixed model (and, for distance maps, the reference
+image) is given to the constructor, options are set with `set_*` methods, and
+`register(moving_model)` takes only the model to align:
+
+| Class | Before | After |
+| --- | --- | --- |
+| `RegisterModelsICP` / `RegisterModelsICPITK` | `register(moving_model, transform_type="Affine", max_iterations=2000)` | `set_transform_type(...)`, `set_max_iterations(...)`, then `register(moving_model)` |
+| `RegisterModelsDistanceMaps` | `RegisterModelsDistanceMaps(moving_model, fixed_model, reference_image, distance_squared_max=50.0, mask_dilation_mm=20)` then `register(transform_type="Deformable", deformable_engine="icon")` | `RegisterModelsDistanceMaps(fixed_model, reference_image)`, `set_distance_squared_max`, `set_mask_dilation_mm`, `set_transform_type`, `set_deformable_engine`, then `register(moving_model)` |
+| `RegisterModelsPCA` | `register(pca_number_of_modes=0, pca_coefficient_bounds=3.5, method="L-BFGS-B", max_iterations=100)` | `set_pca_number_of_modes`, `set_pca_coefficient_bounds`, `set_optimization_method`, `set_max_iterations`, then `register()` |
+
+Defaults are unchanged. Invalid settings now raise `ValueError` from the
+setter. `RegisterModelsPCA` keeps a `register()` without a moving model: the
+model it deforms is its template, tied to its eigenvectors. Its
+`set_fixed_model(fixed_model, reference_image)` and the new base's
+`set_fixed_model(fixed_model)` forget the previous results.
+
+**Why:** the four classes shared state, results and transform conventions but
+took their inputs in different places (the moving model in `register()` for
+ICP, in the constructor for distance maps), so a caller could not swap one for
+another. Options that rarely change between calls now live on the instance,
+and a registrar built for one target can register many moving models.
+
+**Before**
+
+```python
+icp = RegisterModelsICP(fixed_model=patient)
+icp_result = icp.register(moving_model=template, transform_type="Rigid")
+
+registrar = RegisterModelsDistanceMaps(
+    moving_model=template,
+    fixed_model=patient,
+    reference_image=image,
+    mask_dilation_mm=10.0,
+)
+result = registrar.register(transform_type="Deformable", deformable_engine="greedy")
+
+pca_result = pca.register(pca_number_of_modes=10, max_iterations=60)
+```
+
+**After**
+
+```python
+icp = RegisterModelsICP(fixed_model=patient)
+icp.set_transform_type("Rigid")
+icp_result = icp.register(template)
+
+registrar = RegisterModelsDistanceMaps(fixed_model=patient, reference_image=image)
+registrar.set_mask_dilation_mm(10.0)
+registrar.set_transform_type("Deformable")
+registrar.set_deformable_engine("greedy")
+result = registrar.register(template)
+
+pca.set_pca_number_of_modes(10)
+pca.set_max_iterations(60)
+pca_result = pca.register()
+```
+
+**Automated conversion:** None needed; each call site changes in the few lines
+shown above.

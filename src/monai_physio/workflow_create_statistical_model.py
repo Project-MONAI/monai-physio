@@ -220,11 +220,8 @@ class WorkflowCreateStatisticalModel(MONAIPhysioBase):
             # Always extract surfaces for ICP alignment
             moving_surface = self.contour_tools.extract_surface(moving)
             registrar = RegisterModelsICP(fixed_model=reference_surface)
-            result = registrar.register(
-                moving_model=moving_surface,
-                transform_type=self.icp_transform_type,
-                max_iterations=2000,
-            )
+            registrar.set_transform_type(self.icp_transform_type)
+            result = registrar.register(moving_surface)
             if self.solve_for_surface_pca:
                 aligned_model = result["registered_model"]
             else:
@@ -266,17 +263,15 @@ class WorkflowCreateStatisticalModel(MONAIPhysioBase):
                 len(self.aligned_models),
             )
             registrar = RegisterModelsDistanceMaps(
-                moving_model=cast(pv.PolyData, moving),
                 fixed_model=cast(pv.PolyData, self.reference_model),
                 reference_image=reference_image,
-                distance_squared_max=self.distance_squared_max,
-                mask_dilation_mm=self.mask_dilation_mm,
             )
+            registrar.set_distance_squared_max(self.distance_squared_max)
+            registrar.set_mask_dilation_mm(self.mask_dilation_mm)
+            registrar.set_transform_type("Deformable")
             if self.icon_weights_path is not None:
                 registrar.set_icon_weights_path(self.icon_weights_path)
-            result = registrar.register(
-                transform_type="Deformable",
-            )
+            result = registrar.register(cast(pv.PolyData, moving))
 
             # Only the fixed_to_moving transform is kept.  Each one owns dense
             # full-grid displacement fields, and holding the moving_to_fixed

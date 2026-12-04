@@ -161,12 +161,9 @@ template_model_surface = pv.read(template_model_surface_path)
 print(f"  Template surface: {template_model_surface.n_points} points")
 
 icp_registrar = RegisterModelsICP(fixed_model=patient_surface)
+icp_registrar.set_transform_type("Affine")
 
-icp_result = icp_registrar.register(
-    transform_type="Affine",
-    moving_model=template_model_surface,
-    max_iterations=2000,
-)
+icp_result = icp_registrar.register(template_model_surface)
 
 # Get the aligned mesh and transform
 icp_registered_model_surface = icp_result["registered_model"]
@@ -234,9 +231,7 @@ print("=" * 70)
 print("\nRunning complete PCA registration pipeline...")
 print("  (Applying PCA deformation, then ICP alignment)")
 
-result = pca_registrar.register(
-    pca_number_of_modes=10,  # Use first 10 PCA modes
-)
+result = pca_registrar.register()  # The 10 modes set when it was built
 
 dm = pca_registrar.fixed_distance_map
 itk.imwrite(dm, str(output_dir / "target_distance_map.mha"))

@@ -223,11 +223,19 @@ def test_template_labels_survive_leaving_and_reentering_fitting_crop(
     inverse.SetIdentity()
     inverse.SetTranslation([5, 0, 0])
 
-    class FakeICP:
+    class _AcceptsSettings:
+        """Ignores the set_* calls a real registrar would be configured with."""
+
         def __init__(self, **kwargs: Any) -> None:
             pass
 
-        def register(self, **kwargs: Any) -> dict[str, Any]:
+        def __getattr__(self, name: str) -> Any:
+            if name.startswith("set_"):
+                return lambda *args, **kwargs: None
+            raise AttributeError(name)
+
+    class FakeICP(_AcceptsSettings):
+        def register(self, moving_model: Any) -> dict[str, Any]:
             return {
                 "moving_to_fixed_transform": identity,
                 "fixed_to_moving_transform": identity,
@@ -244,11 +252,8 @@ def test_template_labels_survive_leaving_and_reentering_fitting_crop(
                 "fixed_to_moving_transform": identity,
             }
 
-    class FakeL2L:
-        def __init__(self, **kwargs: Any) -> None:
-            pass
-
-        def register(self, **kwargs: Any) -> dict[str, Any]:
+    class FakeL2L(_AcceptsSettings):
+        def register(self, moving_model: Any) -> dict[str, Any]:
             return {
                 "moving_to_fixed_transform": forward,
                 "fixed_to_moving_transform": inverse,

@@ -213,7 +213,9 @@ def test_register_recovers_known_coefficients() -> None:
     reference_image.SetOrigin([-24.0, -24.0, -24.0])
     registrar.set_fixed_model(cast(pv.UnstructuredGrid, target), reference_image)
 
-    result = registrar.register(pca_number_of_modes=1, max_iterations=60)
+    registrar.set_pca_number_of_modes(1)
+    registrar.set_max_iterations(60)
+    result = registrar.register()
 
     assert result["pca_coefficients"][0] == pytest.approx(truth, abs=0.1)
     assert result["mean_distance"] < 0.5
@@ -295,11 +297,13 @@ def test_prior_shrinks_coefficients() -> None:
     reference_image.SetOrigin([-24.0, -24.0, -24.0])
     registrar.set_fixed_model(cast(pv.UnstructuredGrid, target), reference_image)
 
-    unregularized = registrar.register(pca_number_of_modes=1, max_iterations=60)
+    registrar.set_pca_number_of_modes(1)
+    registrar.set_max_iterations(60)
+    unregularized = registrar.register()
 
     registrar.pca_prior_weight = 5.0
     registrar._sampling_ready = False
-    regularized = registrar.register(pca_number_of_modes=1, max_iterations=60)
+    regularized = registrar.register()
 
     assert abs(regularized["pca_coefficients"][0]) < abs(
         unregularized["pca_coefficients"][0]

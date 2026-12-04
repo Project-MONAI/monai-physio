@@ -146,7 +146,16 @@ def test_correspondence_tuning_reaches_the_registrar(monkeypatch: Any) -> None:
         def set_icon_weights_path(self, weights_path: str) -> None:
             self.weights_path = weights_path
 
-        def register(self, transform_type: str) -> dict[str, Any]:
+        def set_mask_dilation_mm(self, mask_dilation_mm: float) -> None:
+            self.mask_dilation_mm = mask_dilation_mm
+
+        def set_distance_squared_max(self, distance_squared_max: float) -> None:
+            self.distance_squared_max = distance_squared_max
+
+        def set_transform_type(self, transform_type: str) -> None:
+            self.transform_type = transform_type
+
+        def register(self, moving_model: Any) -> dict[str, Any]:
             identity = itk.AffineTransform[itk.D, 3].New()
             identity.SetIdentity()
             return {"fixed_to_moving_transform": identity}
@@ -160,8 +169,8 @@ def test_correspondence_tuning_reaches_the_registrar(monkeypatch: Any) -> None:
 
     assert len(seen) == len(_SPHERES)
     for registrar in seen:
-        assert registrar.kwargs["mask_dilation_mm"] == 10.0
-        assert registrar.kwargs["distance_squared_max"] == (1.25 * 10.0) ** 2
+        assert registrar.mask_dilation_mm == 10.0
+        assert registrar.distance_squared_max == (1.25 * 10.0) ** 2
         assert registrar.weights_path == "finetuned.trch"
         assert (
             registrar.registrar_greedy.number_of_iterations

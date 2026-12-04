@@ -10,6 +10,7 @@ are used by :class:`WorkflowFitStatisticalModelToPatient`.
 .. toctree::
    :maxdepth: 2
 
+   base
    icp
    icp_itk
    distance_maps
@@ -18,6 +19,8 @@ are used by :class:`WorkflowFitStatisticalModelToPatient`.
 Available Classes
 =================
 
+* :class:`RegisterModelsBase`: the shared contract and the
+  ``registration_method`` hook.
 * :class:`RegisterModelsICP`: initial surface alignment.
 * :class:`RegisterModelsICPITK`: ITK point-set registration.
 * :class:`RegisterModelsDistanceMaps`: distance-map based deformable

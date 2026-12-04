@@ -30,12 +30,11 @@ Example:
     >>>
     >>> # Run deformable registration (Greedy affine + ICON deformable)
     >>> registrar = RegisterModelsDistanceMaps(
-    ...     moving_model=moving_model,
     ...     fixed_model=fixed_model,
     ...     reference_image=reference_image,
-    ...     mask_dilation_mm=20,
     ... )
-    >>> result = registrar.register(transform_type='Deformable')
+    >>> registrar.set_transform_type('Deformable')
+    >>> result = registrar.register(moving_model)
     >>>
     >>> # Access results
     >>> aligned_model = result['registered_model']
@@ -43,20 +42,22 @@ Example:
 """
 
 import logging
-from typing import Optional
+from typing import Any, Optional, cast
 
 import itk
 import pyvista as pv
 
-from .monai_physio_base import MONAIPhysioBase
 from .process_labelmaps import ProcessLabelmaps
 from .process_surface_mesh import ProcessSurfaceMesh
-from .process_transforms import ProcessTransforms
 from .register_images_greedy import RegisterImagesGreedy
 from .register_images_icon import RegisterImagesICON
+from .register_models_base import RegisterModelsBase
+
+_TRANSFORM_TYPES = ("None", "Rigid", "Affine", "Deformable")
+_DEFORMABLE_ENGINES = ("icon", "greedy")
 
 
-class RegisterModelsDistanceMaps(MONAIPhysioBase):
+class RegisterModelsDistanceMaps(RegisterModelsBase):
     """Register anatomical models using distance-map-based deformable registration.
 
     This class provides distance-map-based alignment of 3D surface models with support
@@ -96,22 +97,15 @@ class RegisterModelsDistanceMaps(MONAIPhysioBase):
         registered_model (pv.PolyData): Aligned moving model
 
     Example:
-        >>> # Initialize with models and reference image
+        >>> # Initialize with the target model and reference image
         >>> registrar = RegisterModelsDistanceMaps(
-        ...     moving_model=model_surface,
         ...     fixed_model=patient_surface,
         ...     reference_image=patient_ct,
-        ...     mask_dilation_mm=20,
         ... )
         >>>
         >>> # Run rigid registration
-        >>> result = registrar.register(transform_type='Rigid')
-        >>>
-        >>> # Or run affine registration
-        >>> result = registrar.register(transform_type='Affine')
-        >>>
-        >>> # Or run deformable (Greedy affine + ICON)
-        >>> result = registrar.register(transform_type='Deformable')
+        >>> registrar.set_transform_type('Rigid')
+        >>> result = registrar.register(model_surface)
         >>>
         >>> # Get aligned model and transforms
         >>> aligned_model = result['registered_model']
@@ -120,42 +114,32 @@ class RegisterModelsDistanceMaps(MONAIPhysioBase):
 
     def __init__(
         self,
-        moving_model: pv.PolyData,
         fixed_model: pv.PolyData,
         reference_image: itk.Image,
-        distance_squared_max: float = 50.0,
-        mask_dilation_mm: float = 20,
         log_level: int | str = logging.INFO,
     ):
         """Initialize distance-map-based model registration.
 
         Args:
-            moving_model: PyVista surface model to be aligned to fixed model
             fixed_model: PyVista target surface model
             reference_image: ITK image providing coordinate frame (origin, spacing, direction)
                 for mask generation. Typically the patient CT/MRI image.
-            distance_squared_max: Maximum squared distance, in squared millimeters,
-                that the distance maps are normalized against. It fixes their
-                intensity distribution, so it must match the value the ICON
-                weights in use were finetuned at. Default: 50.0
-            mask_dilation_mm: Dilation amount in millimeters for binary registration
-                mask generation. Default: 20mm
             log_level: Logging level (default: logging.INFO)
 
         Note:
-            The moving_model and fixed_model are typically extracted from VTU models
-            using model.extract_surface(algorithm="dataset_surface") before passing to this class.
+            The fixed model, and the moving model passed to :meth:`register`,
+            are typically extracted from VTU models using
+            model.extract_surface(algorithm="dataset_surface").
         """
-        super().__init__(class_name=self.__class__.__name__, log_level=log_level)
+        super().__init__(fixed_model=fixed_model, log_level=log_level)
 
-        self.moving_model = moving_model
-        self.fixed_model = fixed_model
         self.reference_image = reference_image
-        self.distance_squared_max = distance_squared_max
-        self.mask_dilation_mm = mask_dilation_mm
+        self.transform_type = "Deformable"
+        self.deformable_engine = "icon"
+        self.distance_squared_max = 50.0
+        self.mask_dilation_mm = 20.0
 
         # Utilities
-        self.transform_tools = ProcessTransforms()
         self.contour_tools = ProcessSurfaceMesh()
         self.labelmap_tools = ProcessLabelmaps(log_level=log_level)
 
@@ -171,14 +155,69 @@ class RegisterModelsDistanceMaps(MONAIPhysioBase):
         self.moving_distance_map_image: Optional[itk.Image] = None
         self.moving_mask_image: Optional[itk.Image] = None
 
-        # Registration results
-        self.fixed_to_moving_transform: Optional[itk.CompositeTransform] = (
-            None  # Fixed-to-moving
-        )
-        self.moving_to_fixed_transform: Optional[itk.CompositeTransform] = (
-            None  # Moving-to-fixed
-        )
-        self.registered_model: Optional[pv.PolyData] = None
+    def set_transform_type(self, transform_type: str) -> None:
+        """Choose the registration: 'None', 'Rigid', 'Affine' or 'Deformable'.
+
+        Args:
+            transform_type: Transform type. Default: 'Deformable'
+
+        Raises:
+            ValueError: If transform_type is not one of the four.
+        """
+        if transform_type not in _TRANSFORM_TYPES:
+            raise ValueError(
+                f"Invalid transform type '{transform_type}'. Must be 'None', "
+                "'Rigid', 'Affine', or 'Deformable'."
+            )
+        self.transform_type = transform_type
+
+    def set_deformable_engine(self, deformable_engine: str) -> None:
+        """Choose which engine runs the nonrigid stage of 'Deformable'.
+
+        Args:
+            deformable_engine: 'icon' (Greedy affine, then ICON) or 'greedy'
+                (Greedy affine + warp in one call). Default: 'icon'
+
+        Raises:
+            ValueError: If deformable_engine is not 'icon' or 'greedy'.
+        """
+        if deformable_engine not in _DEFORMABLE_ENGINES:
+            raise ValueError(
+                f"Invalid deformable_engine '{deformable_engine}'. Must be 'icon' "
+                "or 'greedy'."
+            )
+        self.deformable_engine = deformable_engine
+
+    def set_distance_squared_max(self, distance_squared_max: float) -> None:
+        """Set the squared distance the distance maps are normalized against.
+
+        It fixes the maps' intensity distribution, so it must match the value
+        the ICON weights in use were finetuned at.
+
+        Args:
+            distance_squared_max: Squared millimeters. Default: 50.0
+
+        Raises:
+            ValueError: If distance_squared_max is not positive.
+        """
+        if distance_squared_max <= 0:
+            raise ValueError(
+                f"distance_squared_max must be > 0, got {distance_squared_max}"
+            )
+        self.distance_squared_max = distance_squared_max
+
+    def set_mask_dilation_mm(self, mask_dilation_mm: float) -> None:
+        """Set how far, in millimeters, the registration masks are dilated.
+
+        Args:
+            mask_dilation_mm: Dilation; 0 registers without masks. Default: 20.0
+
+        Raises:
+            ValueError: If mask_dilation_mm is negative.
+        """
+        if mask_dilation_mm < 0:
+            raise ValueError(f"mask_dilation_mm must be >= 0, got {mask_dilation_mm}")
+        self.mask_dilation_mm = mask_dilation_mm
 
     def set_icon_weights_path(self, weights_path: str) -> None:
         """Use a finetuned uniGradICON checkpoint for the deformable stage.
@@ -268,7 +307,7 @@ class RegisterModelsDistanceMaps(MONAIPhysioBase):
 
         # Create fixed distance map
         self.fixed_distance_map_image = self.contour_tools.create_distance_map(
-            self.fixed_model,
+            cast(pv.PolyData, self.fixed_model),
             self.reference_image,
             squared_distance=True,
             negative_inside=True,
@@ -283,7 +322,7 @@ class RegisterModelsDistanceMaps(MONAIPhysioBase):
                 self.mask_dilation_mm,
             )
             binary_mask = self.contour_tools.create_mask_from_mesh(
-                self.fixed_model, self.reference_image
+                cast(pv.PolyData, self.fixed_model), self.reference_image
             )
             self.fixed_mask_image = self.labelmap_tools.convert_labelmap_to_mask(
                 binary_mask, mask_dilation_mm=self.mask_dilation_mm
@@ -293,7 +332,7 @@ class RegisterModelsDistanceMaps(MONAIPhysioBase):
 
         # Create moving distance map
         self.moving_distance_map_image = self.contour_tools.create_distance_map(
-            self.moving_model,
+            cast(pv.PolyData, self.moving_model),
             self.reference_image,
             squared_distance=True,
             negative_inside=True,
@@ -315,7 +354,7 @@ class RegisterModelsDistanceMaps(MONAIPhysioBase):
                 self.mask_dilation_mm,
             )
             binary_mask = self.contour_tools.create_mask_from_mesh(
-                self.moving_model, self.reference_image
+                cast(pv.PolyData, self.moving_model), self.reference_image
             )
             self.moving_mask_image = self.labelmap_tools.convert_labelmap_to_mask(
                 binary_mask, mask_dilation_mm=self.mask_dilation_mm
@@ -334,14 +373,12 @@ class RegisterModelsDistanceMaps(MONAIPhysioBase):
 
         self.log_info("Distance map and mask generation complete")
 
-    def register(
-        self,
-        transform_type: str = "Deformable",
-        deformable_engine: str = "icon",
-    ) -> dict:
+    def registration_method(self, moving_model: pv.DataSet) -> dict[str, Any]:
         """Perform mask-based registration of moving model to fixed model.
 
-        This method executes progressive multi-stage registration:
+        The :meth:`register` hook. It executes progressive multi-stage
+        registration, chosen with :meth:`set_transform_type` and
+        :meth:`set_deformable_engine`:
 
         **None transform type:**
             1. No registration (identity transform)
@@ -360,44 +397,16 @@ class RegisterModelsDistanceMaps(MONAIPhysioBase):
             1. Greedy's own affine + warp deformable registration, in one call
 
         Args:
-            transform_type: Registration transform type - 'None', 'Rigid', 'Affine', or 'Deformable'. Default: 'Deformable'
-            deformable_engine: For 'Deformable' transform_type, which engine runs
-                the nonrigid stage - 'icon' or 'greedy'. Default: 'icon'
+            moving_model: PyVista surface model to be aligned to fixed model
 
         Returns:
             Dictionary containing:
                 - 'registered_model': Aligned moving model (PyVista PolyData)
                 - 'fixed_to_moving_transform': Fixed-to-moving transform (ITK CompositeTransform)
                 - 'moving_to_fixed_transform': Moving-to-fixed transform (ITK CompositeTransform)
-
-        Raises:
-            ValueError: If transform_type is not 'None', 'Rigid', 'Affine', or 'Deformable',
-                or if deformable_engine is not 'icon' or 'greedy'
-
-        Example:
-            >>> # Rigid registration
-            >>> result = registrar.register(transform_type='Rigid')
-            >>>
-            >>> # Affine registration
-            >>> result = registrar.register(transform_type='Affine')
-            >>>
-            >>> # Deformable registration (Greedy affine + ICON)
-            >>> result = registrar.register(transform_type='Deformable')
-            >>>
-            >>> # Deformable registration (Greedy affine + warp only, no ICON)
-            >>> result = registrar.register(
-            ...     transform_type='Deformable', deformable_engine='greedy'
-            ... )
         """
-        if transform_type not in ["None", "Rigid", "Affine", "Deformable"]:
-            raise ValueError(
-                f"Invalid transform type '{transform_type}'. Must be 'None', 'Rigid', 'Affine', or 'Deformable'."
-            )
-        if deformable_engine not in ("icon", "greedy"):
-            raise ValueError(
-                f"Invalid deformable_engine '{deformable_engine}'. Must be 'icon' or 'greedy'."
-            )
-
+        transform_type = self.transform_type
+        deformable_engine = self.deformable_engine
         self.log_section("%s Distance-Map-based Registration", transform_type.upper())
 
         # Step 1: Generate distance maps and registration masks from models
@@ -517,7 +526,7 @@ class RegisterModelsDistanceMaps(MONAIPhysioBase):
         self._report_progress(0.97, "transforming moving model")
         self.log_info("Transforming moving model...")
         self.registered_model = self.transform_tools.transform_pvcontour(
-            self.moving_model,
+            cast(pv.PolyData, self.moving_model),
             self.moving_to_fixed_transform,
             with_deformation_magnitude=True,
         )

@@ -50,9 +50,9 @@ def test_register_recovers_a_transform_it_can_represent(transform_type: str) -> 
         matrix = matrix @ np.diag([1.1, 0.95, 1.05])
     fixed = pv.PolyData(np.asarray(moving.points) @ matrix.T + [5.0, -3.0, 4.0])
 
-    result = RegisterModelsICPITK(fixed_model=fixed).register(
-        moving_model=moving, transform_type=transform_type
-    )
+    registrar = RegisterModelsICPITK(fixed_model=fixed)
+    registrar.set_transform_type(transform_type)
+    result = registrar.register(moving)
 
     assert _mean_closest_distance(result["registered_model"], fixed) < 0.25
 
@@ -67,17 +67,17 @@ def test_rotation_axis_allows_rotation_about_that_axis_only() -> None:
     in_plane = _rotation(2, 3.0)
     fixed = pv.PolyData(np.asarray(moving.points) @ (_rotation(0, 3.0) @ in_plane).T)
 
-    result = RegisterModelsICPITK(fixed_model=fixed, rotation_axis=2).register(
-        moving_model=moving, transform_type="Affine"
-    )
+    registrar = RegisterModelsICPITK(fixed_model=fixed, rotation_axis=2)
+    registrar.set_transform_type("Affine")
+    result = registrar.register(moving)
     matrix = itk.array_from_matrix(result["moving_to_fixed_transform"].GetMatrix())
 
     assert np.allclose(matrix[2, :2], 0.0, atol=1e-6)
     assert np.allclose(matrix[:2, 2], 0.0, atol=1e-6)
     upright = pv.PolyData(np.asarray(moving.points) @ in_plane.T)
-    upright_result = RegisterModelsICPITK(
-        fixed_model=upright, rotation_axis=2
-    ).register(moving_model=moving, transform_type="Rigid")
+    upright_registrar = RegisterModelsICPITK(fixed_model=upright, rotation_axis=2)
+    upright_registrar.set_transform_type("Rigid")
+    upright_result = upright_registrar.register(moving)
     assert _mean_closest_distance(upright_result["registered_model"], upright) < 0.25
 
 

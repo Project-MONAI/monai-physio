@@ -92,11 +92,10 @@ for mesh_file in mesh_files:
         print(f"  Surface mesh: {moving_mesh.n_points} points")
 
     registrar = RegisterModelsICP(fixed_model=template_mesh)
+    registrar.set_transform_type("Affine")
 
     # Perform affine ICP registration to align each mesh to the template
-    result = registrar.register(
-        moving_model=moving_mesh, transform_type="Affine", max_iterations=2000
-    )
+    result = registrar.register(moving_mesh)
 
     # Store results
     mesh_id = mesh_file.stem

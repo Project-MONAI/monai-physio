@@ -101,16 +101,14 @@ for vtk_file in vtk_files:
 
     # Initialize registrar with mask-based registration
     registrar = RegisterModelsDistanceMaps(
-        moving_model=moving_model,
         fixed_model=fixed_model,
         reference_image=reference_image,
-        mask_dilation_mm=20.0,  # Dilation for binary registration mask
     )
+    registrar.set_mask_dilation_mm(20.0)  # Dilation for binary registration mask
+    registrar.set_transform_type("Deformable")
 
     # Perform Greedy affine + ICON deformable registration
-    result = registrar.register(
-        transform_type="Deformable",
-    )
+    result = registrar.register(moving_model)
 
     fixed_to_moving_transform = result["fixed_to_moving_transform"]
     moving_to_fixed_transform = result["moving_to_fixed_transform"]

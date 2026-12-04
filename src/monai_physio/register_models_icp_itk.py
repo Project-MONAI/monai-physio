@@ -10,15 +10,13 @@ hold chosen transform parameters fixed, which VTK's ICP cannot: with
 
 Example:
     >>> registrar = RegisterModelsICPITK(fixed_model=patient_surface, rotation_axis=2)
-    >>> result = registrar.register(
-    ...     moving_model=model_surface,
-    ...     transform_type="Affine",
-    ... )
+    >>> registrar.set_transform_type("Affine")
+    >>> result = registrar.register(model_surface)
     >>> aligned_model = result["registered_model"]
 """
 
 import logging
-from typing import Optional
+from typing import Optional, cast
 
 import itk
 import numpy as np
@@ -157,7 +155,9 @@ class RegisterModelsICPITK(RegisterModelsICP):
         metric = itk.EuclideanDistancePointSetToPointSetMetricv4[_POINT_SET_TYPE].New()
         metric.SetFixedPointSet(self._point_set(sampled_points))
         metric.SetMovingPointSet(
-            self._point_set(np.asarray(self.fixed_model.points, dtype=np.float64))
+            self._point_set(
+                np.asarray(cast(pv.PolyData, self.fixed_model).points, dtype=np.float64)
+            )
         )
         metric.SetMovingTransform(transform)
         metric.Initialize()

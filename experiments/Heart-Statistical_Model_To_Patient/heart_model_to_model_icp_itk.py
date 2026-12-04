@@ -148,12 +148,10 @@ template_model = pv.read(str(heart_model_path))
 template_model_surface = template_model.extract_surface(algorithm="dataset_surface")
 
 icp_registrar = RegisterModelsICPITK(fixed_model=patient_heart_surface)
+icp_registrar.set_transform_type("Affine")
+icp_registrar.set_max_iterations(100)
 
-icp_result = icp_registrar.register(
-    moving_model=template_model_surface,
-    transform_type="Affine",
-    max_iterations=100,
-)
+icp_result = icp_registrar.register(template_model_surface)
 
 # Get the aligned mesh and transform
 icp_registered_model_surface = icp_result["registered_model"]
