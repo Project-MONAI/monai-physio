@@ -114,3 +114,26 @@ def test_get_registered_image_fills_with_modality_background() -> None:
 
     assert _on_grid_voxel(registered) == 100.0
     assert _off_grid_voxel(registered) == -1000.0
+
+
+def test_every_registrar_implements_the_registration_method_hook() -> None:
+    """Subclasses implement ``registration_method``; ``register`` stays the base's."""
+    import monai_physio
+
+    names = (
+        "RegisterImagesANTS",
+        "RegisterImagesChain",
+        "RegisterImagesFireants",
+        "RegisterImagesGreedy",
+        "RegisterImagesGreedyICON",
+        "RegisterImagesICON",
+        "RegisterTimeSeriesImages",
+    )
+    for name in names:
+        registrar_class = getattr(monai_physio, name)
+        assert issubclass(registrar_class, RegisterImagesBase), name
+        assert (
+            registrar_class.registration_method
+            is not RegisterImagesBase.registration_method
+        ), name
+        assert registrar_class.register is RegisterImagesBase.register, name

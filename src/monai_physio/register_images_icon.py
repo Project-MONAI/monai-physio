@@ -242,7 +242,8 @@ class RegisterImagesICON(RegisterImagesBase):
     ) -> dict[str, Union[itk.Transform, float]]:
         """Register moving image to fixed image using ICON registration algorithm.
 
-        Implementation of the abstract register() method from RegisterImagesBase.
+        Implements the registration_method() hook that
+        RegisterImagesBase.register() calls.
         Performs deformable registration to align the moving image with the
         fixed image using the ICON algorithm. The method automatically handles
         preprocessing, network initialization, and applies the computed transformation.
