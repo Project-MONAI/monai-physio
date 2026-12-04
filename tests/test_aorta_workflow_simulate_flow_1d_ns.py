@@ -77,11 +77,12 @@ def simulate(
     inflow, interval_s = AortaProcessFlow.lv_inflow(
         lv_volume_curve(), flow_parameters.heart_rate_bpm
     )
-    return AortaWorkflowSimulateFlow1DNS(flow_parameters).process(
+    workflow = AortaWorkflowSimulateFlow1DNS(flow_parameters)
+    workflow.set_beats(BEATS)
+    return workflow.process(
         geometry=geometry,
         inflow_m3_s=inflow,
         inflow_interval_s=interval_s,
-        beats=BEATS,
     )
 
 
@@ -265,11 +266,12 @@ def test_outlets_are_calibrated_to_the_input_pressures() -> None:
         assert outlet[window].min() == pytest.approx(82.0, abs=0.5)
     assert abs(result["summary"]["mean_pressure_change_mmhg"]) < 0.05
 
-    given = AortaWorkflowSimulateFlow1DNS(flow_parameters).process(
+    workflow = AortaWorkflowSimulateFlow1DNS(flow_parameters)
+    workflow.set_calibrate_outlets(False)
+    given = workflow.process(
         geometry=tube_geometry(branch=False),
         inflow_m3_s=inflow,
         inflow_interval_s=interval_s,
-        calibrate_outlets=False,
     )
     assert given["flow_parameters"] is flow_parameters
     assert given["summary"]["outlet_total_resistance_pa_s_m3"] == 3.33e8
@@ -328,10 +330,11 @@ def test_process_prepares_a_labelmap() -> None:
     inflow, interval_s = AortaProcessFlow.lv_inflow(
         lv_volume_curve(), flow_parameters.heart_rate_bpm
     )
-    result = AortaWorkflowSimulateFlow1DNS(flow_parameters).process(
+    workflow = AortaWorkflowSimulateFlow1DNS(flow_parameters)
+    workflow.set_aorta_label_ids((AORTA,))
+    workflow.set_branch_label_ids({"BCT": BRANCH})
+    result = workflow.process(
         arch_labelmap(),
-        aorta_label_ids=(AORTA,),
-        branch_label_ids={"BCT": BRANCH},
         inflow_m3_s=inflow,
         inflow_interval_s=interval_s,
     )
@@ -353,10 +356,11 @@ def test_process_gives_an_absent_branch_share_to_the_other_outlets() -> None:
     inflow, interval_s = AortaProcessFlow.lv_inflow(
         lv_volume_curve(), flow_parameters.heart_rate_bpm
     )
-    result = AortaWorkflowSimulateFlow1DNS(flow_parameters).process(
+    workflow = AortaWorkflowSimulateFlow1DNS(flow_parameters)
+    workflow.set_aorta_label_ids((AORTA,))
+    workflow.set_branch_label_ids({"BCT": BRANCH, "LCCA": BRANCH + 1})
+    result = workflow.process(
         arch_labelmap(),
-        aorta_label_ids=(AORTA,),
-        branch_label_ids={"BCT": BRANCH, "LCCA": BRANCH + 1},
         inflow_m3_s=inflow,
         inflow_interval_s=interval_s,
     )
@@ -398,19 +402,21 @@ def test_process_requires_one_geometry_source() -> None:
             inflow_interval_s=0.25,
         )
     with pytest.raises(ValueError, match="beats"):
+        workflow.set_beats(1)
         workflow.process(
             geometry=tube_geometry(branch=False),
             inflow_m3_s=inflow,
             inflow_interval_s=0.25,
-            beats=1,
         )
     with pytest.raises(ValueError, match="dt_s"):
+        workflow.set_dt_s(1.5)
         workflow.process(
             geometry=tube_geometry(branch=False),
             inflow_m3_s=inflow,
             inflow_interval_s=0.25,
-            dt_s=1.5,
         )
+    # Settings persist on the workflow; restore the default for what follows.
+    workflow.set_dt_s(0.003)
     # A measured 0.5 s waveform repeats twice in each 1 s beat.
     with pytest.raises(ValueError, match="whole number"):
         workflow.process(

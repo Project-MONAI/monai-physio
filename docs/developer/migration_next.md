@@ -917,3 +917,48 @@ workflow.set_resume_from(checkpoint)
 
 **Automated conversion:** None needed; move each keyword to the setter of the
 same name.
+
+## Aorta flow workflows - solver options by setter
+
+**Change:** `AortaWorkflowSimulateFlow1DNS`, `AortaWorkflowSimulateFlow3DNS`
+and `AortaWorkflowSimulateFlowFSINS` keep their per-run inputs in `process()`
+(`labelmap_image`, `inflow_m3_s`, `inflow_interval_s`, `geometry` and, for 3D
+and FSI, `mesh`). The labels and solver options moved to setters of the same
+name: `set_aorta_label_ids`, `set_branch_label_ids`, `set_beats`, `set_dt_s`,
+`set_calibrate_outlets` (all three); `set_element_size_mm`, `set_precision`,
+`set_frame_interval_s` (3D and FSI); `set_spacing_mm`, `set_collar_mm` (FSI).
+`aorta_label_ids` and `branch_label_ids` were `process()`'s second and third
+positional arguments. Defaults are unchanged, including each workflow's own
+time step; values that are invalid on their own (fewer than two beats, a
+non-positive step) now raise from the setter, and those that depend on the
+inflow still raise from `process()`.
+
+**Why:** the labels follow the segmenter and the solver options the study, not
+the case, so a workflow configured once simulates many inflows and patients.
+
+**Before**
+
+```python
+result = workflow.process(
+    labelmap,
+    (1,),
+    {"BCT": 2},
+    inflow_m3_s=inflow,
+    inflow_interval_s=dt,
+    beats=4,
+    dt_s=0.002,
+)
+```
+
+**After**
+
+```python
+workflow.set_aorta_label_ids((1,))
+workflow.set_branch_label_ids({"BCT": 2})
+workflow.set_beats(4)
+workflow.set_dt_s(0.002)
+result = workflow.process(labelmap, inflow_m3_s=inflow, inflow_interval_s=dt)
+```
+
+**Automated conversion:** None needed; move each keyword (and the two
+positional label arguments) to the setter of the same name.

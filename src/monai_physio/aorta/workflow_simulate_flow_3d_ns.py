@@ -81,6 +81,8 @@ class AortaWorkflowSimulateFlow3DNS(AortaWorkflowSimulateFlow3DBase):
     writes the result for :class:`monai_physio.VisualizeFlowFieldsNS`.
     """
 
+    _DEFAULT_DT_S = 0.005
+
     DOMAIN_KEY: ClassVar[str] = "mesh"
     #: Backflow stabilization coefficient of the outlets.
     BACKFLOW_BETA = 1.0
@@ -105,19 +107,11 @@ class AortaWorkflowSimulateFlow3DNS(AortaWorkflowSimulateFlow3DBase):
     def process(
         self,
         labelmap_image: Optional[itk.Image] = None,
-        aorta_label_ids: Sequence[int] = (1,),
-        branch_label_ids: Optional[Mapping[str, int]] = None,
         *,
         inflow_m3_s: np.ndarray,
         inflow_interval_s: float,
         geometry: Optional[Mapping[str, Any]] = None,
         mesh: Optional[Mapping[str, Any]] = None,
-        beats: int = 3,
-        dt_s: float = 0.005,
-        element_size_mm: float = 2.0,
-        precision: str = "float32",
-        frame_interval_s: float = 0.03,
-        calibrate_outlets: bool = True,
     ) -> dict[str, Any]:
         """Simulate 3D flow in an aorta labelmap or a prepared geometry.
 
@@ -125,11 +119,6 @@ class AortaWorkflowSimulateFlow3DNS(AortaWorkflowSimulateFlow3DBase):
             labelmap_image: Labelmap holding the aorta and, optionally, its
                 branches; prepared by :meth:`AortaProcessGeometry.prepare`
                 with its defaults.  Give this or *geometry*.
-            aorta_label_ids: Labels whose union is the aortic lumen.
-            branch_label_ids: Branch name -> label.  Each branch found becomes
-                an outlet named by its lowercased key, which must be a key of
-                :attr:`AortaFlowParameters.flow_fractions`.  ``None`` gives a
-                tube whose whole inflow leaves at the distal end.
             inflow_m3_s: Mean inflow of each interval of a periodic series,
                 for example from :meth:`AortaProcessFlow.lv_inflow`.
             inflow_interval_s: Duration of each inflow interval in seconds.
@@ -142,18 +131,6 @@ class AortaWorkflowSimulateFlow3DNS(AortaWorkflowSimulateFlow3DBase):
                 ``"boundary_faces"`` and (f,) ``"boundary_regions"``, 0 on
                 the wall and the port's ``label_id`` on each of the
                 geometry's ports.  The geometry still supplies the ports.
-            beats: Number of heart beats to simulate, at least two.
-            dt_s: Solver time step.
-            element_size_mm: Target edge length of the lumen mesh away from
-                small ports (:meth:`AortaProcessGeometry.rigid_mesh`).
-            precision: ``"float32"`` or ``"float64"`` operators and linear
-                solves (:class:`WarpFlowNS`).
-            frame_interval_s: Interval of the saved velocity and pressure
-                fields over the last beat; rounded to a multiple of *dt_s*.
-            calibrate_outlets: Calibrate the outlet totals and initial
-                pressure to the input pressures of :attr:`flow_parameters`
-                and this inflow (:meth:`AortaProcessFlow.calibrated`).
-                ``False`` uses its outlet totals as given.
 
         Returns:
             ``dict`` with the following keys:
@@ -193,6 +170,14 @@ class AortaWorkflowSimulateFlow3DNS(AortaWorkflowSimulateFlow3DBase):
                 has no flow fraction.
             RuntimeError: If a linear solve diverges.
         """
+        aorta_label_ids = self.aorta_label_ids
+        branch_label_ids = self.branch_label_ids
+        beats = self.beats
+        dt_s = self.dt_s
+        calibrate_outlets = self.calibrate_outlets
+        element_size_mm = self.element_size_mm
+        precision = self.precision
+        frame_interval_s = self.frame_interval_s
         return self._simulate(
             labelmap_image,
             aorta_label_ids,

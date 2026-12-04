@@ -61,15 +61,16 @@ def arch_result() -> dict[str, Any]:
     inflow, interval_s = AortaProcessFlow.lv_inflow(
         lv_volume_curve(), flow_parameters.heart_rate_bpm
     )
-    return AortaWorkflowSimulateFlow3DNS(flow_parameters).process(
+    workflow = AortaWorkflowSimulateFlow3DNS(flow_parameters)
+    workflow.set_aorta_label_ids((AORTA,))
+    workflow.set_branch_label_ids({"BCT": BRANCH})
+    workflow.set_beats(2)
+    workflow.set_dt_s(DT_S)
+    workflow.set_frame_interval_s(FRAME_INTERVAL_S)
+    return workflow.process(
         arch_labelmap(),
-        aorta_label_ids=(AORTA,),
-        branch_label_ids={"BCT": BRANCH},
         inflow_m3_s=inflow,
         inflow_interval_s=interval_s,
-        beats=2,
-        dt_s=DT_S,
-        frame_interval_s=FRAME_INTERVAL_S,
     )
 
 
@@ -242,14 +243,15 @@ def test_process_takes_a_given_mesh(arch_result: dict[str, Any]) -> None:
         MONAIPhysioBase.set_progress_callback(
             lambda fraction, message: reports.append(fraction)
         )
-        result = AortaWorkflowSimulateFlow3DNS(flow_parameters).process(
+        workflow = AortaWorkflowSimulateFlow3DNS(flow_parameters)
+        workflow.set_beats(2)
+        workflow.set_dt_s(DT_S)
+        workflow.set_frame_interval_s(FRAME_INTERVAL_S)
+        result = workflow.process(
             geometry=arch_result["geometry"],
             mesh=arch_result["mesh"],
             inflow_m3_s=inflow,
             inflow_interval_s=interval_s,
-            beats=2,
-            dt_s=DT_S,
-            frame_interval_s=FRAME_INTERVAL_S,
         )
     finally:
         MONAIPhysioBase.set_progress_callback(None)
@@ -306,20 +308,22 @@ def test_process_requires_one_geometry_source() -> None:
             inflow_interval_s=0.25,
         )
     with pytest.raises(ValueError, match="beats"):
-        workflow.process(
-            arch_labelmap(), inflow_m3_s=inflow, inflow_interval_s=0.25, beats=1
-        )
+        workflow.set_beats(1)
     with pytest.raises(ValueError, match="frame_interval_s"):
+        workflow.set_frame_interval_s(1.5)
         workflow.process(
             arch_labelmap(),
             inflow_m3_s=inflow,
             inflow_interval_s=0.25,
-            frame_interval_s=1.5,
         )
+    # Settings persist on the workflow; restore the default for what follows.
+    workflow.set_frame_interval_s(0.03)
     for dt_s in (0.6, 0.0):
         with pytest.raises(ValueError, match="dt_s"):
+            workflow.set_dt_s(dt_s)
             workflow.process(
-                arch_labelmap(), inflow_m3_s=inflow, inflow_interval_s=0.25, dt_s=dt_s
+                arch_labelmap(), inflow_m3_s=inflow, inflow_interval_s=0.25
             )
+    workflow.set_dt_s(0.005)
     with pytest.raises(ValueError, match="whole number"):
         workflow.process(arch_labelmap(), inflow_m3_s=inflow, inflow_interval_s=0.125)

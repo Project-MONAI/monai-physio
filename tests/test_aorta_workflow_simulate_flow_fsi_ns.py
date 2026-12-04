@@ -49,16 +49,17 @@ def run_fsi(flow_parameters: AortaFlowParameters) -> dict[str, Any]:
     inflow, interval_s = AortaProcessFlow.lv_inflow(
         lv_volume_curve(), flow_parameters.heart_rate_bpm
     )
-    return AortaWorkflowSimulateFlowFSINS(flow_parameters).process(
+    workflow = AortaWorkflowSimulateFlowFSINS(flow_parameters)
+    workflow.set_aorta_label_ids((AORTA,))
+    workflow.set_branch_label_ids({"BCT": BRANCH})
+    workflow.set_beats(2)
+    workflow.set_dt_s(DT_S)
+    workflow.set_spacing_mm(SPACING_MM)
+    workflow.set_frame_interval_s(FRAME_INTERVAL_S)
+    return workflow.process(
         arch_labelmap(),
-        aorta_label_ids=(AORTA,),
-        branch_label_ids={"BCT": BRANCH},
         inflow_m3_s=inflow,
         inflow_interval_s=interval_s,
-        beats=2,
-        dt_s=DT_S,
-        spacing_mm=SPACING_MM,
-        frame_interval_s=FRAME_INTERVAL_S,
     )
 
 
@@ -289,15 +290,16 @@ def test_stiff_wall_matches_rigid_flow() -> None:
     inflow, interval_s = AortaProcessFlow.lv_inflow(
         lv_volume_curve(), flow_parameters.heart_rate_bpm
     )
-    rigid = AortaWorkflowSimulateFlow3DNS(flow_parameters).process(
+    workflow = AortaWorkflowSimulateFlow3DNS(flow_parameters)
+    workflow.set_aorta_label_ids((AORTA,))
+    workflow.set_branch_label_ids({"BCT": BRANCH})
+    workflow.set_beats(2)
+    workflow.set_dt_s(DT_S)
+    workflow.set_frame_interval_s(FRAME_INTERVAL_S)
+    rigid = workflow.process(
         arch_labelmap(),
-        aorta_label_ids=(AORTA,),
-        branch_label_ids={"BCT": BRANCH},
         inflow_m3_s=inflow,
         inflow_interval_s=interval_s,
-        beats=2,
-        dt_s=DT_S,
-        frame_interval_s=FRAME_INTERVAL_S,
     )
     for key in ("root_mean_mmhg", "root_diastolic_mmhg", "root_systolic_mmhg"):
         assert summary[key] == pytest.approx(rigid["summary"][key], rel=1e-2)
@@ -377,11 +379,12 @@ def test_too_compliant_wall_is_an_error() -> None:
         lv_volume_curve(), flow_parameters.heart_rate_bpm
     )
     with pytest.raises(ValueError, match="No outlet resistance"):
-        AortaWorkflowSimulateFlowFSINS(flow_parameters).process(
+        workflow = AortaWorkflowSimulateFlowFSINS(flow_parameters)
+        workflow.set_dt_s(DT_S)
+        workflow.process(
             geometry=geometry,
             inflow_m3_s=1e-3 * inflow,
             inflow_interval_s=interval_s,
-            dt_s=DT_S,
         )
 
 
@@ -420,13 +423,13 @@ def test_process_requires_one_geometry_source() -> None:
             inflow_interval_s=0.25,
         )
     with pytest.raises(ValueError, match="beats"):
-        workflow.process(
-            arch_labelmap(), inflow_m3_s=inflow, inflow_interval_s=0.25, beats=1
-        )
+        workflow.set_beats(1)
     with pytest.raises(ValueError, match="frame_interval_s"):
+        workflow.set_frame_interval_s(1.5)
         workflow.process(
             arch_labelmap(),
             inflow_m3_s=inflow,
             inflow_interval_s=0.25,
-            frame_interval_s=1.5,
         )
+    # Settings persist on the workflow; restore the default for what follows.
+    workflow.set_frame_interval_s(0.03)
