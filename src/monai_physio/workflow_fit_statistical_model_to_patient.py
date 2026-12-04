@@ -603,14 +603,11 @@ class WorkflowFitStatisticalModelToPatient(MONAIPhysioBase):
         self.icp_registrar = RegisterModelsICPITK(
             fixed_model=self.patient_model_surface
         )
+        self.icp_registrar.set_transform_type(self.icp_transform_type)
 
         # Run rigid ICP registration
         with self._progress_range(0.0, 0.9):
-            icp_result = self.icp_registrar.register(
-                moving_model=self.template_model_surface,
-                transform_type=self.icp_transform_type,
-                max_iterations=2000,
-            )
+            icp_result = self.icp_registrar.register(self.template_model_surface)
 
         # Store results
         self.icp_moving_to_fixed_transform = icp_result["moving_to_fixed_transform"]
@@ -937,21 +934,19 @@ class WorkflowFitStatisticalModelToPatient(MONAIPhysioBase):
             )
         )
         labelmap_registrar = RegisterModelsDistanceMaps(
-            moving_model=self.pca_template_model_surface,
             fixed_model=self.patient_model_surface,
             reference_image=padded_patient_image,
-            mask_dilation_mm=self.mask_dilation_mm,
-            distance_squared_max=self._distancemap_squared_max(),
         )
+        labelmap_registrar.set_mask_dilation_mm(self.mask_dilation_mm)
+        labelmap_registrar.set_distance_squared_max(self._distancemap_squared_max())
+        labelmap_registrar.set_transform_type("Deformable")
+        labelmap_registrar.set_deformable_engine(self.l2l_deformable_engine)
         if self.l2l_icon_weights_path is not None:
             labelmap_registrar.set_icon_weights_path(self.l2l_icon_weights_path)
 
         # Run deformable registration
         with self._progress_range(0.0, 0.95):
-            l2l_result = labelmap_registrar.register(
-                transform_type="Deformable",
-                deformable_engine=self.l2l_deformable_engine,
-            )
+            l2l_result = labelmap_registrar.register(self.pca_template_model_surface)
 
         # Store results
         self.l2l_fixed_to_moving_transform = l2l_result["fixed_to_moving_transform"]

@@ -27,31 +27,27 @@ Example:
     >>>
     >>> # Run affine registration
     >>> registrar = RegisterModelsICP(fixed_model=fixed_model)
-    >>> result = registrar.register(
-    ...     transform_type='Affine',
-    ...     moving_model=moving_model,
-    ...     max_iterations=200,
-    ... )
+    >>> registrar.set_transform_type('Affine')
+    >>> registrar.set_max_iterations(200)
+    >>> result = registrar.register(moving_model)
     >>>
     >>> # Access results
     >>> aligned_model = result['registered_model']
-    >>> moving_to_fixed_transform = result['moving_to_fixed_transform']  # Moving to fixed
-        # transform
+    >>> moving_to_fixed_transform = result['moving_to_fixed_transform']
 """
 
 import logging
-from typing import ClassVar, Optional
+from typing import Any, ClassVar, cast
 
 import itk
 import numpy as np
 import pyvista as pv
 import vtk
 
-from .monai_physio_base import MONAIPhysioBase
-from .process_transforms import ProcessTransforms
+from .register_models_base import RegisterModelsBase
 
 
-class RegisterModelsICP(MONAIPhysioBase):
+class RegisterModelsICP(RegisterModelsBase):
     """Register anatomical models using Iterative Closest Point (ICP) algorithm.
 
     This class provides ICP-based alignment of 3D surface models with support for
@@ -91,23 +87,20 @@ class RegisterModelsICP(MONAIPhysioBase):
         >>> registrar = RegisterModelsICP(fixed_model=patient_surface)
         >>>
         >>> # Run rigid registration
-        >>> result = registrar.register(
-        ...     transform_type='Rigid',
-        ...     max_iterations=200,
-        ...     moving_model=model_surface,
-        ... )
-        >>>
-        >>> # Or run affine registration
-        >>> result = registrar.register(
-        ...     transform_type='Affine',
-        ...     max_iterations=200,
-        ...     moving_model=model_surface,
-        ... )
+        >>> registrar.set_transform_type('Rigid')
+        >>> result = registrar.register(model_surface)
         >>>
         >>> # Get aligned model and transforms
         >>> aligned_model = result['registered_model']
         >>> moving_to_fixed_transform = result['moving_to_fixed_transform']
     """
+
+    # ICP stages run for each transform type, in order.
+    _ICP_STAGES: ClassVar[dict[str, tuple[str, ...]]] = {
+        "Rigid": ("Rigid",),
+        "Similarity": ("Similarity",),
+        "Affine": ("Similarity", "Affine"),
+    }
 
     def __init__(
         self,
@@ -117,34 +110,46 @@ class RegisterModelsICP(MONAIPhysioBase):
         """Initialize ICP-based model registration.
 
         Args:
-            moving_model: PyVista surface model to be aligned to fixed model
             fixed_model: PyVista target surface model
             log_level: Logging level (default: logging.INFO)
 
         Note:
-            The moving_model is typically extracted from a VTU model using
-            model.extract_surface(algorithm="dataset_surface") before passing to this class.
+            The moving model, passed to :meth:`register`, is typically
+            extracted from a VTU model using
+            model.extract_surface(algorithm="dataset_surface").
         """
-        super().__init__(class_name=self.__class__.__name__, log_level=log_level)
-
-        self.moving_model: Optional[pv.PolyData] = None
-        self.fixed_model = fixed_model
+        super().__init__(fixed_model=fixed_model, log_level=log_level)
         self.transform_type = "Affine"
+        self.max_iterations = 2000
 
-        # Transform utilities
-        self.transform_tools = ProcessTransforms()
+    def set_transform_type(self, transform_type: str) -> None:
+        """Choose the registration transform: 'Rigid', 'Similarity' or 'Affine'.
 
-        # Registration results
-        self.moving_to_fixed_transform: Optional[itk.AffineTransform] = None
-        self.fixed_to_moving_transform: Optional[itk.AffineTransform] = None
-        self.registered_model: Optional[pv.PolyData] = None
+        Args:
+            transform_type: Transform type. Default: 'Affine'
 
-    # ICP stages run for each transform type, in order.
-    _ICP_STAGES: ClassVar[dict[str, tuple[str, ...]]] = {
-        "Rigid": ("Rigid",),
-        "Similarity": ("Similarity",),
-        "Affine": ("Similarity", "Affine"),
-    }
+        Raises:
+            ValueError: If transform_type is not 'Rigid', 'Similarity' or 'Affine'
+        """
+        if transform_type not in self._ICP_STAGES:
+            raise ValueError(
+                f"Invalid transform '{transform_type}'. Must be one of "
+                f"{sorted(self._ICP_STAGES)}."
+            )
+        self.transform_type = transform_type
+
+    def set_max_iterations(self, max_iterations: int) -> None:
+        """Set the maximum number of ICP iterations per stage.
+
+        Args:
+            max_iterations: Maximum iterations per stage. Default: 2000
+
+        Raises:
+            ValueError: If max_iterations is less than 1.
+        """
+        if max_iterations < 1:
+            raise ValueError(f"max_iterations must be >= 1, got {max_iterations}")
+        self.max_iterations = max_iterations
 
     def _icp_stage(
         self, model: pv.PolyData, mode: str, max_iterations: int
@@ -251,13 +256,11 @@ class RegisterModelsICP(MONAIPhysioBase):
         transform.SetOffset(offset)
         return transform
 
-    def register(
-        self,
-        moving_model: pv.PolyData,
-        transform_type: str = "Affine",
-        max_iterations: int = 2000,
-    ) -> dict:
+    def registration_method(self, moving_model: pv.DataSet) -> dict[str, Any]:
         """Perform ICP alignment of moving model to fixed model.
+
+        The :meth:`register` hook; it uses the transform type and iteration
+        limit set by :meth:`set_transform_type` and :meth:`set_max_iterations`.
 
         **Rigid transform type** (rotation + translation):
             1. Centroid alignment: Translate moving model to align mass centers
@@ -282,9 +285,6 @@ class RegisterModelsICP(MONAIPhysioBase):
 
         Args:
             moving_model: PyVista surface model to be aligned to fixed model
-            transform_type: Registration transform type, one of 'Rigid',
-                'Similarity' or 'Affine'. Default: 'Affine'
-            max_iterations: Maximum number of ICP iterations per stage. Default: 2000
 
         Returns:
             Dictionary containing:
@@ -293,50 +293,19 @@ class RegisterModelsICP(MONAIPhysioBase):
                     (ITK AffineTransform)
                 - 'fixed_to_moving_transform': Fixed-to-moving transform
                     (ITK AffineTransform)
-
-        Raises:
-            ValueError: If transform_type is not 'Rigid', 'Similarity' or 'Affine'
-
-        Example:
-            >>> # Rigid registration
-            >>> result = registrar.register(
-            ...     transform_type='Rigid',
-            ...     max_iterations=5000,
-            ...     moving_model=moving_model,
-            ... )
-            >>>
-            >>> # Similarity registration (rigid plus one uniform scale)
-            >>> result = registrar.register(
-            ...     transform_type='Similarity',
-            ...     max_iterations=2000,
-            ...     moving_model=moving_model,
-            ... )
-            >>>
-            >>> # Affine registration
-            >>> result = registrar.register(
-            ...     transform_type='Affine',
-            ...     max_iterations=2000,
-            ...     moving_model=moving_model,
-            ... )
         """
-        if transform_type not in self._ICP_STAGES:
-            raise ValueError(
-                f"Invalid transform '{transform_type}'. Must be one of "
-                f"{sorted(self._ICP_STAGES)}."
-            )
-
+        transform_type = self.transform_type
+        max_iterations = self.max_iterations
+        fixed_model = cast(pv.PolyData, self.fixed_model)
         self.log_section("%s ICP Alignment", transform_type.upper())
         self._start_progress(f"{transform_type} ICP: aligning centroids")
 
-        self.moving_model = moving_model
-        self.transform_type = transform_type
-
         # Centroid alignment (common to every mode)
-        registered_model = self.moving_model.copy(deep=True)
+        registered_model = cast(pv.PolyData, moving_model.copy(deep=True))
 
         moving_centroid = np.array(registered_model.center)
         self.log_debug("Moving model centroid: %s", moving_centroid)
-        fixed_centroid = np.array(self.fixed_model.center)
+        fixed_centroid = np.array(fixed_model.center)
         self.log_debug("Fixed model centroid: %s", fixed_centroid)
         translation = fixed_centroid - moving_centroid
         self.log_info("Translating by %s to align centroids...", translation)
@@ -364,7 +333,7 @@ class RegisterModelsICP(MONAIPhysioBase):
         # 'Rigid' skips it: a size estimate there would make the result a
         # similarity transform, which is what 'Similarity' is for.
         if transform_type != "Rigid":
-            scale = self._bounding_box_scale(registered_model, self.fixed_model)
+            scale = self._bounding_box_scale(registered_model, fixed_model)
             self.log_info(
                 "Scaling by %.4f about the fixed centroid to match bounding boxes...",
                 scale,
@@ -399,19 +368,11 @@ class RegisterModelsICP(MONAIPhysioBase):
             moving_to_fixed_transform.Compose(stage_transform)
             self.log_debug("Center after %s ICP: %s", stage, registered_model.center)
 
-        # Compute inverse transform
-        # Ths forward transform for ICP is consistent with the transform convention
-        # used with images-to-images registration.
-        self.registered_model = registered_model
-        self.moving_to_fixed_transform = moving_to_fixed_transform
-        self.fixed_to_moving_transform = moving_to_fixed_transform.GetInverseTransform()
-
         self.log_info("%s ICP registration complete!", transform_type.upper())
         self._report_progress(1.0, f"{transform_type} ICP complete")
 
-        # Return results as dictionary
         return {
-            "registered_model": self.registered_model,
-            "moving_to_fixed_transform": self.moving_to_fixed_transform,
-            "fixed_to_moving_transform": self.fixed_to_moving_transform,
+            "registered_model": registered_model,
+            "moving_to_fixed_transform": moving_to_fixed_transform,
+            "fixed_to_moving_transform": moving_to_fixed_transform.GetInverseTransform(),
         }

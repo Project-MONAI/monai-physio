@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
-from typing import Optional, Self
+from typing import Any, Optional, Self
 
 import itk
 import numpy as np
@@ -15,13 +15,21 @@ from scipy.spatial import cKDTree
 from .monai_physio_base import MONAIPhysioBase
 from .process_surface_mesh import ProcessSurfaceMesh
 from .process_transforms import ProcessTransforms
+from .register_models_base import RegisterModelsBase
 
 
-class RegisterModelsPCA(MONAIPhysioBase):
+class RegisterModelsPCA(RegisterModelsBase):
     """Register PCA-based shape models to images by minimizing a distance metric.
 
     This class implements a registration pipeline for fitting statistical
-    shape models to patient-specific medical images:
+    shape models to patient-specific medical images.
+
+    It shares :class:`RegisterModelsBase`'s fixed model, results and logging,
+    but its :meth:`register` takes no moving model: the model it deforms is
+    ``pca_template_model``, given to ``__init__`` because the eigenvectors are
+    defined on it. The optimizer settings have setters
+    (:meth:`set_pca_number_of_modes`, :meth:`set_pca_coefficient_bounds`,
+    :meth:`set_optimization_method`, :meth:`set_max_iterations`).
 
     **PCA Deformable Registration**
         - Optimizes PCA coefficients
@@ -87,7 +95,8 @@ class RegisterModelsPCA(MONAIPhysioBase):
         ... )
         >>>
         >>> # Run full registration pipeline
-        >>> result = registrar.register(pca_number_of_modes=10)
+        >>> registrar.set_pca_number_of_modes(10)
+        >>> result = registrar.register()
         >>>
         >>> # Save registered model
         >>> result['registered_model'].save('registered_heart.vtk')
@@ -161,8 +170,7 @@ class RegisterModelsPCA(MONAIPhysioBase):
                 if the mode counts disagree, or if neither a distance map nor a
                 fixed model plus reference image is provided.
         """
-        # Initialize base class with logging
-        super().__init__(class_name="RegisterModelsPCA", log_level=log_level)
+        super().__init__(fixed_model=fixed_model, log_level=log_level)
 
         # Store model data
         self.pca_template_model: pv.DataSet = pca_template_model
@@ -195,7 +203,6 @@ class RegisterModelsPCA(MONAIPhysioBase):
 
         self._contour_tools = ProcessSurfaceMesh()
 
-        self.fixed_model: Optional[pv.DataSet] = fixed_model
         self.fixed_distance_map = fixed_distance_map
         if (
             self.fixed_distance_map is None
@@ -222,9 +229,11 @@ class RegisterModelsPCA(MONAIPhysioBase):
                 "Fixed model and reference image must be provided if no distance map is provided."
             )
 
-        self.pca_number_of_modes: int = pca_number_of_modes
-        if self.pca_number_of_modes <= 0:
-            self.pca_number_of_modes = len(self.pca_std_deviations)
+        self.pca_number_of_modes: int = len(self.pca_std_deviations)
+        self.set_pca_number_of_modes(pca_number_of_modes)
+        self.pca_coefficient_bounds = 3.5
+        self.optimization_method = "L-BFGS-B"
+        self.max_iterations = 100
 
         self.pca_template_model_point_subsample = pca_template_model_point_subsample
         self.pca_prior_weight = pca_prior_weight
@@ -238,11 +247,8 @@ class RegisterModelsPCA(MONAIPhysioBase):
 
         # outputs
         self.registered_model_pca_coefficients: Optional[np.ndarray] = None
-        self.registered_model: Optional[pv.DataSet] = None
         self.registered_model_mean_distance: float = 0.0
         self.registered_model_pca_deformation: Optional[np.ndarray] = None
-        self.moving_to_fixed_transform: Optional[itk.DisplacementFieldTransform] = None
-        self.fixed_to_moving_transform: Optional[itk.DisplacementFieldTransform] = None
 
         # Sampling caches, built lazily by _prepare_sampling()
         self._sampling_ready: bool = False
@@ -459,24 +465,87 @@ class RegisterModelsPCA(MONAIPhysioBase):
         )
 
     def set_fixed_model(
-        self, fixed_model: pv.UnstructuredGrid, reference_image: Optional[itk.Image]
+        self,
+        fixed_model: pv.DataSet,
+        reference_image: Optional[itk.Image] = None,
     ) -> None:
         """Set the fixed model for registration and rebuild its distance map.
 
         Args:
             fixed_model: PyVista model used to compute the distance map.
-            reference_image: ITK image providing coordinate frame for computing the distance map.
+            reference_image: ITK image providing coordinate frame for computing
+                the distance map. Required.
+
+        Raises:
+            ValueError: If reference_image is None.
         """
         if reference_image is None:
             raise ValueError(
                 "reference_image must not be None when setting a fixed model"
             )
 
-        self.fixed_model = fixed_model
+        super().set_fixed_model(fixed_model)
         self.fixed_distance_map = self._create_distance_map(
             fixed_model, reference_image
         )
         self._sampling_ready = False
+
+    def set_pca_number_of_modes(self, pca_number_of_modes: int) -> None:
+        """Set how many PCA modes the registration optimizes.
+
+        Args:
+            pca_number_of_modes: Number of modes; 0 or less uses every mode the
+                model carries. Default: 0
+
+        Raises:
+            ValueError: If more modes are requested than the model carries.
+        """
+        available = len(self.pca_std_deviations)
+        if pca_number_of_modes > available:
+            raise ValueError(
+                f"Number of PCA modes to use ({pca_number_of_modes}) exceeds "
+                f"available modes ({available})"
+            )
+        self.pca_number_of_modes = (
+            pca_number_of_modes if pca_number_of_modes > 0 else available
+        )
+
+    def set_pca_coefficient_bounds(self, pca_coefficient_bounds: float) -> None:
+        """Bound each PCA coefficient to ± this many standard deviations.
+
+        Args:
+            pca_coefficient_bounds: Bound, in standard deviations. Default: 3.5
+
+        Raises:
+            ValueError: If the bound is not positive.
+        """
+        if pca_coefficient_bounds <= 0:
+            raise ValueError(
+                f"pca_coefficient_bounds must be > 0, got {pca_coefficient_bounds}"
+            )
+        self.pca_coefficient_bounds = pca_coefficient_bounds
+
+    def set_optimization_method(self, optimization_method: str) -> None:
+        """Choose the scipy.optimize.minimize method.
+
+        Args:
+            optimization_method: Method name; it must support bounds.
+                Default: 'L-BFGS-B'
+        """
+        self.optimization_method = optimization_method
+
+    def set_max_iterations(self, max_iterations: int) -> None:
+        """Set the maximum number of optimizer iterations.
+
+        Args:
+            max_iterations: Maximum iterations. Default: 100
+
+        Raises:
+            ValueError: If max_iterations is less than 1.
+        """
+        if max_iterations < 1:
+            raise ValueError(f"max_iterations must be >= 1, got {max_iterations}")
+        self.max_iterations = max_iterations
 
     def set_fixed_distance_map(self, fixed_distance_map: Optional[itk.Image]) -> None:
         """Set the distance map used as the registration target.
@@ -1112,22 +1181,15 @@ class RegisterModelsPCA(MONAIPhysioBase):
         )
         self.log_info("Forward/inverse round-trip RMS error: %.4f mm", inverse_rms)
 
-    def register(
-        self,
-        pca_number_of_modes: int = 0,
-        pca_coefficient_bounds: float = 3.5,
-        method: str = "L-BFGS-B",
-        max_iterations: int = 100,
-    ) -> dict:
-        """Optimize PCA coefficients to deform the model onto the target.
+    # The model PCA deforms is its template, fixed by the eigenvectors, so its
+    # register() takes no moving model: the one exception to RegisterModelsBase.
+    def register(self) -> dict[str, Any]:  # type: ignore[override]
+        """Optimize PCA coefficients to deform the template onto the target.
 
-        Args:
-            pca_number_of_modes: Number of PCA modes to use. Default: 0 (use all available modes)
-            pca_coefficient_bounds: PCA coefficient bounds (±std devs). Default: 3.5
-            method: Optimization method for scipy.optimize.minimize.
-                Default: 'L-BFGS-B' (supports bounds)
-            max_iterations: Maximum number of optimization iterations.
-                Default: 100
+        Uses the settings of :meth:`set_pca_number_of_modes`,
+        :meth:`set_pca_coefficient_bounds`, :meth:`set_optimization_method`
+        and :meth:`set_max_iterations`. The transforms between template and
+        target are built separately by :meth:`compute_pca_transforms`.
 
         Returns:
             Dictionary containing:
@@ -1139,15 +1201,16 @@ class RegisterModelsPCA(MONAIPhysioBase):
             ValueError: If the distance map is not set
 
         Example:
-            >>> result = registrar.register(pca_number_of_modes=10)
+            >>> registrar.set_pca_number_of_modes(10)
+            >>> result = registrar.register()
             >>> result['registered_model'].save('registered_heart.vtk')
         """
         if self.fixed_distance_map is None:
             raise ValueError("A distance map must be set before registration")
 
-        if pca_number_of_modes <= 0:
-            pca_number_of_modes = self.pca_number_of_modes
-
+        self._clear_results()
+        self.moving_model = self.pca_template_model
+        pca_number_of_modes = self.pca_number_of_modes
         self.log_section("PCA-BASED MODEL-TO-MODEL REGISTRATION", width=70)
         self.log_info(f"Number of points: {self.pca_template_model.n_points}")
         self.log_info(f"Modes to use: {pca_number_of_modes}")
@@ -1161,9 +1224,9 @@ class RegisterModelsPCA(MONAIPhysioBase):
                 self.registered_model_mean_distance,
             ) = self._optimize_pca_coefficients(
                 pca_number_of_modes=pca_number_of_modes,
-                pca_coefficient_bounds=pca_coefficient_bounds,
-                method=method,
-                max_iterations=max_iterations,
+                pca_coefficient_bounds=self.pca_coefficient_bounds,
+                method=self.optimization_method,
+                max_iterations=self.max_iterations,
             )
 
         # Create final registered model

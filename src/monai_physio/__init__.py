@@ -63,6 +63,7 @@ from .register_images_fireants import RegisterImagesFireants
 from .register_images_greedy import RegisterImagesGreedy
 from .register_images_greedy_icon import RegisterImagesGreedyICON
 from .register_images_icon import RegisterImagesICON
+from .register_models_base import RegisterModelsBase
 from .register_models_distance_maps import RegisterModelsDistanceMaps
 from .register_models_icp import RegisterModelsICP
 from .register_models_icp_itk import RegisterModelsICPITK
@@ -147,6 +148,7 @@ __all__ = [
     "RegisterImagesGreedy",
     "RegisterImagesGreedyICON",
     "RegisterImagesICON",
+    "RegisterModelsBase",
     "RegisterModelsDistanceMaps",
     "RegisterModelsICP",
     "RegisterModelsICPITK",

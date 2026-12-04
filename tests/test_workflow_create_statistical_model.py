@@ -8,7 +8,7 @@ template exactly on itself and records none of the subject's shape.
 from __future__ import annotations
 
 import inspect
-from typing import Any, ClassVar, cast
+from typing import Any, ClassVar
 
 import itk
 import numpy as np
@@ -51,24 +51,27 @@ class _IdentityRegistrar:
 
     reference_images: ClassVar[list[itk.Image]] = []
 
-    def __init__(
-        self,
-        moving_model: pv.PolyData,
-        fixed_model: pv.PolyData,
-        reference_image: itk.Image,
-        distance_squared_max: float = 50.0,
-        mask_dilation_mm: float = 20.0,
-    ) -> None:
-        self.moving_model = moving_model
+    def __init__(self, fixed_model: pv.PolyData, reference_image: itk.Image) -> None:
         self.fixed_model = fixed_model
-        self.distance_squared_max = distance_squared_max
-        self.mask_dilation_mm = mask_dilation_mm
+        self.distance_squared_max = 50.0
+        self.mask_dilation_mm = 20.0
+        self.transform_type = "Deformable"
         _IdentityRegistrar.reference_images.append(reference_image)
+
+    def set_distance_squared_max(self, distance_squared_max: float) -> None:
+        self.distance_squared_max = distance_squared_max
+
+    def set_mask_dilation_mm(self, mask_dilation_mm: float) -> None:
+        self.mask_dilation_mm = mask_dilation_mm
+
+    def set_transform_type(self, transform_type: str) -> None:
+        self.transform_type = transform_type
 
     def set_icon_weights_path(self, weights_path: str) -> None:
         self.weights_path = weights_path
 
-    def register(self, transform_type: str) -> dict[str, Any]:
+    def register(self, moving_model: pv.PolyData) -> dict[str, Any]:
+        self.moving_model = moving_model
         transform = itk.AffineTransform[itk.D, 3].New()
         transform.SetIdentity()
         scale = 1.0 + 1.0e-6 * (
@@ -196,8 +199,8 @@ def test_aligned_models_stay_the_measured_inputs(monkeypatch: Any) -> None:
     handed_back: list[pv.PolyData] = []
 
     class _DisplacingRegistrar(_IdentityRegistrar):
-        def register(self, transform_type: str) -> dict[str, Any]:
-            result = super().register(transform_type)
+        def register(self, moving_model: pv.PolyData) -> dict[str, Any]:
+            result = super().register(moving_model)
             moved = self.moving_model.copy(deep=True)
             moved.points = np.asarray(moved.points) + offset
             result["registered_model"] = moved
@@ -275,9 +278,12 @@ def test_icp_transform_type_reaches_the_registrar(monkeypatch: Any) -> None:
         def __init__(self, **kwargs: Any) -> None:
             self._inner = real(**kwargs)
 
-        def register(self, **kwargs: Any) -> dict[str, Any]:
-            seen.append(kwargs["transform_type"])
-            return cast(dict[str, Any], self._inner.register(**kwargs))
+        def set_transform_type(self, transform_type: str) -> None:
+            seen.append(transform_type)
+            self._inner.set_transform_type(transform_type)
+
+        def register(self, moving_model: pv.PolyData) -> dict[str, Any]:
+            return self._inner.register(moving_model)
 
     monkeypatch.setattr(wcsm, "RegisterModelsICP", _Recorder)
     _run(monkeypatch, icp_transform_type="Rigid")

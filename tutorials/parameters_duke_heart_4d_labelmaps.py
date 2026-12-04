@@ -311,13 +311,13 @@ class ParametersDukeHeart4DLabelmaps(ParametersBase):
         point-wise, so *model* keeps its topology, tetrahedra included.
         """
         registrar = RegisterModelsDistanceMaps(
-            moving_model=cast(pv.PolyData, model),
             fixed_model=frame_surface,
             reference_image=registration_grid,
-            distance_squared_max=self.distancemap_squared_max,
-            mask_dilation_mm=self.mask_dilation_mm,
             log_level=log_level,
         )
+        registrar.set_distance_squared_max(self.distancemap_squared_max)
+        registrar.set_mask_dilation_mm(self.mask_dilation_mm)
+        registrar.set_transform_type("Deformable")
         weights_file = self.distancemap_icon_weights_file(test_mode)
         if weights_file.exists():
             registrar.set_icon_weights_path(str(weights_file))
@@ -327,7 +327,7 @@ class ParametersDukeHeart4DLabelmaps(ParametersBase):
             registrar.registrar_greedy.set_number_of_iterations([1, 0])
         return cast(
             pv.DataSet,
-            registrar.register(transform_type="Deformable")["registered_model"],
+            registrar.register(cast(pv.PolyData, model))["registered_model"],
         )
 
 
