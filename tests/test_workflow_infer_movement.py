@@ -1,8 +1,8 @@
-"""Tests for WorkflowInferMovement.process_time_series progress reporting.
+"""Tests for WorkflowInferMovement.
 
-A stub stands in for the PhysicsNeMo inference workflow, so the test exercises
-the time-series loop, the image warp, and the USD export without a trained
-network.
+A stub stands in for the PhysicsNeMo inference workflow, so the tests exercise
+the per-stage predictions, the time-series loop, the image warp, and the USD
+export without a trained network.
 """
 
 import json
@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 import pyvista as pv
 
-from monai_physio import WorkflowInferMovement
+from monai_physio import ProcessPhysicsNeMo, WorkflowInferMovement
 from monai_physio.process_transforms import ProcessTransforms
 
 
@@ -32,6 +32,42 @@ class _StubInference:
         displacement = np.zeros((self.template_mesh.n_points, 3), dtype=np.float32)
         displacement[:, 2] = 2.0 * stage
         return displacement
+
+
+def test_process_and_predict_single_return_meshes_without_writing(
+    tmp_path: Path,
+) -> None:
+    """Both predict meshes in memory, displaced by the stub, and write no file."""
+    mesh = pv.Octahedron(radius=3)
+    mesh_file = tmp_path / "fitted.vtp"
+    mesh.save(str(mesh_file))
+    coeff_file = tmp_path / "subject.json"
+    coeff_file.write_text(json.dumps([0.0, 0.0]), encoding="utf-8")
+    phase_files = []
+    for index in range(2):
+        phase_files.append(tmp_path / f"phase_{index}.vtp")
+        mesh.save(str(phase_files[-1]))
+    manifest = ProcessPhysicsNeMo.write_manifest(
+        "subject_01", mesh_file, coeff_file, phase_files, [0.0, 0.5], tmp_path
+    )
+    files_before = sorted(tmp_path.rglob("*"))
+    workflow = WorkflowInferMovement(cast(Any, _StubInference(mesh, tmp_path)))
+
+    result = workflow.process(manifest, stages=[0.25, 1.0])
+    single = workflow.predict_single(coeff_file, 0.5, mesh_file)
+
+    assert result["subject_id"] == "subject_01"
+    assert result["stages"] == [0.25, 1.0]
+    for stage, stage_mesh in zip(result["stages"], result["stage_meshes"]):
+        np.testing.assert_allclose(
+            np.asarray(stage_mesh.points)[:, 2] - np.asarray(mesh.points)[:, 2],
+            2.0 * stage,
+        )
+    np.testing.assert_allclose(single["stage_mesh"].points, single["predicted_points"])
+    np.testing.assert_allclose(
+        single["predicted_points"][:, 2] - np.asarray(mesh.points)[:, 2], 1.0
+    )
+    assert sorted(tmp_path.rglob("*")) == files_before
 
 
 @pytest.mark.parametrize("restrict_exterior", [False, True])

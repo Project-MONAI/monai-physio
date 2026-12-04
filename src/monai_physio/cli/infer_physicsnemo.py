@@ -13,6 +13,7 @@ image's grid.
 import argparse
 import sys
 from pathlib import Path
+from typing import Any
 
 
 def _detect_network(model_dir: Path) -> str:
@@ -23,6 +24,13 @@ def _detect_network(model_dir: Path) -> str:
     raise FileNotFoundError(
         f"No <tag>_stage_model.pt found in {model_dir}; pass --network explicitly."
     )
+
+
+def _suffix(mesh: Any) -> str:
+    """File suffix for a mesh: ``.vtp`` for a surface, ``.vtu`` otherwise."""
+    import pyvista as pv
+
+    return ".vtp" if isinstance(mesh, pv.PolyData) else ".vtu"
 
 
 def main() -> int:
@@ -101,9 +109,16 @@ def main() -> int:
     if args.manifest is not None:
         if args.displacement:
             result = WorkflowInferMovement(workflow).process(
-                Path(args.manifest), stages=args.stages, output_directory=output
+                Path(args.manifest), stages=args.stages
             )
-            print(f"Predicted {len(result['predicted_surfaces'])} surface(s).")
+            sid = result["subject_id"]
+            out_dir = output if output is not None else model_dir / sid
+            out_dir.mkdir(parents=True, exist_ok=True)
+            for stage, mesh in zip(result["stages"], result["stage_meshes"]):
+                mesh.save(
+                    str(out_dir / f"{sid}_s{int(stage * 100):03d}_pred{_suffix(mesh)}")
+                )
+            print(f"Predicted {len(result['stage_meshes'])} surface(s) in {out_dir}.")
             return 0
         result = workflow.process(
             Path(args.manifest), stages=args.stages, output_directory=output
@@ -127,7 +142,6 @@ def main() -> int:
             if output is None:
                 parser.error("--output is required with --reference-image.")
             import itk
-            import pyvista as pv
 
             reference_image = itk.imread(args.reference_image)
             result = displacement.create_deformation_field(
@@ -145,8 +159,7 @@ def main() -> int:
                 compression=True,
             )
             surface = result["deformed_surface"]
-            suffix = ".vtp" if isinstance(surface, pv.PolyData) else ".vtu"
-            surface.save(str(output / f"deformed_surface{suffix}"))
+            surface.save(str(output / f"deformed_surface{_suffix(surface)}"))
             print(f"Deformation field written to {field_path}")
             return 0
 
@@ -154,9 +167,16 @@ def main() -> int:
             Path(args.shape_parameters),
             args.stage,
             fitted_reference_mesh=args.fitted_reference_mesh,
-            output_directory=output,
         )
-        print(f"Predicted surface written to {result['predicted_surface']}")
+        out_dir = output if output is not None else model_dir / "single_prediction"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        mesh = result["stage_mesh"]
+        surface_path = out_dir / (
+            f"{Path(args.shape_parameters).stem}_pred_s{int(args.stage * 100):03d}"
+            f"{_suffix(mesh)}"
+        )
+        mesh.save(str(surface_path))
+        print(f"Predicted surface written to {surface_path}")
         return 0
 
     parser.error("Provide either --manifest or --shape-parameters.")

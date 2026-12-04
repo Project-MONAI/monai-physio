@@ -72,7 +72,9 @@ Example
 
    # Or, for a displacement model, geometry and mm error statistics.
    movement = WorkflowInferMovement(infer)
-   result = movement.process(subject_manifest, output_directory=out_dir)
+   result = movement.process(subject_manifest)
+   for stage, mesh in zip(result["stages"], result["stage_meshes"]):
+       mesh.save(str(out_dir / f"stage_{stage:.2f}.vtp"))
 
 Notes
 =====
@@ -92,9 +94,10 @@ acquired; predicting between acquired phases is the reason to train a
 surrogate at all.
 
 **Deformation fields.** :meth:`~WorkflowInferMovement.create_deformation_field`
-bins the per-vertex displacements and reference-surface normals onto a
-caller-supplied image grid, giving an ITK vector image you can apply to
-volumes and labelmaps with :class:`~monai_physio.ProcessTransforms`.
+bins the per-vertex displacements onto a caller-supplied image grid, giving an
+ITK vector image and a per-voxel vertex count that
+:meth:`~monai_physio.ProcessTransforms.smooth_deformation_field_transform`
+spreads into a transform for volumes and labelmaps.
 
 See Also
 ========
