@@ -78,13 +78,12 @@ class WorkflowReconstruct4D(MONAIPhysioBase):
         reconstructed_images (list[itk.Image]): Reconstructed images
 
     Example:
-        >>> # Initialize workflow with data
-        >>> workflow = WorkflowReconstruct4D(
+        >>> workflow = WorkflowReconstruct4D()
+        >>> result = workflow.process(
         ...     time_series_images=time_series_images,
         ...     reference_image=reference_image,
         ...     reference_time_frame=7,
         ... )
-        >>> result = workflow.process()
         >>>
         >>> # Access results
         >>> reconstructed = result['reconstructed_images']
@@ -94,25 +93,15 @@ class WorkflowReconstruct4D(MONAIPhysioBase):
 
     def __init__(
         self,
-        time_series_images: list[itk.Image],
-        reference_image: itk.Image,
-        reference_time_frame: int = 0,
-        register_reference_time_frame_to_reference_image: bool = True,
         registration_method: Optional[RegisterImagesBase] = None,
         log_level: int | str = logging.INFO,
     ):
         """Initialize the 4D image reconstruction workflow.
 
+        The series is given to :meth:`process` (or :meth:`prepare_series`,
+        when the stages are run one by one); options have ``set_*`` methods.
+
         Args:
-            time_series_images (list[itk.Image]): Ordered list of 3D time-series images
-                to be registered and reconstructed
-            reference_image (itk.Image): 3D reference image
-            reference_time_frame (int, optional): Index of the reference time frame in
-                the time series. Registration proceeds bidirectionally from this frame.
-                Default: 0
-            register_reference_time_frame_to_reference_image (bool, optional): If True,
-                register the reference time frame to the reference image. If False, use
-                an identity transform for that frame. Default: True
             registration_method (Optional[RegisterImagesBase]): Registration
                 backend instance. Defaults to a new
                 :class:`RegisterImagesGreedy` when None.
@@ -120,23 +109,10 @@ class WorkflowReconstruct4D(MONAIPhysioBase):
                 Default: logging.INFO
 
         Raises:
-            ValueError: If time_series_images is empty
-            ValueError: If reference_time_frame is out of range
             TypeError: If registration_method is neither None nor a
                 RegisterImagesBase instance
         """
-        # Initialize base class with logging
-        super().__init__(class_name="WorkflowReconstruct4D", log_level=log_level)
-
-        # Validate inputs
-        if not time_series_images:
-            raise ValueError("time_series_images cannot be empty")
-
-        if reference_time_frame < 0 or reference_time_frame >= len(time_series_images):
-            raise ValueError(
-                f"reference_time_frame {reference_time_frame} out of range "
-                f"[0, {len(time_series_images) - 1}]"
-            )
+        super().__init__(class_name=self.__class__.__name__, log_level=log_level)
 
         if registration_method is not None and not isinstance(
             registration_method, RegisterImagesBase
@@ -145,13 +121,14 @@ class WorkflowReconstruct4D(MONAIPhysioBase):
                 "registration_method must be a RegisterImagesBase instance or None"
             )
 
-        # Store input data
-        self.time_series_images = time_series_images
-        self.reference_image = reference_image
-        self.reference_time_frame = reference_time_frame
-        self.register_reference_time_frame_to_reference_image = (
-            register_reference_time_frame_to_reference_image
-        )
+        # The series, set by prepare_series() (process() calls it).
+        self.time_series_images: list[itk.Image] = []
+        self.reference_image: Optional[itk.Image] = None
+        self.reference_time_frame = 0
+        self.fixed_mask: Optional[itk.Image] = None
+        self.moving_masks: Optional[list[Optional[itk.Image]]] = None
+
+        self.register_reference_time_frame_to_reference_image = True
 
         self.composite_reference_image: Optional[itk.Image] = None
 
@@ -163,8 +140,6 @@ class WorkflowReconstruct4D(MONAIPhysioBase):
         self.composite_percentile: float = 95.0
         self.modality: str = "ct"
         self.mask_dilation_mm: float = 0.0
-        self.fixed_mask: Optional[itk.Image] = None
-        self.moving_masks: Optional[list[Optional[itk.Image]]] = None
 
         # Initialize registrar
         self.registrar = RegisterTimeSeriesImages(
@@ -193,35 +168,70 @@ class WorkflowReconstruct4D(MONAIPhysioBase):
         """
         self.mask_dilation_mm = mask_dilation_mm
 
-    def set_fixed_mask(self, fixed_mask: Optional[itk.Image]) -> None:
-        """Set a binary mask for the fixed image region of interest.
-
-        Args:
-            fixed_mask (itk.Image): Binary mask defining ROI in fixed image
-        """
-        self.fixed_mask = fixed_mask
-
-    def set_moving_masks(
-        self, moving_masks: Optional[list[Optional[itk.Image]]]
+    def set_register_reference_time_frame_to_reference_image(
+        self, register_reference_time_frame_to_reference_image: bool
     ) -> None:
-        """Set binary masks for the moving images.
+        """Register the reference time frame to the reference image.
+
+        If False, that frame gets an identity transform.
 
         Args:
-            moving_masks (list[itk.Image] | None): List of binary masks,
-                one for each moving image. If None, no masks are used.
-                Must have same length as time_series_images if provided.
+            register_reference_time_frame_to_reference_image: Whether to.
+                Default: True
+        """
+        self.register_reference_time_frame_to_reference_image = (
+            register_reference_time_frame_to_reference_image
+        )
+
+    def prepare_series(
+        self,
+        time_series_images: list[itk.Image],
+        reference_image: itk.Image,
+        reference_time_frame: int = 0,
+        fixed_mask: Optional[itk.Image] = None,
+        moving_masks: Optional[list[Optional[itk.Image]]] = None,
+    ) -> None:
+        """Set the series the stages work on; :meth:`process` calls this first.
+
+        Call it directly only to run the stages one by one.
+
+        Args:
+            time_series_images: Ordered list of 3D time-series images to be
+                registered and reconstructed.
+            reference_image: 3D reference image.
+            reference_time_frame: Index of the reference time frame in the
+                time series. Registration proceeds bidirectionally from this
+                frame. Default: 0
+            fixed_mask: Optional binary mask of the reference image's region
+                of interest.
+            moving_masks: Optional binary masks, one per time-series image.
 
         Raises:
-            ValueError: If moving_masks length doesn't match time_series_images
+            ValueError: If time_series_images is empty, reference_time_frame is
+                out of range, or moving_masks does not match the series length.
         """
-        if moving_masks is not None and len(moving_masks) != len(
-            self.time_series_images
-        ):
+        if not time_series_images:
+            raise ValueError("time_series_images cannot be empty")
+        if reference_time_frame < 0 or reference_time_frame >= len(time_series_images):
+            raise ValueError(
+                f"reference_time_frame {reference_time_frame} out of range "
+                f"[0, {len(time_series_images) - 1}]"
+            )
+        if moving_masks is not None and len(moving_masks) != len(time_series_images):
             raise ValueError(
                 f"moving_masks length ({len(moving_masks)}) must match "
-                f"time_series_images length ({len(self.time_series_images)})"
+                f"time_series_images length ({len(time_series_images)})"
             )
+        self.time_series_images = time_series_images
+        self.reference_image = reference_image
+        self.reference_time_frame = reference_time_frame
+        self.fixed_mask = fixed_mask
         self.moving_masks = moving_masks
+        self.composite_reference_image = None
+        self.fixed_to_moving_transforms = None
+        self.moving_to_fixed_transforms = None
+        self.losses = None
+        self.reconstructed_images = None
 
     def register_time_series(self) -> dict:
         """Register time series images to the fixed image.
@@ -411,12 +421,26 @@ class WorkflowReconstruct4D(MONAIPhysioBase):
 
         return {"reconstructed_images": self.reconstructed_images}
 
-    def process(self) -> dict:
+    def process(
+        self,
+        time_series_images: list[itk.Image],
+        reference_image: itk.Image,
+        reference_time_frame: int = 0,
+        fixed_mask: Optional[itk.Image] = None,
+        moving_masks: Optional[list[Optional[itk.Image]]] = None,
+    ) -> dict:
         """Execute the complete 4D image reconstruction workflow.
 
         Runs the full pipeline:
         1. Register the time series to the reference image
         2. Reconstruct the time series using inverse transforms
+
+        Args:
+            time_series_images: See :meth:`prepare_series`.
+            reference_image: See :meth:`prepare_series`.
+            reference_time_frame: See :meth:`prepare_series`.
+            fixed_mask: See :meth:`prepare_series`.
+            moving_masks: See :meth:`prepare_series`.
 
         Returns:
             dict: Dictionary containing all results:
@@ -428,6 +452,13 @@ class WorkflowReconstruct4D(MONAIPhysioBase):
         Raises:
             RuntimeError: If any stage of the workflow fails
         """
+        self.prepare_series(
+            time_series_images,
+            reference_image,
+            reference_time_frame=reference_time_frame,
+            fixed_mask=fixed_mask,
+            moving_masks=moving_masks,
+        )
         self.log_section("STARTING 4D IMAGE RECONSTRUCTION WORKFLOW", width=70)
 
         self.log_info("Input configuration:")

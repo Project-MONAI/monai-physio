@@ -249,13 +249,14 @@ def test_s2_ac3_workflow_on_slicer_heart_small(test_images: list[Any]) -> None:
     registrar.set_number_of_iterations([1, 0])
     reference = test_images[0]
     workflow = WorkflowReconstruct4D(
-        time_series_images=test_images[:3],
-        reference_image=reference,
-        reference_time_frame=0,
         registration_method=registrar,
     )
 
-    result = workflow.process()
+    result = workflow.process(
+        time_series_images=test_images[:3],
+        reference_image=reference,
+        reference_time_frame=0,
+    )
 
     reconstructed = result["reconstructed_images"]
     assert len(reconstructed) == 3

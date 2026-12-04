@@ -504,12 +504,14 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             registrar.register(images[phase])
     else:
         workflow = WorkflowReconstruct4D(
+            registration_method=registrar,
+            log_level=logging.WARNING,
+        )
+        workflow.set_register_reference_time_frame_to_reference_image(False)
+        workflow.prepare_series(
             time_series_images=images,
             reference_image=reference,
             reference_time_frame=reference_index,
-            register_reference_time_frame_to_reference_image=False,
-            registration_method=registrar,
-            log_level=logging.WARNING,
         )
         workflow.set_modality("ct")
         workflow.register_time_series()

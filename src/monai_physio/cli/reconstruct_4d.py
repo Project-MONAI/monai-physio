@@ -304,22 +304,15 @@ Examples:
             registration_method.set_number_of_iterations(icon_iterations)
 
         workflow = WorkflowReconstruct4D(
-            time_series_images=time_series_images,
-            reference_image=fixed_image,
-            reference_time_frame=args.reference_frame,
-            register_reference_time_frame_to_reference_image=args.register_reference,
             registration_method=registration_method,
+        )
+        workflow.set_register_reference_time_frame_to_reference_image(
+            args.register_reference
         )
 
         # Configure registration parameters
         workflow.set_modality(args.modality)
         workflow.set_mask_dilation_mm(args.mask_dilation_mm)
-
-        if fixed_mask is not None:
-            workflow.set_fixed_mask(fixed_mask)
-
-        if moving_masks is not None:
-            workflow.set_moving_masks(moving_masks)
 
     except (ValueError, RuntimeError, OSError) as e:
         print(f"Error initializing workflow: {e}")
@@ -334,7 +327,13 @@ Examples:
         workflow.set_composite_mode(
             args.composite_mode, percentile=args.composite_percentile
         )
-        result = workflow.process()
+        result = workflow.process(
+            time_series_images=time_series_images,
+            reference_image=fixed_image,
+            reference_time_frame=args.reference_frame,
+            fixed_mask=fixed_mask,
+            moving_masks=moving_masks,
+        )
 
         # Save results
         print("\n" + "=" * 70)
