@@ -523,7 +523,8 @@ class RegisterImagesANTS(RegisterImagesBase):
     ) -> dict[str, Union[itk.Transform, float]]:
         """Register moving image to fixed image using ANTs registration algorithm.
 
-        Implementation of the abstract register() method from RegisterImagesBase.
+        Implements the registration_method() hook that
+        RegisterImagesBase.register() calls.
         Performs deformable registration to align the moving image with the
         fixed image using ANTs SyN or other specified algorithms.
 

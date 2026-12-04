@@ -12,7 +12,8 @@ The base class handles common operations including:
 - Standardized registration interface
 
 Concrete implementations should inherit from RegisterImagesBase and implement
-the register() method with their specific algorithm (e.g., Icon, ANTs, etc.).
+the registration_method() hook with their specific algorithm (e.g., Icon,
+ANTs, etc.); the public register() calls it.
 """
 
 import logging
@@ -37,7 +38,8 @@ class RegisterImagesBase(MONAIPhysioBase):
     The base class is designed to support various registration algorithms
     including deep learning-based methods (Icon, UniGradIcon) and traditional
     methods (ANTs, ITK). Concrete implementations should inherit from this
-    class and implement the register() method.
+    class and implement the registration_method() hook, which the public
+    register() calls.
 
     Key features:
     - Standardized interface for different registration algorithms
@@ -311,9 +313,10 @@ class RegisterImagesBase(MONAIPhysioBase):
     ) -> dict[str, Union[itk.Transform, float]]:
         """Register a moving image to the fixed image.
 
-        This is the main registration method that must be implemented by
-        concrete subclasses. It should align the moving image to the fixed
-        image using the specific algorithm implemented by the subclass.
+        The public entry point. It prepares the moving image, mask and
+        labelmap, then calls the subclass's :meth:`registration_method` hook,
+        which aligns the moving image to the fixed image with its algorithm,
+        and keeps the resulting transforms and loss.
 
         To start from a known alignment, use :meth:`register_from` rather than
         seeding the backend directly.
@@ -346,9 +349,6 @@ class RegisterImagesBase(MONAIPhysioBase):
             - Warp fixed points/landmarks into moving   -> fixed_to_moving_transform
 
             See docs/developer/transform_conventions for the full discussion.
-
-        Raises:
-            NotImplementedError: This method must be implemented by subclasses
         """
         self.moving_image_registered = None
         self.fixed_to_moving_transform = None
