@@ -580,6 +580,7 @@ if __name__ == "__main__":
             ),
             log_level=log_level,
         )
+        infer.set_smoothing_sigma_mm(sigma_mm)
         reference_points = np.asarray(
             pv.read(str(fitted_reference_mesh_file)).points, dtype=np.float64
         )
@@ -594,7 +595,6 @@ if __name__ == "__main__":
                 deformation_grid,
                 fitted_reference_mesh_file,
                 interior_mask,
-                smoothing_sigma_mm=sigma_mm,
                 direction=direction,
             )
             for direction in directions
@@ -629,7 +629,6 @@ if __name__ == "__main__":
                     deformation_grid,
                     fitted_reference_mesh_file,
                     direction=direction,
-                    smoothing_sigma_mm=sigma_mm,
                     exterior_mask=interior_mask,
                     zero_displacement_distance_map=zero_displacement_maps[direction],
                     fields=fields[direction],

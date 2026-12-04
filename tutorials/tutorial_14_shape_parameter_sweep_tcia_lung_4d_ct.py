@@ -277,22 +277,22 @@ if __name__ == "__main__":
         with coefficients_file.open(mode="w", encoding="utf-8") as f:
             json.dump(coefficients.tolist(), f)
 
+        evaluate_workflow.set_smoothing_sigma_mm(smoothing_sigma_mm)
+        evaluate_workflow.set_evaluation_spacing_mm(evaluation_spacing_mm)
+        # Kept on, unlike Tutorial 11: a sweep over the shape parameters is
+        # asked to report Dice, so it does. It is the least responsive of
+        # the three columns for the reason Tutorial 11 leaves it out.
+        evaluate_workflow.set_report_dice(True)
+        # The one metric measured point by point, and the most responsive of
+        # them to a perturbed coefficient: the labelmap metrics see a lobe
+        # that stayed the same size, this sees every point that moved wrong.
+        evaluate_workflow.set_include_displacement_error(True)
         result = evaluate_workflow.process(
             case_id=case_id,
             shape_parameters=coefficients_file,
             fitted_reference_mesh=fitted_reference_mesh_file,
             ground_truth=ground_truth,
             output_directory=combination_dir,
-            smoothing_sigma_mm=smoothing_sigma_mm,
-            evaluation_spacing_mm=evaluation_spacing_mm,
-            # Kept on, unlike Tutorial 11: a sweep over the shape parameters is
-            # asked to report Dice, so it does. It is the least responsive of
-            # the three columns for the reason Tutorial 11 leaves it out.
-            report_dice=True,
-            # The one metric measured point by point, and the most responsive of
-            # them to a perturbed coefficient: the labelmap metrics see a lobe
-            # that stayed the same size, this sees every point that moved wrong.
-            include_displacement_error=True,
         )
 
         # The offsets say where in the grid the row is; the coefficients the

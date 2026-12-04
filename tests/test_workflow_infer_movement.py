@@ -87,12 +87,12 @@ def test_time_series_can_release_dense_fields_between_stages(
     mask = itk.image_from_array((values < 24).astype(np.uint8))
     mask.CopyInformation(image)
     workflow = WorkflowInferMovement(cast(Any, _StubInference(mesh, tmp_path)))
+    workflow.set_smoothing_sigma_mm(2.0)
     options: dict[str, Any] = {
         "shape_parameters": coeff_file,
         "stages": [0.0, 0.5, 1.0],
         "fitted_reference_mesh": mesh_file,
         "reference_image": image,
-        "smoothing_sigma_mm": 2.0,
         "exterior_mask": mask if restrict_exterior else None,
     }
     kept_progress: list[tuple[float, str]] = []
@@ -131,8 +131,9 @@ def test_time_series_can_release_dense_fields_between_stages(
     monkeypatch.setattr(ProcessTransforms, "transform_image", track_warp)
     released_progress: list[tuple[float, str]] = []
     workflow.set_progress_callback(lambda f, m: released_progress.append((f, m)))
+    workflow.set_return_transforms(False)
     released = workflow.process_time_series(
-        output_directory=tmp_path / "released", return_transforms=False, **options
+        output_directory=tmp_path / "released", **options
     )
     assert released["transforms"] == []
     assert all(ref() is None for ref in references)
@@ -182,12 +183,12 @@ def _octahedron_case(
     mask = itk.image_from_array((values < 24).astype(np.uint8))
     mask.CopyInformation(image)
     workflow = WorkflowInferMovement(cast(Any, _StubInference(mesh, tmp_path)))
+    workflow.set_smoothing_sigma_mm(2.0)
     options: dict[str, Any] = {
         "shape_parameters": coeff_file,
         "stages": [0.0, 0.5, 1.0],
         "fitted_reference_mesh": mesh_file,
         "reference_image": image,
-        "smoothing_sigma_mm": 2.0,
         "exterior_mask": mask,
     }
     return workflow, options, mask
@@ -210,7 +211,6 @@ def test_zero_displacement_map_covers_every_stage(
             "shape_parameters",
             "reference_image",
             "fitted_reference_mesh",
-            "smoothing_sigma_mm",
             "exterior_mask",
         )
     }
@@ -252,7 +252,7 @@ def test_zero_displacement_map_covers_every_stage(
 
 
 def test_shared_fade_boundary_matches_an_explicit_map(tmp_path: Path) -> None:
-    """``shared_fade_boundary=True`` is the map built first and passed in."""
+    """``set_shared_fade_boundary(True)`` is the map built first and passed in."""
     workflow, options, _ = _octahedron_case(tmp_path)
     series_options = {key: value for key, value in options.items() if key != "stages"}
     distance_map = workflow.create_zero_displacement_distance_map(**options)
@@ -264,9 +264,9 @@ def test_shared_fade_boundary_matches_an_explicit_map(tmp_path: Path) -> None:
     )
     progress: list[float] = []
     workflow.set_progress_callback(lambda f, m: progress.append(f))
+    workflow.set_shared_fade_boundary(True)
     shared = workflow.process_time_series(
         output_directory=tmp_path / "shared",
-        shared_fade_boundary=True,
         stages=options["stages"],
         **series_options,
     )
@@ -285,10 +285,10 @@ def test_shared_fade_boundary_rejects_conflicting_or_missing_inputs(
     tmp_path: Path,
 ) -> None:
     workflow, options, mask = _octahedron_case(tmp_path)
+    workflow.set_shared_fade_boundary(True)
     with pytest.raises(ValueError, match="not both"):
         workflow.process_time_series(
             output_directory=tmp_path / "both",
-            shared_fade_boundary=True,
             zero_displacement_distance_map=mask,
             **options,
         )
@@ -296,7 +296,6 @@ def test_shared_fade_boundary_rejects_conflicting_or_missing_inputs(
     with pytest.raises(ValueError, match="needs exterior_mask"):
         workflow.process_time_series(
             output_directory=tmp_path / "no_mask",
-            shared_fade_boundary=True,
             **without_mask,
         )
     with pytest.raises(ValueError, match="needs a stage"):
@@ -319,13 +318,13 @@ def test_process_time_series_reports_each_stage_and_usd(tmp_path: Path) -> None:
     workflow.set_progress_callback(
         lambda fraction, message: calls.append((fraction, message))
     )
+    workflow.set_smoothing_sigma_mm(2.0)
     result = workflow.process_time_series(
         shape_parameters=coeff_file,
         stages=[0.0, 0.5],
         output_directory=tmp_path / "out",
         fitted_reference_mesh=mesh_file,
         reference_image=image,
-        smoothing_sigma_mm=2.0,
         usd_project_name="progress",
     )
 
@@ -341,3 +340,27 @@ def test_process_time_series_reports_each_stage_and_usd(tmp_path: Path) -> None:
     # The USD export is reported after every stage.
     first_usd = next(i for i, m in enumerate(messages) if m.startswith("USD: "))
     assert all(not m.startswith("Stage ") for m in messages[first_usd:])
+
+
+def test_settings_are_validated_and_shared_by_every_pass(tmp_path: Path) -> None:
+    """Bad settings raise when set; good ones reach the stage transform."""
+    workflow, options, _ = _octahedron_case(tmp_path)
+    for setter, value in (
+        ("set_smoothing_sigma_mm", 0.0),
+        ("set_slip_layer_mm", -1.0),
+        ("set_normal_fade_ratio", float("nan")),
+        ("set_displaced_threshold_mm", -0.1),
+        ("set_warp_interpolation", "cubic"),
+    ):
+        with pytest.raises(ValueError):
+            getattr(workflow, setter)(value)
+    stage_options = {
+        key: options[key]
+        for key in ("shape_parameters", "reference_image", "fitted_reference_mesh")
+    }
+    narrow = workflow.stage_transform(stage=1.0, **stage_options)[0]
+    workflow.set_smoothing_sigma_mm(4.0)
+    wide = workflow.stage_transform(stage=1.0, **stage_options)[0]
+    narrow_field = itk.array_from_image(narrow.GetDisplacementField())
+    wide_field = itk.array_from_image(wide.GetDisplacementField())
+    assert not np.allclose(narrow_field, wide_field)

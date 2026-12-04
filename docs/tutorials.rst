@@ -345,13 +345,14 @@ Inner API usage
       fit_result = fit_workflow.process()
 
       infer_workflow = WorkflowInferPhysicsNeMo(model_directory=model_dir)
-      infer_result = WorkflowInferMovement(infer_workflow).process_time_series(
+      movement = WorkflowInferMovement(infer_workflow)
+      movement.set_anatomy_type("lung")
+      infer_result = movement.process_time_series(
           shape_parameters=pca_coefficients_file,
           stages=stages,
           output_directory=output_dir,
           fitted_reference_mesh=fitted_reference_mesh_file,
           reference_image=patient_image,
-          anatomy_type="lung",
       )
 
 Run
@@ -419,14 +420,15 @@ Inner API usage
       fit_result = fit_workflow.process()
 
       infer_workflow = WorkflowInferPhysicsNeMo(model_directory=model_dir)
-      infer_result = WorkflowInferMovement(infer_workflow).process_time_series(
+      movement = WorkflowInferMovement(infer_workflow)
+      movement.set_warp_interpolation("nearest")
+      movement.set_anatomy_type("heart")
+      infer_result = movement.process_time_series(
           shape_parameters=pca_coefficients_file,
           stages=stages,
           output_directory=output_dir,
           fitted_reference_mesh=fitted_reference_mesh_file,
           reference_image=reference_labelmap,
-          warp_interpolation="nearest",
-          anatomy_type="heart",
       )
 
 Run
@@ -494,15 +496,16 @@ Inner API usage
                   model_tag="physics_informed_motion"
               ),
           )
-          predictions[name] = WorkflowInferMovement(
+          movement = WorkflowInferMovement(
               infer_workflow
-          ).process_time_series(
+          )
+          movement.set_warp_interpolation("nearest")
+          predictions[name] = movement.process_time_series(
               shape_parameters=pca_coefficients_file,
               stages=stages,
               output_directory=output_dir / name,
               fitted_reference_mesh=fitted_reference_model_file,
               reference_image=reference_labelmap,
-              warp_interpolation="nearest",
           )
 
 Run
@@ -1305,17 +1308,18 @@ Inner API usage
           model_directory=model_dir,
           epoch=epoch,
       )
-      infer_result = WorkflowInferMovement(infer_workflow).process_time_series(
+      movement = WorkflowInferMovement(infer_workflow)
+      movement.set_warp_interpolation("linear")
+      movement.set_warp_background_value(-1000.0)
+      movement.set_anatomy_type("lung")
+      infer_result = movement.process_time_series(
           shape_parameters=pca_file,
           stages=stages,
           output_directory=output_dir,
           fitted_reference_mesh=fitted_reference_mesh_file,
           ground_truth=phase_files,
           reference_image=itk.imread(str(reference_ct_file)),
-          warp_interpolation="linear",
-          warp_background_value=-1000.0,
           usd_project_name=f"{case_id}_mgn_motion",
-          anatomy_type="lung",
       )
 
 Run
@@ -1395,13 +1399,13 @@ Inner API usage
           movement_workflow=WorkflowInferMovement(infer_workflow),
           cohort=cohort,
       )
+      evaluate.set_evaluation_spacing_mm(2.0)
       result = evaluate.process(
           case_id=case_id,
           shape_parameters=pca_file,
           fitted_reference_mesh=fitted_reference_mesh_file,
           ground_truth=ground_truth,
           output_directory=output_dir,
-          evaluation_spacing_mm=2.0,
       )
 
 Run
@@ -1419,7 +1423,7 @@ Outputs
    the hold-out case name, its shape parameters, and the network weights path
    with its dates, so a number can be traced back to the run that produced it.
 
-   The lung variant passes ``report_dice=False``. Dice is an overlap fraction,
+   The lung variant calls ``set_report_dice(False)``. Dice is an overlap fraction,
    so a lobe that moves a few millimeters against its own bulk scores over 0.96
    however well or badly the motion is predicted; the column would describe the
    lobe rather than the model. Chambers change shape enough over a heartbeat for
@@ -1493,14 +1497,15 @@ Inner API usage
       )
       fit_result = fit.process()
 
-      infer_result = WorkflowInferMovement(infer_workflow).process_time_series(
+      movement = WorkflowInferMovement(infer_workflow)
+      movement.set_anatomy_type("lung")
+      infer_result = movement.process_time_series(
           shape_parameters=pca_coefficients_file,
           stages=stages,
           output_directory=output_dir,
           fitted_reference_mesh=fitted_reference_mesh_file,
           reference_image=reference_image,
           usd_project_name=f"{case_id}_mgn_motion",
-          anatomy_type="lung",
       )
 
 Run

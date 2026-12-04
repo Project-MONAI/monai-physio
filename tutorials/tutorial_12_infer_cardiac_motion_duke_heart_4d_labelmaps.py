@@ -275,20 +275,19 @@ if __name__ == "__main__":
         model_directory=model_dir, epoch=epoch, log_level=log_level
     )
     infer_workflow.check_held_out(case_id)
-    infer_result = WorkflowInferMovement(
-        infer_workflow, log_level=log_level
-    ).process_time_series(
+    movement = WorkflowInferMovement(infer_workflow, log_level=log_level)
+    movement.set_warp_interpolation("nearest")
+    movement.set_warp_background_value(0.0)
+    movement.set_smoothing_sigma_mm(smoothing_sigma_mm)
+    movement.set_anatomy_type("heart")
+    movement.set_separate_by_connectivity(False)
+    infer_result = movement.process_time_series(
         shape_parameters=pca_coefficients_file,
         stages=stages,
         output_directory=output_dir,
         fitted_reference_mesh=fitted_reference_mesh_file,
         reference_image=reference_labelmap,
-        warp_interpolation="nearest",
-        warp_background_value=0.0,
-        smoothing_sigma_mm=smoothing_sigma_mm,
         usd_project_name=f"{case_id}_mgn_motion",
-        anatomy_type="heart",
-        separate_by_connectivity=False,
     )
     logger.log_info("USD: %s", infer_result["usd_file"])
     step_start = _record_step(step_times_s, "predict_and_warp", step_start)

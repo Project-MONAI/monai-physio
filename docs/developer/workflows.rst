@@ -44,8 +44,8 @@ wrapper: :class:`monai_physio.WorkflowFinetuneICONRegistration` and
 Time-series memory
 ==================
 
-``WorkflowInferMovement.process_time_series(..., return_transforms=False)``
-writes the same images and meshes while releasing dense transforms and working
+After ``WorkflowInferMovement.set_return_transforms(False)``,
+``process_time_series`` writes the same images and meshes while releasing dense transforms and working
 image buffers after each stage. The default True retains all transforms for
 callers that need them. Both modes return output paths and ``stage_meshes`` for
 evaluation and USD animation, and report progress across the complete series.

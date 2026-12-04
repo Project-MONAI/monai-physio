@@ -369,15 +369,15 @@ if __name__ == "__main__":
             cohort=cohort,
             log_level=log_level,
         )
+        evaluate_workflow.set_smoothing_sigma_mm(smoothing_sigma_mm)
+        evaluate_workflow.set_evaluation_spacing_mm(evaluation_spacing_mm)
+        evaluate_workflow.set_report_displacement_data(report_displacement_data)
         tutorial_results["models"][name] = evaluate_workflow.process(
             case_id=case_id,
             shape_parameters=pca_file,
             fitted_reference_mesh=fitted_reference_model_file,
             ground_truth=ground_truth,
             output_directory=output_dir / name,
-            smoothing_sigma_mm=smoothing_sigma_mm,
-            evaluation_spacing_mm=evaluation_spacing_mm,
-            report_displacement_data=report_displacement_data,
         )
 
     # Step 3: one table comparing the two, per phase and structure.
