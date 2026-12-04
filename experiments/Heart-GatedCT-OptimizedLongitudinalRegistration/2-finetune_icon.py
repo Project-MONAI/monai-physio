@@ -230,9 +230,9 @@ workflow = WorkflowFinetuneICONRegistration(
         [str(mask_path) if mask_path is not None else None for mask_path in mask_paths]
         for mask_paths in train_mask_files
     ],
-    unigradicon_src_path=unigradicon_src_path,
-    epochs=500,
 )
+workflow.set_unigradicon_src_path(unigradicon_src_path)
+workflow.set_epochs(500)
 
 weights_path = workflow.process()
 print(f"\nFinetuning complete. Expected weights at: {weights_path}")

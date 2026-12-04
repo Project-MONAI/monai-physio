@@ -693,9 +693,9 @@ Inner API usage
           output_directory=weights_dir,
           finetune_name=finetune_name,
           subject_ids=list(subject_image_files.keys()),
-          epochs=epochs,
-          dice_loss_weight=0.0,
       )
+      workflow.set_epochs(epochs)
+      workflow.set_dice_loss_weight(0.0)
       weights_path = workflow.process()
 
 Run

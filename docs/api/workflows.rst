@@ -229,8 +229,8 @@ Finetune ICON Registration
        output_directory=weights_dir,
        finetune_name="my_cohort",
        subject_ids=subject_ids,
-       epochs=100,
    )
+   workflow.set_epochs(100)
    weights_path = workflow.process()
 
    registrar = RegisterImagesICON()
