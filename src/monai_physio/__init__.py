@@ -20,7 +20,7 @@ Main Components:
     - MONAIPhysioBase: Base class with standardized logging and debug settings
 """
 
-__version__ = "2026.11.3"
+__version__ = "2026.12.0"
 
 # Data processing utilities
 from .anatomy_taxonomy import AnatomyGroup, AnatomyTaxonomy
