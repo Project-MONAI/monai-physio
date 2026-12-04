@@ -1,7 +1,7 @@
 # MONAI Physio - Software Development Statistics
 
-**Report Generated:** December 3, 2026
-**Project Version:** 2026.11.3
+**Report Generated:** December 4, 2026
+**Project Version:** 2026.12.0
 **Status:** Beta (Development Status: 4 - Beta)
 
 Line counts below are total lines per file (`wc -l`), including blanks and
@@ -19,9 +19,9 @@ This report summarizes development effort, code quality, and project maturity.
 
 | Metric                         | Value                                          |
 | ------------------------------ | ---------------------------------------------- |
-| **Total Lines of Code**        | ~119,100                                       |
-| **Development Period**         | December 5, 2025 - December 3, 2026 (~12 months) |
-| **Total Commits**              | 184 (on `main`)                                |
+| **Total Lines of Code**        | ~121,500                                       |
+| **Development Period**         | December 5, 2025 - December 4, 2026 (~12 months) |
+| **Total Commits**              | 217 (on `main`)                                |
 | **Primary Developer**          | 1 (Stephen Aylward), plus 2 outside contributors |
 
 ---
@@ -32,14 +32,14 @@ This report summarizes development effort, code quality, and project maturity.
 
 | Category                                | Files          | Lines of Code | Percentage |
 | ---------------------------------------- | -------------- | -------------- | ---------- |
-| **Core Python Source (`src/`)**          | 103 files      | 43,319         | 36.4%      |
-| **Test Suite (`tests/`)**                | 65 files       | 24,323         | 20.4%      |
-| **Experiment Scripts (`experiments/`)**  | 66 files       | 13,922         | 11.7%      |
-| **Tutorials (`tutorials/`)**             | 50 files       | 16,681         | 14.0%      |
+| **Core Python Source (`src/`)**          | 104 files      | 44,394         | 36.5%      |
+| **Test Suite (`tests/`)**                | 66 files       | 24,660         | 20.3%      |
+| **Experiment Scripts (`experiments/`)**  | 66 files       | 13,914         | 11.4%      |
+| **Tutorials (`tutorials/`)**             | 50 files       | 16,750         | 13.8%      |
 | **Utility Scripts (`utils/`)**           | 8 files        | 3,347          | 2.8%       |
-| **Documentation (`docs/*.rst`)**         | 95 files       | 11,333         | 9.5%       |
-| **Markdown (repo-wide READMEs, guides)** | 34 files       | 6,165          | 5.2%       |
-| **TOTAL**                                | **421 files**  | **~119,100**   | **100%**   |
+| **Documentation (`docs/*.rst`)**         | 96 files       | 11,452         | 9.4%       |
+| **Markdown (repo-wide READMEs, guides)** | 35 files       | 7,028          | 5.8%       |
+| **TOTAL**                                | **425 files**  | **~121,500**   | **100%**   |
 
 The 50 files under `tutorials/` are 43 numbered tutorials - 40 scripts and 3
 `tutorial_00` notebooks - plus 7 parameter modules (`parameters_base.py` and
@@ -56,20 +56,20 @@ straightforward top-to-bottom scripts.
 | Module                                          | Lines | Purpose                                         |
 | ------------------------------------------------ | ----- | ----------------------------------------------- |
 | `process_usd.py`                                 | 1,489 | USD file manipulation and inspection            |
-| `process_transforms.py`                          | 1,297 | ITK transform utilities, exterior motion        |
-| `workflow_fit_statistical_model_to_patient.py`   | 1,279 | Model-to-patient registration workflow          |
+| `workflow_fit_statistical_model_to_patient.py`   | 1,349 | Model-to-patient registration workflow          |
+| `process_transforms.py`                          | 1,306 | ITK transform utilities, exterior motion        |
+| `register_models_pca.py`                         | 1,243 | PCA-based shape model registration              |
 | `process_volumetric_mesh.py`                     | 1,226 | Tetrahedral meshing, relaxation and repair      |
-| `register_models_pca.py`                         | 1,180 | PCA-based shape model registration              |
 | `convert_vtk_to_usd.py`                          | 1,121 | High-level VTK -> USD converter                 |
 | `process_usd_anatomy.py`                         | 1,108 | OmniSurface materials for labeled anatomy       |
+| `workflow_evaluate_movement.py`                  | 949   | Per-structure scoring against acquired frames   |
 | `process_images.py`                              | 923   | Image I/O, resampling, preprocessing            |
 | `process_surface_mesh.py`                        | 876   | Surface extraction and contour manipulation     |
-| `workflow_evaluate_movement.py`                  | 873   | Per-structure scoring against acquired frames   |
 | `train_physicsnemo_physics_informed_motion.py`   | 873   | Physics-informed cardiac motion training        |
-| `workflow_infer_movement.py`                     | 827   | Predicted displacements back into geometry      |
+| `workflow_infer_movement.py`                     | 840   | Predicted displacements back into geometry      |
 | `vtk_to_usd/` subpackage                         | 2,751 | Low-level VTK -> USD building blocks (9 files)  |
-| `cli/` subpackage                                | 2,569 | CLI entry-point scripts (11 commands, 13 files) |
-| `aorta/` subpackage                              | 3,946 | Aorta blood-flow simulation (11 files)          |
+| `cli/` subpackage                                | 2,604 | CLI entry-point scripts (11 commands, 13 files) |
+| `aorta/` subpackage                              | 4,073 | Aorta blood-flow simulation (11 files)          |
 
 ---
 
@@ -174,8 +174,8 @@ MONAI Physio operates across several technically demanding domains:
 
 | Type                  | Count                   | Lines |
 | ---------------------- | ------------------------ | ----- |
-| **Markdown files**    | 34 (repo-wide READMEs, guides) | 6,165 |
-| **reStructuredText**  | 95 files under `docs/`   | 11,333 |
+| **Markdown files**    | 35 (repo-wide READMEs, guides) | 7,028 |
+| **reStructuredText**  | 96 files under `docs/`   | 11,452 |
 | **Python docstrings** | All public modules       | embedded |
 | **Knowledge graph**   | `graphify-out/`, refreshed via `graphify update .` | n/a (not checked in) |
 
@@ -205,4 +205,4 @@ unattended.
 
 ---
 
-**Last Updated:** December 3, 2026
+**Last Updated:** December 4, 2026
