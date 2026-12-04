@@ -57,6 +57,7 @@ from monai_physio.process_tests import ProcessTests
 from monai_physio.register_images_icon import RegisterImagesICON
 
 from .conftest import skip_or_fail_missing_data, tutorial_data_is_required
+from .test_warp_flow_ns import require_cudss
 
 # Tolerances for screenshot comparison. Loose to survive minor rendering
 # differences across OS / GPU / driver versions.
@@ -1727,13 +1728,15 @@ class TestTutorial19SimulateAortaFlow1DNSChest3DCT:
 class TestTutorial20SimulateAortaFlow3DNSChest3DCT:
     """End-to-end test for tutorial_20_simulate_aorta_flow_3d_ns_chest_3d_ct.py.
 
-    Requires the ``[aorta]`` extra (``monai-physio[aorta]``) for netgen.
+    Requires the ``[aorta]`` extra (``monai-physio[aorta]``) for netgen, and
+    NVIDIA cuDSS.
     """
 
     _class_name = "tutorial_20_simulate_aorta_flow_3d_ns_chest_3d_ct"
 
     def test_run(self, test_directories: dict[str, Path]) -> None:
         _require_netgen()
+        require_cudss()
         tutorial_13_dir = (
             _TUTORIAL_OUTPUT / "tutorial_13_combine_heart_and_lung_motion_chest_3d_ct"
         )
@@ -1770,13 +1773,15 @@ class TestTutorial20SimulateAortaFlow3DNSChest3DCT:
 class TestTutorial21SimulateAortaFlowFSINSChest3DCT:
     """End-to-end test for tutorial_21_simulate_aorta_flow_fsi_ns_chest_3d_ct.py.
 
-    Requires the ``[aorta]`` extra (``monai-physio[aorta]``) for netgen.
+    Requires the ``[aorta]`` extra (``monai-physio[aorta]``) for netgen, and
+    NVIDIA cuDSS.
     """
 
     _class_name = "tutorial_21_simulate_aorta_flow_fsi_ns_chest_3d_ct"
 
     def test_run(self, test_directories: dict[str, Path]) -> None:
         _require_netgen()
+        require_cudss()
         tutorial_13_dir = (
             _TUTORIAL_OUTPUT / "tutorial_13_combine_heart_and_lung_motion_chest_3d_ct"
         )

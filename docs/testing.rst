@@ -88,10 +88,12 @@ segmentation tests, +FE Free for the meshing tests).
 
 The Warp flow and wall tests (``test_warp_flow_ns.py``,
 ``test_warp_fluid_structure_ns.py``, ``test_warp_hyperelastic_wall.py`` and
-the 3D and fluid-structure aorta workflow tests) also need the NVIDIA cuDSS
-library, which ``WarpCuDssFactor.find_library`` finds through
-``CUDSS_LIBRARY`` or an ``nvidia-cudss`` wheel. Without it they skip even
-with ``--run-gpu``; add ``-rs`` to list the skip reasons.
+the 3D and fluid-structure aorta workflow tests) and the Tutorial 20 and 21
+tests also need the NVIDIA cuDSS library, which
+``WarpCuDssFactor.find_library`` finds through ``CUDSS_LIBRARY``, an
+``nvidia-cudss`` wheel or the system library search path (see
+:doc:`installation`). Without it they skip even with ``--run-gpu`` or
+``--run-tutorials``; add ``-rs`` to list the skip reasons.
 
 Optional Python Backends
 ========================

@@ -106,6 +106,13 @@ A version ending in ``+cpu``, ``False``, or an ``OSError`` from
 :ref:`building-torch-scatter`, so pip does not reuse a build made for a
 different PyTorch.
 
+To check cuDSS, which prints the library MONAI Physio will load or names the
+wheel to install:
+
+.. code-block:: bash
+
+   python -c "from monai_physio import WarpCuDssFactor; print(WarpCuDssFactor.find_library())"
+
 Verify the active CUDA version before reinstalling:
 
 .. code-block:: bash
