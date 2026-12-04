@@ -273,8 +273,10 @@ if __name__ == "__main__":
     if cached_settings != mean_surface_settings:
         mean_workflow = WorkflowCreateMeanSurface(
             surfaces=sample_surfaces,
-            template_surface=sample_surfaces[sample_case_ids.index(starting_case)],
             log_level=log_level,
+        )
+        mean_workflow.set_template_surface(
+            sample_surfaces[sample_case_ids.index(starting_case)]
         )
         mean_workflow.set_number_of_iterations(mean_surface_iterations)
         mean_workflow.set_mask_dilation_mm(parameters.mask_dilation_mm)
@@ -343,13 +345,13 @@ if __name__ == "__main__":
         model_workflow = WorkflowCreateStatisticalModel(
             sample_meshes=sample_surfaces,
             reference_mesh=template_mesh,
-            number_of_pca_components=number_of_pca_components,
-            icp_transform_type=parameters.icp_transform_type,
-            mask_dilation_mm=parameters.mask_dilation_mm,
-            distance_squared_max=parameters.distancemap_squared_max,
-            solve_for_surface_pca=False,
             log_level=log_level,
         )
+        model_workflow.set_number_of_pca_components(number_of_pca_components)
+        model_workflow.set_icp_transform_type(parameters.icp_transform_type)
+        model_workflow.set_mask_dilation_mm(parameters.mask_dilation_mm)
+        model_workflow.set_distance_squared_max(parameters.distancemap_squared_max)
+        model_workflow.set_solve_for_surface_pca(False)
         if icon_weights_path.exists():
             model_workflow.set_icon_weights_path(str(icon_weights_path))
         else:

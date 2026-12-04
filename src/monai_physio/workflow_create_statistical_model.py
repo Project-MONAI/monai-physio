@@ -59,70 +59,31 @@ class WorkflowCreateStatisticalModel(MONAIPhysioBase):
         self,
         sample_meshes: list[pv.DataSet],
         reference_mesh: pv.DataSet,
-        number_of_pca_components: int = 7,
-        reference_spatial_resolution: float = 1.0,
-        reference_buffer_factor: float = 0.25,
-        solve_for_surface_pca: bool = True,
-        icp_transform_type: str = "Affine",
-        mask_dilation_mm: float = 20.0,
-        distance_squared_max: Optional[float] = None,
-        project_to_measured_surfaces: bool = True,
-        projection_max_distance_mm: Optional[float] = None,
         log_level: int | str = logging.INFO,
     ):
         """Initialize the create-statistical-model workflow.
 
+        Options have ``set_*`` methods.
+
         Args:
             sample_meshes: List of sample mesh DataSets (PyVista PolyData or UnstructuredGrid).
             reference_mesh: Reference mesh; its surface is used to align all samples.
-            number_of_pca_components: Number of PCA components. Default 7.
-            reference_spatial_resolution: Isotropic resolution (mm) for reference image. Default 1.0.
-            reference_buffer_factor: Buffer factor around mesh for reference image. Default 0.25.
-            solve_for_surface_pca: Whether to reduce the reference mesh to a surface. Default True.
-            icp_transform_type: Alignment applied before correspondence, one of
-                ``"Rigid"``, ``"Similarity"`` or ``"Affine"``. Default
-                ``"Affine"``, which normalizes size and gross proportion away,
-                so the modes describe only the residual shape. The workflow
-                that fits this model must align the same way.
-            mask_dilation_mm: Dilation (mm) of the binary registration masks used
-                by the deformable stage. Default 20.0.
-            distance_squared_max: Squared millimetres the distance maps are
-                normalized against, so the saturation radius is its square root.
-                Default None, which sizes it to the mask as the fitting workflow
-                does: ``(1.25 * mask_dilation_mm) ** 2``.
-            project_to_measured_surfaces: Snap each corresponded point onto the
-                subject's measured ICP-aligned surface before the PCA. Default
-                True. Ignored when solve_for_surface_pca is False.
-            projection_max_distance_mm: Only project points whose residual is at
-                or below this distance. Default None, which projects every point.
             log_level: Logging level.
         """
-        super().__init__(
-            class_name="WorkflowCreateStatisticalModel", log_level=log_level
-        )
+        super().__init__(class_name=self.__class__.__name__, log_level=log_level)
         self.sample_meshes = list(sample_meshes)
         self.reference_mesh = reference_mesh
-        self.number_of_pca_components = number_of_pca_components
-        self.reference_spatial_resolution = reference_spatial_resolution
-        self.reference_buffer_factor = reference_buffer_factor
-        self.solve_for_surface_pca = solve_for_surface_pca
-        # Through the setters, so the constructor cannot accept a value the
-        # setter would reject.
-        self.set_icp_transform_type(icp_transform_type)
-        self.mask_dilation_mm = mask_dilation_mm
-        if distance_squared_max is None:
-            self.distance_squared_max = (1.25 * mask_dilation_mm) ** 2
-        elif distance_squared_max <= 0.0:
-            # The distance maps are normalized against its square root, so zero
-            # or less saturates every voxel alike and leaves the registration
-            # nothing to descend.
-            raise ValueError(
-                f"distance_squared_max must be positive, got {distance_squared_max}."
-            )
-        else:
-            self.distance_squared_max = distance_squared_max
-        self.project_to_measured_surfaces = project_to_measured_surfaces
-        self.projection_max_distance_mm = projection_max_distance_mm
+
+        # Settings; each has a set_* method.
+        self.number_of_pca_components = 7
+        self.reference_spatial_resolution = 1.0
+        self.reference_buffer_factor = 0.25
+        self.solve_for_surface_pca = True
+        self.icp_transform_type = "Affine"
+        self.mask_dilation_mm = 20.0
+        self.distance_squared_max: Optional[float] = None
+        self.project_to_measured_surfaces = True
+        self.projection_max_distance_mm: Optional[float] = None
         self.icon_weights_path: Optional[str] = None
 
         self.contour_tools = ProcessSurfaceMesh()
@@ -141,8 +102,121 @@ class WorkflowCreateStatisticalModel(MONAIPhysioBase):
         self.pca_mean_mesh: Optional[pv.DataSet] = None
 
     def set_number_of_pca_components(self, n: int) -> None:
-        """Set number of PCA components to retain."""
+        """Set number of PCA components to retain.
+
+        Args:
+            n: Number of components. Default: 7
+
+        Raises:
+            ValueError: If it is less than 1.
+        """
+        if n < 1:
+            raise ValueError(f"number_of_pca_components must be >= 1, got {n}")
         self.number_of_pca_components = n
+
+    def set_reference_spatial_resolution(
+        self, reference_spatial_resolution: float
+    ) -> None:
+        """Set the isotropic resolution of the registration reference image.
+
+        Args:
+            reference_spatial_resolution: Resolution in millimeters. Default: 1.0
+
+        Raises:
+            ValueError: If it is not positive.
+        """
+        if not reference_spatial_resolution > 0:
+            raise ValueError(
+                "reference_spatial_resolution must be > 0, got "
+                f"{reference_spatial_resolution}"
+            )
+        self.reference_spatial_resolution = reference_spatial_resolution
+
+    def set_reference_buffer_factor(self, reference_buffer_factor: float) -> None:
+        """Set the buffer around the meshes for the registration reference image.
+
+        Args:
+            reference_buffer_factor: Fraction of the bounding box. Default: 0.25
+
+        Raises:
+            ValueError: If it is negative.
+        """
+        if reference_buffer_factor < 0:
+            raise ValueError(
+                f"reference_buffer_factor must be >= 0, got {reference_buffer_factor}"
+            )
+        self.reference_buffer_factor = reference_buffer_factor
+
+    def set_solve_for_surface_pca(self, solve_for_surface_pca: bool) -> None:
+        """Reduce the reference mesh to a surface before the PCA.
+
+        Args:
+            solve_for_surface_pca: Whether to. Default: True
+        """
+        self.solve_for_surface_pca = solve_for_surface_pca
+
+    def set_mask_dilation_mm(self, mask_dilation_mm: float) -> None:
+        """Set the dilation of the deformable stage's binary registration masks.
+
+        Args:
+            mask_dilation_mm: Dilation in millimeters. Default: 20.0
+
+        Raises:
+            ValueError: If it is negative.
+        """
+        if mask_dilation_mm < 0:
+            raise ValueError(f"mask_dilation_mm must be >= 0, got {mask_dilation_mm}")
+        self.mask_dilation_mm = mask_dilation_mm
+
+    def set_distance_squared_max(self, distance_squared_max: Optional[float]) -> None:
+        """Set the squared millimeters the distance maps are normalized against.
+
+        The saturation radius is its square root.
+
+        Args:
+            distance_squared_max: Squared millimeters; None (default) sizes it
+                to the mask as the fitting workflow does,
+                ``(1.25 * mask_dilation_mm) ** 2``.
+
+        Raises:
+            ValueError: If it is not positive. The maps are normalized against
+                its square root, so zero or less saturates every voxel alike
+                and leaves the registration nothing to descend.
+        """
+        if distance_squared_max is not None and distance_squared_max <= 0.0:
+            raise ValueError(
+                f"distance_squared_max must be positive, got {distance_squared_max}."
+            )
+        self.distance_squared_max = distance_squared_max
+
+    def _distance_squared_max(self) -> float:
+        """Return the configured saturation radius, or one sized to the mask."""
+        if self.distance_squared_max is not None:
+            return self.distance_squared_max
+        return (1.25 * self.mask_dilation_mm) ** 2
+
+    def set_project_to_measured_surfaces(
+        self, project_to_measured_surfaces: bool
+    ) -> None:
+        """Snap each corresponded point onto the measured ICP-aligned surface.
+
+        Done before the PCA; ignored when the PCA is not solved on surfaces.
+
+        Args:
+            project_to_measured_surfaces: Whether to. Default: True
+        """
+        self.project_to_measured_surfaces = project_to_measured_surfaces
+
+    def set_projection_max_distance_mm(
+        self, projection_max_distance_mm: Optional[float]
+    ) -> None:
+        """Only project points whose residual is at or below this distance.
+
+        Args:
+            projection_max_distance_mm: Distance in millimeters; None (default)
+                projects every point.
+        """
+        self.projection_max_distance_mm = projection_max_distance_mm
 
     def set_icp_transform_type(self, transform_type: str) -> None:
         """Set the alignment applied to each sample before correspondence.
@@ -266,7 +340,7 @@ class WorkflowCreateStatisticalModel(MONAIPhysioBase):
                 fixed_model=cast(pv.PolyData, self.reference_model),
                 reference_image=reference_image,
             )
-            registrar.set_distance_squared_max(self.distance_squared_max)
+            registrar.set_distance_squared_max(self._distance_squared_max())
             registrar.set_mask_dilation_mm(self.mask_dilation_mm)
             registrar.set_transform_type("Deformable")
             if self.icon_weights_path is not None:

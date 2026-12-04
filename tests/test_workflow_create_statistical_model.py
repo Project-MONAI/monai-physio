@@ -7,7 +7,6 @@ template exactly on itself and records none of the subject's shape.
 
 from __future__ import annotations
 
-import inspect
 from typing import Any, ClassVar
 
 import itk
@@ -96,10 +95,11 @@ def _run(
     samples = [_bumpy_sphere(a) for a in (-0.15, 0.0, 0.15)]
     workflow = WorkflowCreateStatisticalModel(
         sample_meshes=list(samples),
-        reference_mesh=_bumpy_sphere(0.0),
-        number_of_pca_components=2,
-        **kwargs,
+        reference_mesh=kwargs.pop("reference_mesh", _bumpy_sphere(0.0)),
     )
+    workflow.set_number_of_pca_components(2)
+    for name, value in kwargs.items():
+        getattr(workflow, f"set_{name}")(value)
     workflow.process()
     return workflow
 
@@ -109,27 +109,25 @@ def test_distance_squared_max_defaults_to_the_mask_radius() -> None:
     workflow = WorkflowCreateStatisticalModel(
         sample_meshes=[pv.Sphere()],
         reference_mesh=pv.Sphere(),
-        mask_dilation_mm=10.0,
     )
-    assert workflow.distance_squared_max == (1.25 * 10.0) ** 2
+    workflow.set_mask_dilation_mm(10.0)
+    assert workflow._distance_squared_max() == (1.25 * 10.0) ** 2
 
     explicit = WorkflowCreateStatisticalModel(
         sample_meshes=[pv.Sphere()],
         reference_mesh=pv.Sphere(),
-        mask_dilation_mm=10.0,
-        distance_squared_max=50.0,
     )
+    explicit.set_mask_dilation_mm(10.0)
+    explicit.set_distance_squared_max(50.0)
     assert explicit.distance_squared_max == 50.0
 
 
 def test_projection_is_on_by_default() -> None:
     """The measured surfaces, not the registration's output, define the modes."""
-    default = (
-        inspect.signature(WorkflowCreateStatisticalModel.__init__)
-        .parameters["project_to_measured_surfaces"]
-        .default
+    workflow = WorkflowCreateStatisticalModel(
+        sample_meshes=[pv.Sphere()], reference_mesh=pv.Sphere()
     )
-    assert default is True
+    assert workflow.project_to_measured_surfaces is True
 
 
 def test_residual_to_the_measured_surface_is_reported(monkeypatch: Any) -> None:
@@ -243,30 +241,22 @@ def test_icp_transform_type_defaults_to_affine_and_validates() -> None:
         workflow.set_icp_transform_type("Deformable")
 
 
-def test_the_constructor_validates_what_the_setters_validate() -> None:
-    """A constructor that skips the setters accepts what the setter refuses."""
+def test_setters_validate_their_values() -> None:
+    """Invalid settings are rejected when set."""
+    workflow = WorkflowCreateStatisticalModel(
+        sample_meshes=[pv.Sphere()], reference_mesh=pv.Sphere()
+    )
     with pytest.raises(ValueError, match="Invalid ICP transform"):
-        WorkflowCreateStatisticalModel(
-            sample_meshes=[pv.Sphere()],
-            reference_mesh=pv.Sphere(),
-            icp_transform_type="Deformable",
-        )
-
+        workflow.set_icp_transform_type("Deformable")
     with pytest.raises(ValueError, match="distance_squared_max must be positive"):
-        WorkflowCreateStatisticalModel(
-            sample_meshes=[pv.Sphere()],
-            reference_mesh=pv.Sphere(),
-            distance_squared_max=0.0,
-        )
+        workflow.set_distance_squared_max(0.0)
+    with pytest.raises(ValueError, match="number_of_pca_components"):
+        workflow.set_number_of_pca_components(0)
 
     # None still means "derive it from the dilation", not "reject it".
-    derived = WorkflowCreateStatisticalModel(
-        sample_meshes=[pv.Sphere()],
-        reference_mesh=pv.Sphere(),
-        mask_dilation_mm=20.0,
-        distance_squared_max=None,
-    )
-    assert derived.distance_squared_max == pytest.approx((1.25 * 20.0) ** 2)
+    workflow.set_mask_dilation_mm(20.0)
+    workflow.set_distance_squared_max(None)
+    assert workflow._distance_squared_max() == pytest.approx((1.25 * 20.0) ** 2)
 
 
 def test_icp_transform_type_reaches_the_registrar(monkeypatch: Any) -> None:

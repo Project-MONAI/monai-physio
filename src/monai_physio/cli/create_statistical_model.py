@@ -142,8 +142,8 @@ Examples:
         workflow = WorkflowCreateStatisticalModel(
             sample_meshes=sample_meshes,
             reference_mesh=reference_mesh,
-            number_of_pca_components=args.number_of_pca_components,
         )
+        workflow.set_number_of_pca_components(args.number_of_pca_components)
     except (ValueError, RuntimeError) as e:
         print(f"Error initializing workflow: {e}")
         traceback.print_exc()

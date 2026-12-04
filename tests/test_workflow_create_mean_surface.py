@@ -41,9 +41,9 @@ def _make_workflow(template: pv.PolyData, iterations: int) -> WorkflowCreateMean
     """Workflow over the sphere population, in the CPU-only Affine mode."""
     workflow = WorkflowCreateMeanSurface(
         surfaces=[_sphere(*spec) for spec in _SPHERES],
-        template_surface=template,
-        spatial_resolution=1.0,
     )
+    workflow.set_template_surface(template)
+    workflow.set_spatial_resolution(1.0)
     # Affine keeps the test off the GPU/ICON path; scale differences are then
     # carried by the distance-map stage rather than the ICP alignment.
     workflow.set_distance_map_transform_type("Affine")
@@ -60,7 +60,7 @@ def test_requires_at_least_two_surfaces() -> None:
 def test_invalid_transform_types_rejected() -> None:
     """Transform-type setters validate against the registrars' vocabularies."""
     workflow = _make_workflow(_sphere(*_SPHERES[1]), iterations=1)
-    with pytest.raises(ValueError, match="Invalid alignment transform"):
+    with pytest.raises(ValueError, match="Invalid ICP transform"):
         workflow.set_icp_transform_type("Deformable")
     with pytest.raises(ValueError, match="Invalid registration transform"):
         workflow.set_distance_map_transform_type("Elastic")

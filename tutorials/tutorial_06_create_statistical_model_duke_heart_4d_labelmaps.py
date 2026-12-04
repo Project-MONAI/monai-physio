@@ -162,8 +162,10 @@ if __name__ == "__main__":
     if cached_settings != mean_surface_settings:
         mean_workflow = WorkflowCreateMeanSurface(
             surfaces=sample_surfaces,
-            template_surface=sample_surfaces[sample_case_ids.index(starting_case)],
             log_level=log_level,
+        )
+        mean_workflow.set_template_surface(
+            sample_surfaces[sample_case_ids.index(starting_case)]
         )
         mean_workflow.set_number_of_iterations(mean_surface_iterations)
         # Correspond the atlas with the same settings the model below uses, so
@@ -186,12 +188,12 @@ if __name__ == "__main__":
     workflow = WorkflowCreateStatisticalModel(
         sample_meshes=sample_surfaces,
         reference_mesh=reference_surface,
-        number_of_pca_components=number_of_pca_components,
-        icp_transform_type=DUKE_HEART_4D_LABELMAPS.icp_transform_type,
-        mask_dilation_mm=DUKE_HEART_4D_LABELMAPS.mask_dilation_mm,
-        distance_squared_max=DUKE_HEART_4D_LABELMAPS.distancemap_squared_max,
         log_level=log_level,
     )
+    workflow.set_number_of_pca_components(number_of_pca_components)
+    workflow.set_icp_transform_type(DUKE_HEART_4D_LABELMAPS.icp_transform_type)
+    workflow.set_mask_dilation_mm(DUKE_HEART_4D_LABELMAPS.mask_dilation_mm)
+    workflow.set_distance_squared_max(DUKE_HEART_4D_LABELMAPS.distancemap_squared_max)
 
     # Build the correspondences with the same distance-map scaling and weights
     # Tutorial 7 fits with, so the model and the fit measure shape alike.

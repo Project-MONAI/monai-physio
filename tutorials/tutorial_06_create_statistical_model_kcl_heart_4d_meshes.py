@@ -137,16 +137,16 @@ if __name__ == "__main__":
     workflow = WorkflowCreateStatisticalModel(
         sample_meshes=sample_meshes,
         reference_mesh=reference_mesh,
-        number_of_pca_components=number_of_pca_components,
         # The distance maps step 3 registers are rasterized at this resolution,
         # and generating, dilating and affinely registering them is what the
         # step costs.  2 mm is an eighth of the voxels of the 1 mm default.
-        reference_spatial_resolution=2.0 if test_mode else 1.0,
-        icp_transform_type=KCL_HEART_4D_MESHES.icp_transform_type,
-        mask_dilation_mm=KCL_HEART_4D_MESHES.mask_dilation_mm,
-        distance_squared_max=KCL_HEART_4D_MESHES.distancemap_squared_max,
         log_level=log_level,
     )
+    workflow.set_number_of_pca_components(number_of_pca_components)
+    workflow.set_reference_spatial_resolution(2.0 if test_mode else 1.0)
+    workflow.set_icp_transform_type(KCL_HEART_4D_MESHES.icp_transform_type)
+    workflow.set_mask_dilation_mm(KCL_HEART_4D_MESHES.mask_dilation_mm)
+    workflow.set_distance_squared_max(KCL_HEART_4D_MESHES.distancemap_squared_max)
 
     # Build the correspondences with the same distance-map scaling and weights
     # Tutorial 7 fits with, so the model and the fit measure shape alike.
