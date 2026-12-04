@@ -10,6 +10,7 @@ tetrahedral lumen mesh.
 
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Mapping, Sequence
 from typing import Any, ClassVar, Optional
@@ -62,6 +63,60 @@ class AortaWorkflowSimulateFlow3DBase(AortaWorkflowSimulateFlowBase):
     :meth:`_run_settings`, :meth:`_run_sizes`, :meth:`_solver_summary` and
     :meth:`_step_message`.
     """
+
+    def __init__(
+        self,
+        flow_parameters: Optional[AortaFlowParameters] = None,
+        log_level: int | str = logging.INFO,
+    ) -> None:
+        """Initialize the workflow; see :class:`AortaWorkflowSimulateFlowBase`."""
+        super().__init__(flow_parameters=flow_parameters, log_level=log_level)
+        self.element_size_mm = 2.0
+        self.precision = "float32"
+        self.frame_interval_s = 0.03
+
+    def set_element_size_mm(self, element_size_mm: float) -> None:
+        """Set the largest interior edge length of the meshes.
+
+        Args:
+            element_size_mm: Edge length in millimeters. Default: 2.0
+
+        Raises:
+            ValueError: If it is not positive.
+        """
+        if not element_size_mm > 0:
+            raise ValueError(f"element_size_mm must be > 0, got {element_size_mm}")
+        self.element_size_mm = element_size_mm
+
+    def set_precision(self, precision: str) -> None:
+        """Choose the precision of the blood operators and linear solves.
+
+        Args:
+            precision: ``"float32"`` (default) or ``"float64"``.
+
+        Raises:
+            ValueError: If it is neither.
+        """
+        if precision not in ("float32", "float64"):
+            raise ValueError(
+                f"precision must be 'float32' or 'float64', got {precision}"
+            )
+        self.precision = precision
+
+    def set_frame_interval_s(self, frame_interval_s: float) -> None:
+        """Set the interval of the saved fields over the last beat.
+
+        Rounded to a multiple of the time step.
+
+        Args:
+            frame_interval_s: Interval in seconds. Default: 0.03
+
+        Raises:
+            ValueError: If it is not positive.
+        """
+        if not frame_interval_s > 0:
+            raise ValueError(f"frame_interval_s must be > 0, got {frame_interval_s}")
+        self.frame_interval_s = frame_interval_s
 
     #: Model name of the log and progress messages.
     TITLE: ClassVar[str] = "3D aorta flow"

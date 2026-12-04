@@ -69,7 +69,7 @@ Typical usage::
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from typing import Any, Optional
 
 import itk
@@ -152,15 +152,10 @@ class AortaWorkflowSimulateFlow1DNS(AortaWorkflowSimulateFlowBase):
     def process(
         self,
         labelmap_image: Optional[itk.Image] = None,
-        aorta_label_ids: Sequence[int] = (1,),
-        branch_label_ids: Optional[Mapping[str, int]] = None,
         *,
         inflow_m3_s: np.ndarray,
         inflow_interval_s: float,
         geometry: Optional[Mapping[str, Any]] = None,
-        beats: int = 3,
-        dt_s: float = 0.003,
-        calibrate_outlets: bool = True,
     ) -> dict[str, Any]:
         """Simulate 1D flow in an aorta labelmap or a prepared geometry.
 
@@ -168,11 +163,6 @@ class AortaWorkflowSimulateFlow1DNS(AortaWorkflowSimulateFlowBase):
             labelmap_image: Labelmap holding the aorta and, optionally, its
                 branches; prepared by :meth:`AortaProcessGeometry.prepare`
                 with its defaults.  Give this or *geometry*.
-            aorta_label_ids: Labels whose union is the aortic lumen.
-            branch_label_ids: Branch name -> label.  Each branch found becomes
-                an outlet named by its lowercased key, which must be a key of
-                :attr:`AortaFlowParameters.flow_fractions`.  ``None`` gives a
-                tube whose whole inflow leaves at the distal end.
             inflow_m3_s: Mean inflow of each interval of a periodic series,
                 for example from :meth:`AortaProcessFlow.lv_inflow`.
             inflow_interval_s: Duration of each inflow interval in seconds.
@@ -183,12 +173,6 @@ class AortaWorkflowSimulateFlow1DNS(AortaWorkflowSimulateFlowBase):
                 ``arc_length_mm``) and, for
                 :meth:`AortaVisualizeFlowNS.save_results_1d`, its
                 ``"surface"`` are read.
-            beats: Number of heart beats to simulate, at least two.
-            dt_s: Time step of the outlet Windkessels and the saved fields.
-            calibrate_outlets: Calibrate the outlet totals and initial
-                pressure to the input pressures of :attr:`flow_parameters`
-                and this inflow (:meth:`AortaProcessFlow.calibrated`).
-                ``False`` uses its outlet totals as given.
 
         Returns:
             ``dict`` with the following keys:
@@ -222,6 +206,11 @@ class AortaWorkflowSimulateFlow1DNS(AortaWorkflowSimulateFlowBase):
                 heart rate (see ``_check_timing``), or if an outlet has no
                 flow fraction.
         """
+        aorta_label_ids = self.aorta_label_ids
+        branch_label_ids = self.branch_label_ids
+        beats = self.beats
+        dt_s = self.dt_s
+        calibrate_outlets = self.calibrate_outlets
         self.log_section("STARTING 1D AORTA FLOW WORKFLOW")
         # Progress: preparing the geometry takes nearly all the time.
         self._start_progress("1D aorta flow starting")

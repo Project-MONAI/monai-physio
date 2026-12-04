@@ -169,13 +169,13 @@ if __name__ == "__main__":
 
     # ---- Simulate ----------------------------------------------------------
     workflow = AortaWorkflowSimulateFlow1DNS(flow_parameters, log_level=log_level)
+    workflow.set_aorta_label_ids(CHEST_3D_CT.aorta_label_ids(taxonomy))
+    workflow.set_branch_label_ids(CHEST_3D_CT.branch_label_ids(taxonomy))
+    workflow.set_beats(beats)
     result = workflow.process(
         itk.imread(str(labelmap_file)),
-        aorta_label_ids=CHEST_3D_CT.aorta_label_ids(taxonomy),
-        branch_label_ids=CHEST_3D_CT.branch_label_ids(taxonomy),
         inflow_m3_s=inflow_m3_s,
         inflow_interval_s=interval_s,
-        beats=beats,
     )
     # The workflow writes no files; the visualize class writes its result.
     visualize = AortaVisualizeFlowNS(log_level=log_level)

@@ -59,6 +59,7 @@ Typical usage::
 
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Mapping, Sequence
 from typing import Any, ClassVar, Optional
@@ -123,6 +124,46 @@ class AortaWorkflowSimulateFlowFSINS(AortaWorkflowSimulateFlow3DNS):
     outlet totals of ``flow_parameters`` as given.
     """
 
+    _DEFAULT_DT_S = 0.0025
+
+    def __init__(
+        self,
+        flow_parameters: Optional[AortaFlowParameters] = None,
+        log_level: int | str = logging.INFO,
+    ) -> None:
+        """Initialize the workflow; see :class:`AortaWorkflowSimulateFlowBase`."""
+        super().__init__(flow_parameters=flow_parameters, log_level=log_level)
+        self.spacing_mm = 1.25
+        self.collar_mm = 2.0
+
+    def set_spacing_mm(self, spacing_mm: float) -> None:
+        """Set the grid spacing of the prepared geometry.
+
+        It sets the mesh size; the run time grows about as its inverse cube.
+
+        Args:
+            spacing_mm: Spacing in millimeters. Default: 1.25
+
+        Raises:
+            ValueError: If it is not positive.
+        """
+        if not spacing_mm > 0:
+            raise ValueError(f"spacing_mm must be > 0, got {spacing_mm}")
+        self.spacing_mm = spacing_mm
+
+    def set_collar_mm(self, collar_mm: float) -> None:
+        """Clamp wall points this close to a port.
+
+        Args:
+            collar_mm: Distance in millimeters. Default: 2.0
+
+        Raises:
+            ValueError: If it is negative.
+        """
+        if collar_mm < 0:
+            raise ValueError(f"collar_mm must be >= 0, got {collar_mm}")
+        self.collar_mm = collar_mm
+
     TITLE: ClassVar[str] = "3D FSI aorta flow"
     #: Interface quasi-Newton settings of :class:`WarpFluidStructureNS`,
     #: those of ``experiments/BloodFlow-3D-FSI-Simpleware-Warp`` except a
@@ -179,21 +220,11 @@ class AortaWorkflowSimulateFlowFSINS(AortaWorkflowSimulateFlow3DNS):
     def process(
         self,
         labelmap_image: Optional[itk.Image] = None,
-        aorta_label_ids: Sequence[int] = (1,),
-        branch_label_ids: Optional[Mapping[str, int]] = None,
         *,
         inflow_m3_s: np.ndarray,
         inflow_interval_s: float,
         geometry: Optional[Mapping[str, Any]] = None,
         mesh: Optional[Mapping[str, Any]] = None,
-        beats: int = 3,
-        dt_s: float = 0.0025,
-        element_size_mm: float = 2.0,
-        precision: str = "float32",
-        frame_interval_s: float = 0.03,
-        calibrate_outlets: bool = True,
-        spacing_mm: float = 1.25,
-        collar_mm: float = 2.0,
     ) -> dict[str, Any]:
         """Simulate coupled flow and wall motion in an aorta.
 
@@ -202,9 +233,6 @@ class AortaWorkflowSimulateFlowFSINS(AortaWorkflowSimulateFlow3DNS):
                 branches; prepared by :meth:`AortaProcessGeometry.prepare` at
                 *spacing_mm* with the wall thickness to mesh (see *Wall*
                 above).  Give this or *geometry*.
-            aorta_label_ids: Labels whose union is the aortic lumen.
-            branch_label_ids: Branch name -> label, as for
-                :class:`AortaWorkflowSimulateFlow3DNS`.
             inflow_m3_s: Mean inflow of each interval of a periodic series,
                 for example from :meth:`AortaProcessFlow.lv_inflow`.
             inflow_interval_s: Duration of each inflow interval in seconds.
@@ -219,23 +247,6 @@ class AortaWorkflowSimulateFlowFSINS(AortaWorkflowSimulateFlow3DNS):
                 ``"wall_points_mm"``, ``"wall_tetrahedra"``,
                 ``"wall_clamped"`` and ``"wall_tether_faces"``.  Every lumen
                 point on a wall triangle (region 0) must be a wall point.
-            beats: Number of heart beats to simulate, at least two.
-            dt_s: Solver time step.
-            element_size_mm: Largest interior edge length of the meshes
-                (:meth:`AortaProcessGeometry.fsi_mesh`).
-            precision: ``"float32"`` or ``"float64"`` blood operators and
-                linear solves (:class:`WarpFlowNS`); the wall is always
-                float64.
-            frame_interval_s: Interval of the saved velocity, pressure and
-                displacement fields over the last beat; rounded to a
-                multiple of *dt_s*.
-            calibrate_outlets: Calibrate the outlet totals and the initial
-                pressure to the input pressures, this inflow and the wall's
-                measured compliance.  ``False`` uses the outlet totals of
-                :attr:`flow_parameters` as given.
-            spacing_mm: Grid spacing of the prepared geometry, which sets
-                the mesh size; the run time grows about as its inverse cube.
-            collar_mm: Wall points this close to a port are clamped.
 
         Returns:
             ``dict`` with the keys of
@@ -282,6 +293,16 @@ class AortaWorkflowSimulateFlowFSINS(AortaWorkflowSimulateFlow3DNS):
             RuntimeError: If a linear solve or a coupled step diverges, or if
                 the static wall solve of the compliance does not converge.
         """
+        aorta_label_ids = self.aorta_label_ids
+        branch_label_ids = self.branch_label_ids
+        beats = self.beats
+        dt_s = self.dt_s
+        calibrate_outlets = self.calibrate_outlets
+        element_size_mm = self.element_size_mm
+        precision = self.precision
+        frame_interval_s = self.frame_interval_s
+        spacing_mm = self.spacing_mm
+        collar_mm = self.collar_mm
         wall_thickness_mm = max(
             self.flow_parameters.wall_thickness_mm, self.MIN_WALL_CELLS * spacing_mm
         )

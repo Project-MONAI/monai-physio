@@ -94,6 +94,81 @@ class AortaWorkflowSimulateFlowBase(MONAIPhysioBase):
         self.flow_tools = AortaProcessFlow(log_level=log_level)
         self._geometry_tools = AortaProcessGeometry(log_level=log_level)
 
+        # Simulation settings; each has a set_* method.
+        self.aorta_label_ids: Sequence[int] = (1,)
+        self.branch_label_ids: Optional[Mapping[str, int]] = None
+        self.beats = 3
+        self.dt_s = self._DEFAULT_DT_S
+        self.calibrate_outlets = True
+
+    #: Solver time step each workflow starts with; set_dt_s overrides it.
+    _DEFAULT_DT_S: float = 0.003
+
+    def set_aorta_label_ids(self, aorta_label_ids: Sequence[int]) -> None:
+        """Choose the labels whose union is the aortic lumen.
+
+        Args:
+            aorta_label_ids: Label ids. Default: (1,)
+
+        Raises:
+            ValueError: If it is empty.
+        """
+        if not aorta_label_ids:
+            raise ValueError("aorta_label_ids must name at least one label")
+        self.aorta_label_ids = tuple(aorta_label_ids)
+
+    def set_branch_label_ids(
+        self, branch_label_ids: Optional[Mapping[str, int]]
+    ) -> None:
+        """Map branch names to labels; each branch found becomes an outlet.
+
+        Each outlet is named by its lowercased key, which must be a key of
+        :attr:`AortaFlowParameters.flow_fractions`.
+
+        Args:
+            branch_label_ids: Branch name -> label, or None (default) for no
+                branches.
+        """
+        self.branch_label_ids = (
+            dict(branch_label_ids) if branch_label_ids is not None else None
+        )
+
+    def set_beats(self, beats: int) -> None:
+        """Set the number of heart beats to simulate.
+
+        Args:
+            beats: Beats, at least two. Default: 3
+
+        Raises:
+            ValueError: If it is less than two.
+        """
+        if beats < 2:
+            raise ValueError(f"beats must be at least 2, got {beats}")
+        self.beats = beats
+
+    def set_dt_s(self, dt_s: float) -> None:
+        """Set the solver time step in seconds.
+
+        Args:
+            dt_s: Time step; each workflow has its own default.
+
+        Raises:
+            ValueError: If it is not positive.
+        """
+        if not dt_s > 0:
+            raise ValueError(f"dt_s must be > 0, got {dt_s}")
+        self.dt_s = dt_s
+
+    def set_calibrate_outlets(self, calibrate_outlets: bool) -> None:
+        """Calibrate the outlet totals and initial pressure to this inflow.
+
+        ``False`` uses the outlet totals of :attr:`flow_parameters` as given.
+
+        Args:
+            calibrate_outlets: Whether to. Default: True
+        """
+        self.calibrate_outlets = calibrate_outlets
+
     # ─────────────────────────── Shared steps ──────────────────────────────
 
     def _resolve_geometry(
