@@ -86,13 +86,14 @@ scene.
    patient_image = itk.imread("patient_dicom_dir")
 
    workflow = mphysio.WorkflowConvertImageToUSD(
+       segmentation_method=mphysio.SegmentChestTotalSegmentator(),
+   )
+   workflow.process(
        time_series_images=[patient_image],
        reference_image=patient_image,
-       segmentation_method=mphysio.SegmentChestTotalSegmentator(),
-       output_directory="./results",
        usd_project_name="patient_heart",
+       output_directory="./results",
    )
-   workflow.process()
 
 The workflow writes ``<project_name>.dynamic_painted.usd``,
 ``<project_name>.static_painted.usd``, and ``<project_name>.all_painted.usd``
@@ -139,14 +140,15 @@ selects its default reference frame internally.
    time_series_images = [itk.imread(path) for path in phase_files]
 
    workflow = mphysio.WorkflowConvertImageToUSD(
+       segmentation_method=mphysio.SegmentChestTotalSegmentator(),
+   )
+   workflow.set_frames_per_second(30.0)
+   workflow.process(
        time_series_images=time_series_images,
        reference_image=time_series_images[0],
-       segmentation_method=mphysio.SegmentChestTotalSegmentator(),
-       output_directory="./results",
        usd_project_name="heart_animated",
-       frames_per_second=30.0,
+       output_directory="./results",
    )
-   workflow.process()
 
 The resulting USD file contains a time-sampled mesh sequence that plays back
 when you press **Play** in Omniverse USD Composer.

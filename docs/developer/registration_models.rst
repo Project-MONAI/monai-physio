@@ -20,7 +20,10 @@ Recommended Entry Point
        template_model=pv.read("template_heart.vtu"),
    )
 
-   result = workflow.process(patient_models=[pv.read("lv.vtp"), pv.read("rv.vtp")], patient_image=itk.imread("patient_ct.nii.gz"))
+   result = workflow.process(
+       patient_models=[pv.read("lv.vtp"), pv.read("rv.vtp")],
+       patient_image=itk.imread("patient_ct.nii.gz"),
+   )
 
 Lower-Level Classes
 ===================

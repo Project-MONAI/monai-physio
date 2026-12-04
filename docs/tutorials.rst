@@ -339,7 +339,11 @@ Inner API usage
           number_of_pca_components=number_of_pca_components,
           use_surface=False,
       )
-      fit_result = fit_workflow.process(patient_models=[lung_surface], patient_image=patient_image, patient_labelmap=lung_labelmap)
+      fit_result = fit_workflow.process(
+          patient_models=[lung_surface],
+          patient_image=patient_image,
+          patient_labelmap=lung_labelmap,
+      )
 
       infer_workflow = WorkflowInferPhysicsNeMo(model_directory=model_dir)
       movement = WorkflowInferMovement(infer_workflow)
@@ -411,7 +415,11 @@ Inner API usage
           number_of_pca_components=number_of_pca_components,
           use_surface=False,
       )
-      fit_result = fit_workflow.process(patient_models=[heart_surface], patient_image=None, patient_labelmap=reference_labelmap)
+      fit_result = fit_workflow.process(
+          patient_models=[heart_surface],
+          patient_image=None,
+          patient_labelmap=reference_labelmap,
+      )
 
       infer_workflow = WorkflowInferPhysicsNeMo(model_directory=model_dir)
       movement = WorkflowInferMovement(infer_workflow)
@@ -478,7 +486,11 @@ Inner API usage
           template_model=pca_mean_volume,
           labelmap_interior_object_ids=parameters.interior_object_ids,
       )
-      fit_result = fit_workflow.process(patient_models=[heart_surface], patient_image=None, patient_labelmap=reference_labelmap)
+      fit_result = fit_workflow.process(
+          patient_models=[heart_surface],
+          patient_image=None,
+          patient_labelmap=reference_labelmap,
+      )
 
       for name, model_dir in model_dirs.items():
           infer_workflow = WorkflowInferPhysicsNeMo(
@@ -578,15 +590,16 @@ Inner API usage
    .. code-block:: python
 
       workflow = WorkflowConvertImageToUSD(
+          registration_method=registration_method,
+          segmentation_method=segmentation_method,
+      )
+      workflow.set_save_assets(True)
+      workflow_results = workflow.process(
           time_series_images=time_series_images,
           reference_image=reference_image,
           output_directory=str(output_dir),
           usd_project_name="cardiac_model",
-          registration_method=registration_method,
-          segmentation_method=segmentation_method,
-          save_assets=True,
       )
-      workflow_results = workflow.process()
 
 Run
    .. code-block:: bash
@@ -1054,7 +1067,11 @@ Inner API usage
           use_pca_registration=True,
           pca_model=pca_model,
       )
-      result = workflow.process(patient_models=[patient_surface], patient_image=patient_image, patient_labelmap=patient_labelmap)
+      result = workflow.process(
+          patient_models=[patient_surface],
+          patient_image=patient_image,
+          patient_labelmap=patient_labelmap,
+      )
 
 Run
    .. code-block:: bash
@@ -1483,7 +1500,11 @@ Inner API usage
           number_of_pca_components=6,
           use_surface=False,
       )
-      fit_result = fit.process(patient_models=[lung_surface], patient_image=reference_image, patient_labelmap=lung_labelmap)
+      fit_result = fit.process(
+          patient_models=[lung_surface],
+          patient_image=reference_image,
+          patient_labelmap=lung_labelmap,
+      )
 
       movement = WorkflowInferMovement(infer_workflow)
       movement.set_anatomy_type("lung")

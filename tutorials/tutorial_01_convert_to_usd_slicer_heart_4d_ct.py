@@ -137,21 +137,22 @@ if __name__ == "__main__":
     # Workflow initialization
 
     workflow = WorkflowConvertImageToUSD(
+        registration_method=registration_method,
+        segmentation_method=segmentation_method,
+        log_level=log_level,
+    )
+    workflow.set_surface_reduction_rate(SLICER_HEART_4D_CT.surface_reduction_rate)
+    workflow.set_distance_sigma_mm(SLICER_HEART_4D_CT.surface_distance_sigma_mm)
+    workflow.set_save_assets(True)
+    workflow.set_save_transforms(False)
+
+    # Workflow execution
+    workflow_results = workflow.process(
         time_series_images=time_series_images,
         reference_image=reference_image,
         output_directory=str(output_dir),
         usd_project_name="cardiac_model",
-        registration_method=registration_method,
-        segmentation_method=segmentation_method,
-        surface_reduction_rate=SLICER_HEART_4D_CT.surface_reduction_rate,
-        distance_sigma_mm=SLICER_HEART_4D_CT.surface_distance_sigma_mm,
-        log_level=log_level,
-        save_assets=True,
-        save_transforms=False,
     )
-
-    # Workflow execution
-    workflow_results = workflow.process()
 
     # if dynamic_labelmap_ids is not None, there are two USD files
     if len(workflow.dynamic_labelmap_ids) > 0:

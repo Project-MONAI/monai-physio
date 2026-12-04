@@ -223,15 +223,16 @@ segmentation and registration reference.
        reference_image = time_series_images[int(0.7 * len(time_series_images))]
 
        workflow = WorkflowConvertImageToUSD(
+           registration_method=RegisterImagesICON(),
+           segmentation_method=SegmentChestTotalSegmentatorWithContrast(),
+       )
+       workflow.set_save_assets(True)
+       results = workflow.process(
            time_series_images=time_series_images,
            reference_image=reference_image,
            output_directory="./results",
            usd_project_name="cardiac_model",
-           registration_method=RegisterImagesICON(),
-           segmentation_method=SegmentChestTotalSegmentatorWithContrast(),
-           save_assets=True,
        )
-       results = workflow.process()
 
        print(f"USD model saved to: {results['all']}")
 
