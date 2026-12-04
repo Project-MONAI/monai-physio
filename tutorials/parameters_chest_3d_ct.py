@@ -198,9 +198,11 @@ class ParametersChest3DCT(ParametersBase):
         """
         if test_mode:
             return self.reference_lv_volumes_ml()
-        return AortaProcessFlow.lv_volumes_ml(
-            (itk.imread(str(frame)) for frame in self.lv_frame_files(test_mode)),
-            self.lv_label_ids(taxonomy),
+        return np.asarray(
+            AortaProcessFlow.lv_volumes_ml(
+                (itk.imread(str(frame)) for frame in self.lv_frame_files(test_mode)),
+                self.lv_label_ids(taxonomy),
+            )
         )
 
 

@@ -332,9 +332,6 @@ Inner API usage
 
       fit_workflow = WorkflowFitStatisticalModelToPatient(
           template_model=pca_mean_surface,
-          patient_models=[lung_surface],
-          patient_image=patient_image,
-          patient_labelmap=lung_labelmap,
       )
       fit_workflow.set_use_pca_registration(
           use_pca_registration=True,
@@ -342,7 +339,7 @@ Inner API usage
           number_of_pca_components=number_of_pca_components,
           use_surface=False,
       )
-      fit_result = fit_workflow.process()
+      fit_result = fit_workflow.process(patient_models=[lung_surface], patient_image=patient_image, patient_labelmap=lung_labelmap)
 
       infer_workflow = WorkflowInferPhysicsNeMo(model_directory=model_dir)
       movement = WorkflowInferMovement(infer_workflow)
@@ -406,9 +403,6 @@ Inner API usage
 
       fit_workflow = WorkflowFitStatisticalModelToPatient(
           template_model=pca_mean_surface,
-          patient_models=[heart_surface],
-          patient_image=None,
-          patient_labelmap=reference_labelmap,
           labelmap_interior_object_ids=DUKE_HEART_4D_LABELMAPS.interior_object_ids,
       )
       fit_workflow.set_use_pca_registration(
@@ -417,7 +411,7 @@ Inner API usage
           number_of_pca_components=number_of_pca_components,
           use_surface=False,
       )
-      fit_result = fit_workflow.process()
+      fit_result = fit_workflow.process(patient_models=[heart_surface], patient_image=None, patient_labelmap=reference_labelmap)
 
       infer_workflow = WorkflowInferPhysicsNeMo(model_directory=model_dir)
       movement = WorkflowInferMovement(infer_workflow)
@@ -482,12 +476,9 @@ Inner API usage
 
       fit_workflow = WorkflowFitStatisticalModelToPatient(
           template_model=pca_mean_volume,
-          patient_models=[heart_surface],
-          patient_image=None,
-          patient_labelmap=reference_labelmap,
           labelmap_interior_object_ids=parameters.interior_object_ids,
       )
-      fit_result = fit_workflow.process()
+      fit_result = fit_workflow.process(patient_models=[heart_surface], patient_image=None, patient_labelmap=reference_labelmap)
 
       for name, model_dir in model_dirs.items():
           infer_workflow = WorkflowInferPhysicsNeMo(
@@ -1058,15 +1049,12 @@ Inner API usage
 
       workflow = WorkflowFitStatisticalModelToPatient(
           template_model=pca_mean,
-          patient_models=[patient_surface],
-          patient_image=patient_image,
-          patient_labelmap=patient_labelmap,
       )
       workflow.set_use_pca_registration(
           use_pca_registration=True,
           pca_model=pca_model,
       )
-      result = workflow.process()
+      result = workflow.process(patient_models=[patient_surface], patient_image=patient_image, patient_labelmap=patient_labelmap)
 
 Run
    .. code-block:: bash
@@ -1134,6 +1122,8 @@ Inner API usage
 
       fit_workflow = WorkflowFitStatisticalModelToPatient(
           template_model=pca_mean_surface,
+      )
+      fit_workflow.prepare_patient(
           patient_models=[lung_surface],
           patient_image=reference_image,
           patient_labelmap=lung_labelmap,
@@ -1486,9 +1476,6 @@ Inner API usage
       # network, and the fitted surface is what its displacements move.
       fit = WorkflowFitStatisticalModelToPatient(
           template_model=pca_mean_surface,
-          patient_models=[lung_surface],
-          patient_image=reference_image,
-          patient_labelmap=lung_labelmap,
       )
       fit.set_use_pca_registration(
           use_pca_registration=True,
@@ -1496,7 +1483,7 @@ Inner API usage
           number_of_pca_components=6,
           use_surface=False,
       )
-      fit_result = fit.process()
+      fit_result = fit.process(patient_models=[lung_surface], patient_image=reference_image, patient_labelmap=lung_labelmap)
 
       movement = WorkflowInferMovement(infer_workflow)
       movement.set_anatomy_type("lung")

@@ -137,13 +137,8 @@ if __name__ == "__main__":
 
     workflow = WorkflowFitStatisticalModelToPatient(
         template_model=pca_mean,
-        patient_models=[lung_surface],
-        patient_image=patient_image,
         # Only the lungs: every other structure in the segmenter's labelmap
         # would score as on-target in the fit's distance map.
-        patient_labelmap=segmentation_method.create_anatomy_group_labelmaps(
-            lung_labelmap
-        )[TCIA_LUNG_4D_CT.anatomy_group],
         log_level=log_level,
     )
     if pca_model is not None:
@@ -156,7 +151,7 @@ if __name__ == "__main__":
 
     workflow.set_icp_transform_type(TCIA_LUNG_4D_CT.icp_transform_type)
     workflow.set_mask_dilation_mm(TCIA_LUNG_4D_CT.mask_dilation_mm)
-    workflow.set_distancemap_squared_max(TCIA_LUNG_4D_CT.distancemap_squared_max)
+    workflow.set_distance_squared_max(TCIA_LUNG_4D_CT.distancemap_squared_max)
 
     # The labelmap-to-labelmap stage registers distance maps, not intensities,
     # so it uses the distance-map-finetuned weights when they exist; without
@@ -174,7 +169,13 @@ if __name__ == "__main__":
         )
 
     # Workflow execution
-    workflow_results = workflow.process()
+    workflow_results = workflow.process(
+        patient_models=[lung_surface],
+        patient_image=patient_image,
+        patient_labelmap=segmentation_method.create_anatomy_group_labelmaps(
+            lung_labelmap
+        )[TCIA_LUNG_4D_CT.anatomy_group],
+    )
 
     # Result saving
     registered_coefficients = workflow.pca_coefficients

@@ -178,11 +178,9 @@ Statistical Shape Modeling
 
    workflow = WorkflowFitStatisticalModelToPatient(
        template_model=pv.read("template_heart.vtu"),
-       patient_models=[pv.read("lv.vtp"), pv.read("rv.vtp")],
-       patient_image=itk.imread("patient_ct.nii.gz"),
    )
 
-   result = workflow.process()
+   result = workflow.process(patient_models=[pv.read("lv.vtp"), pv.read("rv.vtp")], patient_image=itk.imread("patient_ct.nii.gz"))
 
 4D Image Reconstruction
 =======================

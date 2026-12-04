@@ -565,9 +565,6 @@ if __name__ == "__main__":
                 # rasterizes its own reference grid from the patient surface.
                 fit_workflow = WorkflowFitStatisticalModelToPatient(
                     template_model=pca_mean_surface,
-                    patient_models=[reference_surface],
-                    patient_image=None,
-                    patient_labelmap=itk.imread(str(reference_file)),
                     labelmap_interior_object_ids=interior_object_ids,
                     log_level=log_level,
                 )
@@ -583,10 +580,14 @@ if __name__ == "__main__":
                 fit_workflow.set_mask_dilation_mm(
                     DUKE_HEART_4D_LABELMAPS.mask_dilation_mm
                 )
-                fit_workflow.set_distancemap_squared_max(
+                fit_workflow.set_distance_squared_max(
                     DUKE_HEART_4D_LABELMAPS.distancemap_squared_max
                 )
-                fit_result = fit_workflow.process()
+                fit_result = fit_workflow.process(
+                    patient_models=[reference_surface],
+                    patient_image=None,
+                    patient_labelmap=itk.imread(str(reference_file)),
+                )
 
                 coefficients = fit_workflow.pca_coefficients
                 assert coefficients is not None

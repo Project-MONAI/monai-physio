@@ -49,12 +49,14 @@ def test_fitting_grid_crops_before_resampling_and_preserves_labels(
     monkeypatch.setattr(ProcessImages, "make_isotropic_image", capture)
     workflow = WorkflowFitStatisticalModelToPatient(
         template_model=model,
+        labelmap_interior_object_ids=[302],
+    )
+    workflow.set_fitting_crop_margin_mm(1.0)
+    workflow.set_fitting_spacing_mm(1.5)
+    workflow.prepare_patient(
         patient_models=[model],
         patient_image=image,
         patient_labelmap=labelmap,
-        fitting_crop_margin_mm=1.0,
-        fitting_spacing_mm=1.5,
-        labelmap_interior_object_ids=[302],
     )
     assert sizes == [(12, 12, 10)]
     assert workflow.original_patient_image is image
@@ -88,10 +90,12 @@ def test_expanded_fitting_grid_samples_original_labels_outside_ct(
     model = pv.Sphere(radius=3, center=(14, 7, 7))
     workflow = WorkflowFitStatisticalModelToPatient(
         template_model=model,
+    )
+    workflow.set_fitting_spacing_mm(2.0)
+    workflow.prepare_patient(
         patient_models=[model],
         patient_image=image,
         patient_labelmap=labelmap,
-        fitting_spacing_mm=2.0,
     )
     workflow.set_mask_dilation_mm(2.0)
     reference = workflow._fitting_reference_image(model)
@@ -118,9 +122,11 @@ def test_fitting_registration_grid_contains_aligned_surfaces_and_margin() -> Non
     aligned = pv.Sphere(radius=3, center=(-14, 6, 6))
     workflow = WorkflowFitStatisticalModelToPatient(
         template_model=aligned,
+    )
+    workflow.set_fitting_spacing_mm(2.0)
+    workflow.prepare_patient(
         patient_models=[patient],
         patient_image=image,
-        fitting_spacing_mm=2.0,
     )
     workflow.set_mask_dilation_mm(2.0)
     reference = workflow._fitting_reference_image(aligned)
@@ -145,12 +151,14 @@ def test_pca_distance_map_uses_selected_grid_and_exclusions(
     model = pv.Sphere(radius=3, center=(8, 8, 8))
     workflow = WorkflowFitStatisticalModelToPatient(
         template_model=model,
+        labelmap_interior_object_ids=[302],
+    )
+    workflow.set_fitting_crop_margin_mm(1.0)
+    workflow.set_fitting_spacing_mm(2.0)
+    workflow.prepare_patient(
         patient_models=[model],
         patient_image=image,
         patient_labelmap=labelmap,
-        fitting_crop_margin_mm=1.0,
-        fitting_spacing_mm=2.0,
-        labelmap_interior_object_ids=[302],
     )
     workflow.icp_template_model_surface = model
     workflow.set_mask_dilation_mm(2.0)
@@ -192,10 +200,9 @@ def test_pca_distance_map_uses_selected_grid_and_exclusions(
 @pytest.mark.parametrize("spacing", [0.0, -1.0, np.nan, np.inf])
 def test_fitting_grid_rejects_invalid_spacing(spacing: float) -> None:
     model = pv.Sphere()
+    workflow = WorkflowFitStatisticalModelToPatient(template_model=model)
     with pytest.raises(ValueError, match="fitting_spacing_mm"):
-        WorkflowFitStatisticalModelToPatient(
-            template_model=model, fitting_spacing_mm=spacing
-        )
+        workflow.set_fitting_spacing_mm(spacing)
 
 
 @pytest.mark.parametrize("use_pca", [False, True])
@@ -269,12 +276,14 @@ def test_template_labels_survive_leaving_and_reentering_fitting_crop(
     )
     workflow = WorkflowFitStatisticalModelToPatient(
         template_model=template,
+        template_labelmap=template_labelmap,
+    )
+    workflow.set_fitting_crop_margin_mm(0)
+    workflow.set_fitting_spacing_mm(1)
+    workflow.prepare_patient(
         patient_models=[patient],
         patient_image=image,
         patient_labelmap=itk.image_from_array(patient_labels),
-        template_labelmap=template_labelmap,
-        fitting_crop_margin_mm=0,
-        fitting_spacing_mm=1,
     )
     workflow.set_mask_dilation_mm(2)
     if use_pca:
@@ -321,6 +330,8 @@ def test_transform_model_applies_staged_transform() -> None:
     model = pv.PolyData(points)
     workflow = WorkflowFitStatisticalModelToPatient(
         template_model=model,
+    )
+    workflow.prepare_patient(
         patient_models=[model],
         patient_image=image,
     )
@@ -349,6 +360,8 @@ def test_transform_model_releases_the_transformed_points(monkeypatch: Any) -> No
     model = pv.PolyData(np.eye(3, dtype=np.float64))
     workflow = WorkflowFitStatisticalModelToPatient(
         template_model=model,
+    )
+    workflow.prepare_patient(
         patient_models=[model],
         patient_image=image,
     )
@@ -439,6 +452,8 @@ def test_fit_workflow_routes_default_to_image_to_vtk_with_trimmed_branches(
 
     workflow = WorkflowFitStatisticalModelToPatient(
         template_model=template,
+    )
+    workflow.prepare_patient(
         patient_image=image,
     )
 
@@ -486,6 +501,8 @@ def test_transform_model_preserves_unstructured_grid_topology() -> None:
     model.point_data["weights"] = np.arange(model.n_points, dtype=np.float64)
     workflow = WorkflowFitStatisticalModelToPatient(
         template_model=model,
+    )
+    workflow.prepare_patient(
         patient_models=[model],
         patient_image=image,
     )
@@ -516,6 +533,8 @@ def test_fit_icp_transform_type_defaults_to_affine_and_validates() -> None:
     model = pv.PolyData(np.zeros((3, 3), dtype=np.float64))
     workflow = WorkflowFitStatisticalModelToPatient(
         template_model=model,
+    )
+    workflow.prepare_patient(
         patient_models=[model],
         patient_image=image,
     )
@@ -532,11 +551,9 @@ def _fit_workflow_for_pca() -> WorkflowFitStatisticalModelToPatient:
     """A minimal fit workflow, for exercising the PCA configuration only."""
     image = itk.image_from_array(np.zeros((3, 3, 3), dtype=np.float32))
     model = pv.PolyData(np.zeros((3, 3), dtype=np.float64))
-    return WorkflowFitStatisticalModelToPatient(
-        template_model=model,
-        patient_models=[model],
-        patient_image=image,
-    )
+    fit_workflow = WorkflowFitStatisticalModelToPatient(template_model=model)
+    fit_workflow.prepare_patient(patient_models=[model], patient_image=image)
+    return fit_workflow
 
 
 def test_requested_pca_components_drop_to_what_the_model_carries() -> None:

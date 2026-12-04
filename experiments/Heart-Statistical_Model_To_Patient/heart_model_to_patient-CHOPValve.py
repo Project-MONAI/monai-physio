@@ -49,7 +49,6 @@ os.makedirs(output_dir, exist_ok=True)
 # %%
 registrar = WorkflowFitStatisticalModelToPatient(
     template_model=template_model,
-    patient_image=patient_image,
     segmentation_method=SegmentHeartSimplewareTrimmedBranches(),
 )
 
@@ -66,7 +65,7 @@ itk.imwrite(
 )
 
 # %%
-results = registrar.process()
+results = registrar.process(patient_image=patient_image)
 
 # %%
 registered_model = results["fitted_reference_model"]

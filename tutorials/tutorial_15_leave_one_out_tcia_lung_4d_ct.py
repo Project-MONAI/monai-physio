@@ -657,15 +657,8 @@ if __name__ == "__main__":
                 surface_file, labelmap_file = shared_segmentation_files(case_id)
                 fit_workflow = WorkflowFitStatisticalModelToPatient(
                     template_model=pca_mean_surface,
-                    patient_models=[cast(pv.PolyData, pv.read(str(surface_file)))],
-                    patient_image=itk.imread(
-                        str(case_phase_file(case_id, reference_phase))
-                    ),
                     # Only the lungs: every other structure in the segmenter's labelmap
                     # would score as on-target in the fit's distance map.
-                    patient_labelmap=segmentation_method.create_anatomy_group_labelmaps(
-                        itk.imread(str(labelmap_file))
-                    )[TCIA_LUNG_4D_CT.anatomy_group],
                     log_level=log_level,
                 )
                 fit_workflow.set_use_pca_registration(
@@ -676,10 +669,18 @@ if __name__ == "__main__":
                 )
                 fit_workflow.set_icp_transform_type(TCIA_LUNG_4D_CT.icp_transform_type)
                 fit_workflow.set_mask_dilation_mm(TCIA_LUNG_4D_CT.mask_dilation_mm)
-                fit_workflow.set_distancemap_squared_max(
+                fit_workflow.set_distance_squared_max(
                     TCIA_LUNG_4D_CT.distancemap_squared_max
                 )
-                fit_result = fit_workflow.process()
+                fit_result = fit_workflow.process(
+                    patient_models=[cast(pv.PolyData, pv.read(str(surface_file)))],
+                    patient_image=itk.imread(
+                        str(case_phase_file(case_id, reference_phase))
+                    ),
+                    patient_labelmap=segmentation_method.create_anatomy_group_labelmaps(
+                        itk.imread(str(labelmap_file))
+                    )[TCIA_LUNG_4D_CT.anatomy_group],
+                )
 
                 coefficients = fit_workflow.pca_coefficients
                 assert coefficients is not None

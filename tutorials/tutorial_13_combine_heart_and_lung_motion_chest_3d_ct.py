@@ -453,9 +453,6 @@ if __name__ == "__main__":
 
         heart_fit_workflow = WorkflowFitStatisticalModelToPatient(
             template_model=cast(pv.DataSet, pv.read(str(heart_pca_mean_file))),
-            patient_models=[heart_surface],
-            patient_image=patient_image,
-            patient_labelmap=heart_labelmap,
             # The labels the whole-heart surface leaves out are the ones a
             # distance map must not measure to either.
             labelmap_interior_object_ids=DUKE_HEART_4D_LABELMAPS.interior_object_ids,
@@ -467,7 +464,7 @@ if __name__ == "__main__":
         heart_fit_workflow.set_mask_dilation_mm(
             DUKE_HEART_4D_LABELMAPS.mask_dilation_mm
         )
-        heart_fit_workflow.set_distancemap_squared_max(
+        heart_fit_workflow.set_distance_squared_max(
             DUKE_HEART_4D_LABELMAPS.distancemap_squared_max
         )
         heart_fit_workflow.set_use_pca_registration(
@@ -490,7 +487,11 @@ if __name__ == "__main__":
                 heart_icon_weights_path,
             )
 
-        heart_fit_result = heart_fit_workflow.process()
+        heart_fit_result = heart_fit_workflow.process(
+            patient_models=[heart_surface],
+            patient_image=patient_image,
+            patient_labelmap=heart_labelmap,
+        )
 
         heart_coefficients = heart_fit_workflow.pca_coefficients
         assert heart_coefficients is not None, (

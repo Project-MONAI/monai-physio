@@ -41,11 +41,9 @@ Most users should access model registration through the workflow:
 
    workflow = WorkflowFitStatisticalModelToPatient(
        template_model=pv.read("template_heart.vtu"),
-       patient_models=[pv.read("lv.vtp"), pv.read("rv.vtp")],
-       patient_image=itk.imread("patient_ct.nii.gz"),
    )
 
-   result = workflow.process()
+   result = workflow.process(patient_models=[pv.read("lv.vtp"), pv.read("rv.vtp")], patient_image=itk.imread("patient_ct.nii.gz"))
 
 See Also
 ========
