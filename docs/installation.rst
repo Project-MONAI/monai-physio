@@ -77,7 +77,16 @@ the wheel for the CUDA major version of your PyTorch (``torch.version.cuda``):
 
    pip install nvidia-cudss-cu12    # or nvidia-cudss-cu13 for a CUDA 13 PyTorch
 
-The CUDA 13 wheel needs NVIDIA driver R580 or newer.
+The CUDA 13 wheel needs NVIDIA driver R580 or newer. MONAI Physio looks for
+cuDSS in the installed wheels and then on the system library search path. To
+use a cuDSS installed elsewhere, such as by NVIDIA's standalone installer, set
+the ``CUDSS_LIBRARY`` environment variable to its shared library file
+(``cudss64_<n>.dll`` on Windows, ``libcudss.so.<n>`` on Linux). To check
+which library MONAI Physio will load:
+
+.. code-block:: bash
+
+   python -c "from monai_physio import WarpCuDssFactor; print(WarpCuDssFactor.find_library())"
 
 **4. MONAI Physio:**
 
