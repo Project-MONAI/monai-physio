@@ -108,7 +108,11 @@ find . -depth -name 'tutorial_03_reconstruct_highres_*' -not -path './.git/*' |
 ## restrict_deformation_field_to_normal_falloff_outside_mask - sliding stops in a slip layer
 
 **Change:** `ProcessTransforms.restrict_deformation_field_to_normal_falloff_outside_mask`
-takes two keyword-only fade parameters instead of three:
+no longer takes `normal_image`, the second positional argument: the normal
+that splits the motion into its normal and tangential parts is now the mask's
+own (the gradient of its smoothed signed distance map) rather than a surface
+normal spread from the fitted mesh. It also takes two keyword-only fade
+parameters instead of three:
 
 | Old | New |
 | --- | --- |
@@ -119,11 +123,8 @@ takes two keyword-only fade parameters instead of three:
 `exterior_direction_offset_mm` and `exterior_direction_transition_mm` are
 replaced by `slip_layer_mm`, and `exterior_falloff_length_per_displacement` by
 `normal_fade_ratio`. Its arguments after `fitted_reference_mesh` are now
-keyword-only. The normal that splits the motion is now the mask's own (the
-gradient of its smoothed signed distance map) rather than the spread surface
-normal; `normal_image` is still required and checked against the field's grid,
-but its values are no longer used. Exterior warps change accordingly; the `movement_time_series_exterior` test
-baselines were regenerated.
+keyword-only. Exterior warps change accordingly; the
+`movement_time_series_exterior` test baselines were regenerated.
 
 Also new, with no old counterpart: `process_time_series(shared_fade_boundary=True)`
 fades every stage to one boundary shared by all stages, built by the new
@@ -141,7 +142,9 @@ smoothstep is steepest at 1.5 times its mean slope, so a flat push keeps a
 Jacobian determinant of about `1 - 1.5 / normal_fade_ratio`; the default 2
 keeps at least a quarter of every tissue layer while keeping the push local. A
 large slip across the layer can still fold the warp near the boundary; the
-fold warning reports how many voxels fold.
+fold warning reports how many voxels fold. The motion is split where the
+restriction applies, at the mask's surface, so the mask's own normal is used
+there; a normal spread from a separately fitted mesh need not match it.
 
 **Before**
 
@@ -162,14 +165,15 @@ workflow.process_time_series(
 
 ```python
 transform = transform_tools.restrict_deformation_field_to_normal_falloff_outside_mask(
-    field, normals, mask, slip_layer_mm=2.0, normal_fade_ratio=2.0
+    field, mask, slip_layer_mm=2.0, normal_fade_ratio=2.0
 )
 workflow.process_time_series(
     ..., exterior_mask=mask, slip_layer_mm=2.0, normal_fade_ratio=2.0
 )
 ```
 
-**Automated conversion:** None needed. Replace the offset and transition
+**Automated conversion:** None needed. Drop the `normal_image` argument (and
+any code that only built it for this call), replace the offset and transition
 arguments (by keyword, or the fourth and fifth positional arguments) with one
 `slip_layer_mm` keyword, and rename `falloff_length_per_displacement` (and
 `exterior_falloff_length_per_displacement`) to `normal_fade_ratio`, passed by
