@@ -131,6 +131,11 @@ which provides a shared logger. Use `self.log_info()`, `self.log_debug()`
 
 Use graphify (see section below) to locate classes, methods, and signatures.
 
+**Configuration:** `__init__` takes what defines the instance or stays the
+same across runs; optional settings use validated `set_<name>()` setters;
+`process()` / `register()` take only per-run inputs. See "Runtime Class
+Pattern" in `docs/developer/extending.rst`.
+
 **Data conventions** (LPS, axis order, the USD axis mapping, file formats) are
 defined once, in the "Data Conventions" section of `docs/developer/core.rst`;
 read it before changing code that touches images, meshes, or transforms. Do
