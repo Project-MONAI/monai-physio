@@ -19,6 +19,19 @@ Where to Start
 Runtime Class Pattern
 =====================
 
+Workflows, and the registration classes they compose, split their
+configuration three ways:
+
+* **``__init__``** takes what defines the instance or stays the same across
+  sequential runs: the segmenter or registrar to use, a trained model, a
+  template, a target.
+* **``set_<name>(value) -> None``** setters take the optional settings. Each
+  validates its value and raises ``ValueError`` for a bad one; ``__init__``
+  assigns the default. A constructor argument that also has a setter is routed
+  through it, so the validation lives in one place.
+* **``process()``** (or ``register()``) takes only the inputs specific to one
+  run: the image, mesh or manifest to process and where to write the results.
+
 .. code-block:: python
 
    import logging
@@ -26,13 +39,19 @@ Runtime Class Pattern
    from monai_physio import MONAIPhysioBase
 
    class MyWorkflow(MONAIPhysioBase):
-       def __init__(self, input_file: str, log_level: int | str = logging.INFO):
-           super().__init__(class_name="MyWorkflow", log_level=log_level)
-           self.input_file = input_file
+       def __init__(self, segmenter: Segmenter, log_level: int | str = logging.INFO):
+           super().__init__(class_name=self.__class__.__name__, log_level=log_level)
+           self.segmenter = segmenter
+           self.smoothing_iterations = 30
 
-       def process(self) -> str:
-           self.log_info("Processing %s", self.input_file)
-           return self.input_file
+       def set_smoothing_iterations(self, smoothing_iterations: int) -> None:
+           if smoothing_iterations < 0:
+               raise ValueError("smoothing_iterations must be >= 0")
+           self.smoothing_iterations = smoothing_iterations
+
+       def process(self, input_image: itk.Image) -> dict[str, Any]:
+           self.log_info("Segmenting with %d smoothing iterations", self.smoothing_iterations)
+           return {"labelmap": self.segmenter.segment(input_image)["labelmap"]}
 
 CLI Wrapper Pattern
 ===================

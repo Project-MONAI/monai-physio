@@ -167,6 +167,11 @@ graphify update .               # refresh after code changes (AST-only, no API c
 - Runtime classes for workflows, segmentation, registration, and USD tools
   inherit from `MONAIPhysioBase`; new runtime classes must too. Standalone
   utility scripts and data/container/helper classes do not.
+- Configure runtime classes three ways: `__init__` takes what defines the
+  instance or stays the same across runs, `set_<name>()` setters take optional
+  settings (validated, defaults assigned in `__init__`), and `process()` /
+  `register()` take only per-run inputs. See "Runtime Class Pattern" in
+  `docs/developer/extending.rst`.
 - In classes that inherit from `MONAIPhysioBase`, use `self.log_info()` and
   `self.log_debug()`, never `print()`. Standalone scripts may use `print()`.
 - No emojis in `.py` files; avoid them in docs too. Windows cp1252 encoding
