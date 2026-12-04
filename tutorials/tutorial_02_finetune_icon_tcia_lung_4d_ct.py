@@ -212,11 +212,11 @@ if __name__ == "__main__":
             output_directory=weights_dir,
             finetune_name=finetune_name,
             subject_ids=list(subject_image_files.keys()),
-            epochs=epochs,
-            dice_loss_weight=0.0,
-            lncc_sigma=5,
             log_level=log_level,
         )
+        workflow.set_epochs(epochs)
+        workflow.set_dice_loss_weight(0.0)
+        workflow.set_lncc_sigma(5)
         weights_path = workflow.process()
     else:
         weights_path = (

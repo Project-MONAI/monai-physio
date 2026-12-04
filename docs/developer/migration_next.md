@@ -848,3 +848,44 @@ result = workflow.process(
 
 **Automated conversion:** None needed; move the series and masks to
 `process()` (or `prepare_series()`).
+
+## WorkflowFinetuneICONRegistration - training options by setter
+
+**Change:** the constructor keeps the dataset and where to write
+(`subject_image_files`, `output_directory`, `finetune_name`, `subject_ids`,
+`subject_labelmap_files`, `subject_mask_files`, `subject_landmark_files`,
+`log_level`). The training options moved to setters of the same name:
+`set_epochs`, `set_batch_size`, `set_learning_rate`, `set_input_shape`,
+`set_similarity`, `set_lambda_value`, `set_dice_loss_weight`,
+`set_lncc_sigma`, `set_ct_window`, `set_is_ct`, `set_gpus`,
+`set_eval_period`, `set_save_period`, `set_unigradicon_src_path`, `set_seed`.
+Defaults are unchanged; counts, rates and weights are validated by their
+setters.
+
+**Why:** fifteen optional keywords made the constructor hard to read and to
+override selectively; each option is now set where it is changed.
+
+**Before**
+
+```python
+workflow = WorkflowFinetuneICONRegistration(
+    subject_image_files=files,
+    output_directory=out_dir,
+    finetune_name="lung",
+    epochs=100,
+    batch_size=2,
+)
+```
+
+**After**
+
+```python
+workflow = WorkflowFinetuneICONRegistration(
+    subject_image_files=files, output_directory=out_dir, finetune_name="lung"
+)
+workflow.set_epochs(100)
+workflow.set_batch_size(2)
+```
+
+**Automated conversion:** None needed; move each keyword to the setter of the
+same name.

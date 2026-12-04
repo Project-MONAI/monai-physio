@@ -319,13 +319,13 @@ def test_prepare_config_emits_uniGradICON_yaml(
     """YAML config matches uniGradICON's expected structure when seg is present."""
     workflow = WorkflowFinetuneICONRegistration(
         log_level=logging.CRITICAL,
-        epochs=10,
-        batch_size=2,
-        learning_rate=1e-4,
-        input_shape=(64, 64, 64),
-        gpus=[1],
         **two_subject_dataset,
     )
+    workflow.set_epochs(10)
+    workflow.set_batch_size(2)
+    workflow.set_learning_rate(1e-4)
+    workflow.set_input_shape((64, 64, 64))
+    workflow.set_gpus([1])
     dataset_json = workflow.prepare_dataset()
     config_yaml = workflow.prepare_config(dataset_json)
 
@@ -426,9 +426,9 @@ def test_process_invokes_unigradicon_subprocess(
     )
     workflow = WorkflowFinetuneICONRegistration(
         log_level=logging.CRITICAL,
-        unigradicon_src_path=unigradicon_src,
         **two_subject_dataset,
     )
+    workflow.set_unigradicon_src_path(unigradicon_src)
 
     def fake_run(
         cmd: list[str],
@@ -513,3 +513,26 @@ def test_process_raises_when_checkpoint_missing(
     )
     with pytest.raises(FileNotFoundError, match="no checkpoint"):
         workflow.process()
+
+
+def test_training_settings_are_validated_and_reach_the_config(
+    two_subject_dataset: dict[str, Any],
+) -> None:
+    """Bad training settings raise when set; good ones are kept for the config."""
+    workflow = WorkflowFinetuneICONRegistration(
+        log_level=logging.CRITICAL, **two_subject_dataset
+    )
+    for setter, value in (
+        ("set_epochs", 0),
+        ("set_batch_size", 0),
+        ("set_learning_rate", 0.0),
+        ("set_lambda_value", -1.0),
+    ):
+        with pytest.raises(ValueError):
+            getattr(workflow, setter)(value)
+    workflow.set_epochs(3)
+    workflow.set_input_shape((64, 64, 64))
+    workflow.set_gpus(None)
+    assert workflow.epochs == 3
+    assert workflow.input_shape == (64, 64, 64)
+    assert workflow.gpus == [0]

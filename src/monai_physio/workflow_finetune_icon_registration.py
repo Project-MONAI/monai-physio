@@ -80,22 +80,7 @@ class WorkflowFinetuneICONRegistration(MONAIPhysioBase):
         subject_labelmap_files: Optional[list[list[Optional[str]]]] = None,
         subject_mask_files: Optional[list[list[Optional[str]]]] = None,
         subject_landmark_files: Optional[list[list[Optional[str]]]] = None,
-        epochs: int = 500,
-        batch_size: int = 4,
-        learning_rate: float = 5e-5,
-        input_shape: tuple[int, int, int] = (175, 175, 175),
-        similarity: str = "lncc",
-        lambda_value: float = 1.5,
-        dice_loss_weight: float = 0.5,
-        lncc_sigma: int = 1,
-        ct_window: tuple[float, float] = (-1000.0, 1000.0),
-        is_ct: bool = True,
-        gpus: Optional[list[int]] = None,
-        eval_period: int = 10,
-        save_period: int = 50,
-        unigradicon_src_path: Optional[Path] = None,
         log_level: Union[int, str] = logging.INFO,
-        seed: Optional[int] = 0,
     ) -> None:
         """Initialize the ICON finetuning workflow.
 
@@ -124,28 +109,7 @@ class WorkflowFinetuneICONRegistration(MONAIPhysioBase):
             subject_landmark_files: Per-subject landmark CSV paths matching
                 ``subject_image_files``.  Stored in the dataset JSON for
                 traceability; not consumed by uniGradICON finetuning.
-            epochs: uniGradICON ``training.epochs``.
-            batch_size: uniGradICON ``training.batch_size``.
-            learning_rate: uniGradICON ``training.learning_rate``.
-            input_shape: uniGradICON ``training.input_shape`` (voxels, X/Y/Z).
-            similarity: uniGradICON ``training.similarity`` metric (e.g. ``lncc``).
-            lambda_value: uniGradICON ``training.lambda`` regularization weight.
-            dice_loss_weight: uniGradICON ``training.dice_loss_weight``.
-            lncc_sigma: uniGradICON ``training.lncc_sigma``.
-            ct_window: uniGradICON dataset ``ct_window`` ``[low, high]`` in HU.
-            is_ct: Whether the dataset is CT (passes through to dataset config).
-            gpus: GPU device indices for training.  Defaults to ``[0]``.
-            eval_period: uniGradICON ``training.eval_period``.
-            save_period: uniGradICON ``training.save_period``.
-            unigradicon_src_path: Optional path to a local uniGradICON source
-                tree to prepend to ``PYTHONPATH`` when running finetuning.
-                Useful for using a checked-out copy instead of the installed
-                package.
             log_level: Logging level (``logging.DEBUG``, ``logging.INFO``, ...).
-            seed: uniGradICON ``training.seed``, seeding Python, NumPy and
-                PyTorch at startup; ``None`` leaves training unseeded.  GPU
-                training is still not bit-reproducible, as uniGradICON's 3-D
-                ``grid_sample`` backward has no deterministic CUDA kernel.
 
         Raises:
             ValueError: If ``subject_image_files`` is empty.
@@ -154,9 +118,7 @@ class WorkflowFinetuneICONRegistration(MONAIPhysioBase):
                 provided with a shape that does not match
                 ``subject_image_files``.
         """
-        super().__init__(
-            class_name="WorkflowFinetuneICONRegistration", log_level=log_level
-        )
+        super().__init__(class_name=self.__class__.__name__, log_level=log_level)
 
         if not subject_image_files:
             raise ValueError("subject_image_files must not be empty")
@@ -195,29 +157,197 @@ class WorkflowFinetuneICONRegistration(MONAIPhysioBase):
         self.finetune_name = finetune_name
         self.experiment_dir = self.output_directory / finetune_name
 
-        self.epochs = epochs
-        self.batch_size = batch_size
-        self.learning_rate = learning_rate
-        self.input_shape = tuple(input_shape)
-        self.similarity = similarity
-        self.lambda_value = lambda_value
-        self.dice_loss_weight = dice_loss_weight
-        self.lncc_sigma = lncc_sigma
-        self.ct_window = tuple(ct_window)
-        self.is_ct = is_ct
-        self.gpus = list(gpus) if gpus is not None else [0]
-        self.eval_period = eval_period
-        self.save_period = save_period
-        self.seed = seed
-        self.unigradicon_src_path = (
-            Path(unigradicon_src_path) if unigradicon_src_path is not None else None
-        )
+        # Training settings; each has a set_* method.
+        self.epochs = 500
+        self.batch_size = 4
+        self.learning_rate = 5e-5
+        self.input_shape: tuple[int, int, int] = (175, 175, 175)
+        self.similarity = "lncc"
+        self.lambda_value = 1.5
+        self.dice_loss_weight = 0.5
+        self.lncc_sigma = 1
+        self.ct_window: tuple[float, float] = (-1000.0, 1000.0)
+        self.is_ct = True
+        self.gpus: list[int] = [0]
+        self.eval_period = 10
+        self.save_period = 50
+        self.unigradicon_src_path: Optional[Path] = None
+        self.seed: Optional[int] = 0
 
         self._use_labelmaps: bool = self.use_labelmaps
         self._use_masks: bool = self.use_masks
 
         self._dataset_json_path: Optional[Path] = None
         self._config_yaml_path: Optional[Path] = None
+
+    def set_epochs(self, epochs: int) -> None:
+        """Set the uniGradICON ``training.epochs``.
+
+        Args:
+            epochs: Value. Default: 500
+
+        Raises:
+            ValueError: If it is not positive.
+        """
+        if not epochs > 0:
+            raise ValueError(f"epochs must be > 0, got {epochs}")
+        self.epochs = epochs
+
+    def set_batch_size(self, batch_size: int) -> None:
+        """Set the uniGradICON ``training.batch_size``.
+
+        Args:
+            batch_size: Value. Default: 4
+
+        Raises:
+            ValueError: If it is not positive.
+        """
+        if not batch_size > 0:
+            raise ValueError(f"batch_size must be > 0, got {batch_size}")
+        self.batch_size = batch_size
+
+    def set_learning_rate(self, learning_rate: float) -> None:
+        """Set the uniGradICON ``training.learning_rate``.
+
+        Args:
+            learning_rate: Value. Default: 5e-5
+
+        Raises:
+            ValueError: If it is not positive.
+        """
+        if not learning_rate > 0:
+            raise ValueError(f"learning_rate must be > 0, got {learning_rate}")
+        self.learning_rate = learning_rate
+
+    def set_input_shape(self, input_shape: tuple[int, int, int]) -> None:
+        """Set the uniGradICON ``training.input_shape`` (voxels, X/Y/Z).
+
+        Args:
+            input_shape: Value. Default: (175, 175, 175)
+        """
+        self.input_shape = (input_shape[0], input_shape[1], input_shape[2])
+
+    def set_similarity(self, similarity: str) -> None:
+        """Set the uniGradICON ``training.similarity`` metric, e.g. ``lncc``.
+
+        Args:
+            similarity: Value. Default: "lncc"
+        """
+        self.similarity = similarity
+
+    def set_lambda_value(self, lambda_value: float) -> None:
+        """Set the uniGradICON ``training.lambda`` regularization weight.
+
+        Args:
+            lambda_value: Value. Default: 1.5
+
+        Raises:
+            ValueError: If it is negative.
+        """
+        if lambda_value < 0:
+            raise ValueError(f"lambda_value must be >= 0, got {lambda_value}")
+        self.lambda_value = lambda_value
+
+    def set_dice_loss_weight(self, dice_loss_weight: float) -> None:
+        """Set the uniGradICON ``training.dice_loss_weight``.
+
+        Args:
+            dice_loss_weight: Value. Default: 0.5
+
+        Raises:
+            ValueError: If it is negative.
+        """
+        if dice_loss_weight < 0:
+            raise ValueError(f"dice_loss_weight must be >= 0, got {dice_loss_weight}")
+        self.dice_loss_weight = dice_loss_weight
+
+    def set_lncc_sigma(self, lncc_sigma: int) -> None:
+        """Set the uniGradICON ``training.lncc_sigma``.
+
+        Args:
+            lncc_sigma: Value. Default: 1
+
+        Raises:
+            ValueError: If it is not positive.
+        """
+        if not lncc_sigma > 0:
+            raise ValueError(f"lncc_sigma must be > 0, got {lncc_sigma}")
+        self.lncc_sigma = lncc_sigma
+
+    def set_ct_window(self, ct_window: tuple[float, float]) -> None:
+        """Set the uniGradICON dataset ``ct_window`` ``[low, high]`` in HU.
+
+        Args:
+            ct_window: Value. Default: (-1000.0, 1000.0)
+        """
+        self.ct_window = (ct_window[0], ct_window[1])
+
+    def set_is_ct(self, is_ct: bool) -> None:
+        """Mark the dataset as CT (passed through to the dataset config).
+
+        Args:
+            is_ct: Value. Default: True
+        """
+        self.is_ct = is_ct
+
+    def set_gpus(self, gpus: Optional[list[int]]) -> None:
+        """Set the GPU device indices for training; None means ``[0]``.
+
+        Args:
+            gpus: Value. Default: None
+        """
+        self.gpus = list(gpus) if gpus is not None else [0]
+
+    def set_eval_period(self, eval_period: int) -> None:
+        """Set the uniGradICON ``training.eval_period``.
+
+        Args:
+            eval_period: Value. Default: 10
+
+        Raises:
+            ValueError: If it is not positive.
+        """
+        if not eval_period > 0:
+            raise ValueError(f"eval_period must be > 0, got {eval_period}")
+        self.eval_period = eval_period
+
+    def set_save_period(self, save_period: int) -> None:
+        """Set the uniGradICON ``training.save_period``.
+
+        Args:
+            save_period: Value. Default: 50
+
+        Raises:
+            ValueError: If it is not positive.
+        """
+        if not save_period > 0:
+            raise ValueError(f"save_period must be > 0, got {save_period}")
+        self.save_period = save_period
+
+    def set_unigradicon_src_path(self, unigradicon_src_path: Optional[Path]) -> None:
+        """Set a local uniGradICON source tree to prepend to ``PYTHONPATH``.
+
+        Finetuning then uses that checked-out copy instead of the installed
+        package; None uses the installed package.
+
+        Args:
+            unigradicon_src_path: Value. Default: None
+        """
+        self.unigradicon_src_path = (
+            Path(unigradicon_src_path) if unigradicon_src_path is not None else None
+        )
+
+    def set_seed(self, seed: Optional[int]) -> None:
+        """Set the uniGradICON ``training.seed``.
+
+        It seeds Python, NumPy and PyTorch at startup. GPU training is still
+        not bit-reproducible, as uniGradICON's 3-D ``grid_sample`` backward has
+        no deterministic CUDA kernel.
+
+        Args:
+            seed: Seed, or None to leave training unseeded. Default: 0
+        """
+        self.seed = seed
 
     @staticmethod
     def _validate_companion_shape(

@@ -307,10 +307,10 @@ if __name__ == "__main__":
             finetune_name=finetune_name,
             subject_ids=list(case_phase_files.keys()),
             subject_labelmap_files=subject_labelmap_files,
-            epochs=epochs,
-            lncc_sigma=5,
             log_level=log_level,
         )
+        workflow.set_epochs(epochs)
+        workflow.set_lncc_sigma(5)
         weights_path = workflow.process()
     else:
         weights_path = (
