@@ -119,9 +119,10 @@ Under ``output/tutorial_21_simulate_aorta_flow_fsi_ns_chest_3d_ct/``, a
     motion
   * ``peak_systole_pressure.png`` / ``peak_systole_speed.png`` /
     ``peak_systole_displacement.png`` - the fields at peak inflow
-  * ``displacement_last_beat.mp4`` - the last beat's wall displacement
-    (``save_movie``; skipped with a warning when imageio-ffmpeg is not
-    installed)
+  * ``pressure_last_beat.mp4`` / ``velocity_last_beat.mp4`` /
+    ``displacement_last_beat.mp4`` - the last beat's pressure, speed and wall
+    displacement (``save_movie``; skipped with a warning when imageio-ffmpeg
+    is not installed)
 
 To explore the fields interactively::
 
@@ -194,8 +195,8 @@ if __name__ == "__main__":
     spacing_mm = CHEST_3D_CT.fsi_ns_spacing_mm
     element_size_mm = CHEST_3D_CT.element_size_mm
     frame_interval_s = CHEST_3D_CT.frame_interval_s
-    # Record the last beat's wall displacement as an MP4 (needs
-    # imageio-ffmpeg).
+    # Record the last beat's pressure, speed and wall displacement as MP4s
+    # (needs imageio-ffmpeg).
     save_movie = True
 
     if save_movie and importlib.util.find_spec("imageio_ffmpeg") is None:
@@ -348,9 +349,9 @@ if __name__ == "__main__":
 
     # ---- Peak-systole views ------------------------------------------------
     # As in Tutorial 20: the viewer opens at the saved frame of peak inflow,
-    # the slice is the coronal plane through the root center and the camera
-    # starts anterior, turned 30 degrees about the vertical.  The mesh is
-    # shown moved by the wall displacement at true scale.
+    # the slice is the axial plane 10 mm above the root center and the camera
+    # starts anterior, turned 30 degrees about the vertical and tilted 25.
+    # The mesh is shown moved by the wall displacement at true scale.
     viewer = VisualizeFlowFieldsNS(
         output_dir,
         caption=(
@@ -359,9 +360,9 @@ if __name__ == "__main__":
         ),
     )
     try:
-        root_y_m = result["geometry"]["ports"]["root"]["center_mm"][1] * 1e-3
-        low_m, high_m = viewer.grid.bounds[2:4]
-        viewer.set_slice("y", (root_y_m - low_m) / (high_m - low_m))
+        root_z_m = result["geometry"]["ports"]["root"]["center_mm"][2] * 1e-3
+        low_m, high_m = viewer.grid.bounds[4:6]
+        viewer.set_slice("z", (root_z_m + 0.010 - low_m) / (high_m - low_m))
         viewer.set_vectors(True)
         center = np.asarray(viewer.grid.center)
         viewer.plotter.camera_position = [
@@ -370,7 +371,8 @@ if __name__ == "__main__":
             (0.0, 0.0, 1.0),
         ]
         viewer.plotter.reset_camera()
-        viewer.rotate_camera(30, 15)
+        viewer.plotter.camera.Zoom(0.85)
+        viewer.rotate_camera(30, 25)
         view_files = []
         for field, filename in (
             ("pressure", "peak_systole_pressure.png"),
@@ -382,9 +384,10 @@ if __name__ == "__main__":
             view_files.append(output_dir / filename)
         logger.log_info("Peak-systole view: %s", viewer.snapshot())
         if save_movie:
-            viewer.set_field("displacement")
-            movie = viewer.record_movie(output_dir / "displacement_last_beat.mp4")
-            logger.log_info("Movie: %s", movie)
+            for field in ("pressure", "velocity", "displacement"):
+                viewer.set_field(field)
+                movie = viewer.record_movie(output_dir / f"{field}_last_beat.mp4")
+                logger.log_info("Movie: %s", movie)
     finally:
         viewer.plotter.close()
     logger.log_info("Tutorial 21 took %.1f s", time.perf_counter() - started)

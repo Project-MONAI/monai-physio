@@ -89,6 +89,7 @@ from .train_physicsnemo_mlp import TrainPhysicsNeMoMLP
 from .train_physicsnemo_physics_informed_motion import (
     TrainPhysicsNeMoPhysicsInformedMotion,
 )
+from .visualize_flow_fields_1d_ns import VisualizeFlowFields1DNS
 from .visualize_flow_fields_base import VisualizeFlowFieldsBase
 from .visualize_flow_fields_ns import VisualizeFlowFieldsNS
 from .warp_cudss_factor import WarpCuDssFactor
@@ -166,6 +167,7 @@ __all__ = [
     "TrainPhysicsNeMoMGN",
     "TrainPhysicsNeMoMLP",
     "TrainPhysicsNeMoPhysicsInformedMotion",
+    "VisualizeFlowFields1DNS",
     "VisualizeFlowFieldsBase",
     "VisualizeFlowFieldsNS",
     "WarpCuDssFactor",

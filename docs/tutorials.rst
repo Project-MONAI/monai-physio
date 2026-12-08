@@ -2081,7 +2081,10 @@ Outputs
    Under ``tutorials/output/tutorial_19_simulate_aorta_flow_1d_ns_chest_3d_ct/``:
    ``centerline.vtp`` (last-beat pressure and velocity per section),
    ``lumen_surface.vtp``, ``fields.npz`` (every time x section field),
-   ``summary.json``, ``inflow.json`` and ``pressure_flow.png``.
+   ``summary.json``, ``inflow.json``, ``pressure_flow.png`` and
+   ``velocity_last_beat.mp4`` (the section-mean velocity along the centerline
+   with the inflow curve, rendered by
+   :class:`~monai_physio.VisualizeFlowFields1DNS`).
 
 Adapt to your data
    Pass any labelmap with an aorta label to
@@ -2129,8 +2132,9 @@ What it does
    velocity and linear pressure on the GPU for three beats, with a blunt
    root profile and a Windkessel at every outlet. The flow split is
    computed rather than imposed. It saves the last beat's fields, renders
-   pressure and speed at peak inflow with a coronal slice and velocity
-   arrows, records the beat's pressure as a movie, and prints the input and
+   pressure and speed at peak inflow with an axial slice 10 mm above the
+   root and velocity arrows, records the beat's pressure and speed as movies,
+   and prints the input and
    simulated root pressures and the differences from Tutorial 19's root
    pressures and flow shares. Expect them within a few mmHg and a fraction
    of a percentage point, and peak speeds in the arch of about 0.5-1 m/s.
@@ -2148,7 +2152,8 @@ Outputs
    ``time.npz``, ``velocity_m_s.npy``, ``pressure_pa.npy``), ``steps.npz``,
    ``run.json``, ``summary.json``, ``inflow.json``, ``comparison_1d.json``,
    ``pressure_flow.png``, ``peak_systole_pressure.png``,
-   ``peak_systole_speed.png`` and ``pressure_last_beat.mp4``.
+   ``peak_systole_speed.png``, ``pressure_last_beat.mp4`` and
+   ``velocity_last_beat.mp4``.
 
 Adapt to your data
    As for Tutorial 19: any labelmap with an aorta label, optional branch
@@ -2197,7 +2202,8 @@ What it does
    front of them. It then couples blood and wall every 2.5 ms step for
    three beats, saves the last beat's fields and wall displacement,
    renders pressure, speed and wall displacement at peak inflow, records
-   the wall displacement over the beat as a movie, and prints the root
+   the pressure, speed and wall displacement over the beat as movies, and
+   prints the root
    pressures, the wall's displacement, strain, distensibility and
    Bramwell-Hill pulse-wave speed, and the differences from Tutorials 19
    and 20. Expect the diastolic root pressure near the input and the
@@ -2243,7 +2249,8 @@ Outputs
    ``displacement_m.npy``), ``steps.npz``, ``run.json``, ``summary.json``,
    ``inflow.json``, ``comparison.json``, ``pressure_flow.png``,
    ``peak_systole_pressure.png``, ``peak_systole_speed.png``,
-   ``peak_systole_displacement.png`` and ``displacement_last_beat.mp4``.
+   ``peak_systole_displacement.png``, ``pressure_last_beat.mp4``,
+   ``velocity_last_beat.mp4`` and ``displacement_last_beat.mp4``.
 
 Adapt to your data
    As for Tutorial 19, plus the wall fields of
