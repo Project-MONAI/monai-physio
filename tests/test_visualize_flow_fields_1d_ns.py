@@ -10,6 +10,8 @@ import pyvista as pv
 
 from monai_physio import VisualizeFlowFields1DNS
 
+pytestmark = pytest.mark.requires_gpu
+
 
 @pytest.fixture
 def results(tmp_path: Path) -> Path:
