@@ -28,8 +28,9 @@ boundary conditions and units belong to no solver.
 * :class:`WarpFluidStructureNS` - Dirichlet-Neumann coupling of
   :class:`WarpFlowNS` and the wall with IQN-ILS acceleration.
 * :class:`VisualizeFlowFieldsBase` - interactive viewer, browser interface
-  and movie export of saved flow fields, and :class:`VisualizeFlowFieldsNS`
-  for the P2/P1 fields of :class:`WarpFlowNS` runs.
+  and movie export of saved flow fields, :class:`VisualizeFlowFieldsNS`
+  for the P2/P1 fields of :class:`WarpFlowNS` runs and
+  :class:`VisualizeFlowFields1DNS` for the 1D centerline fields.
 
 The aorta classes of the optional ``monai_physio.aorta`` subpackage apply
 these models to an aorta labelmap. They need the ``[aorta]`` extra
@@ -119,6 +120,9 @@ Module Reference
    :members:
 
 .. autoclass:: VisualizeFlowFieldsNS
+   :members:
+
+.. autoclass:: VisualizeFlowFields1DNS
    :members:
 
 Aorta Subpackage
