@@ -1,29 +1,16 @@
 # MONAI Physio roadmap
 
-Active development connects patient-specific anatomy and motion to GPU simulation, measured physiology and research tools for intervention planning. **Now** identifies the immediate focus, **Next** the following priorities, and **Later** exploratory or deferred work. These horizons carry no delivery dates. Tracking issues hold the scope, evidence and acceptance criteria.
-
 ## Now
 
-- **MP-003 · Reusable motion-field export.** Reuse inferred displacement in landmark, surface and image workflows with known units, reference frames and phase. [#157](https://github.com/Project-MONAI/monai-physio/issues/157)
-- **MP-005 · Quantitative tutorial baselines.** Compare cardiac and respiratory results across changes using versioned reference cases and justified tolerances. [#159](https://github.com/Project-MONAI/monai-physio/issues/159)
-- **MP-011 · Characterize cardiac and respiratory motion.** Understand patient-level error, ejection fraction, uncertainty and failure modes before using predicted motion in intervention studies. [#165](https://github.com/Project-MONAI/monai-physio/issues/165)
-- **MP-017 · Shared visualization of simulation outputs.** Inspect synchronized anatomy, displacement, pressure and flow in Python, 3D Slicer and OpenUSD viewers. [#210](https://github.com/Project-MONAI/monai-physio/issues/210)
+- **MP-003 · Export inferred deformation vectors and fields.** Reuse predicted motion in downstream analysis with CSV displacement vectors and spatial and temporal metadata. [#157](https://github.com/Project-MONAI/monai-physio/issues/157)
+- **MP-011 · Physiological validation of cardiac and respiratory motion models.** Understand motion accuracy, ejection-fraction error and uncertainty against independent patient measurements. [#165](https://github.com/Project-MONAI/monai-physio/issues/165)
+- **MP-017 · Shared visualization framework.** Inspect motion, flow and wall deformation on a common timeline in Python, 3D Slicer and OpenUSD/Omniverse. [#210](https://github.com/Project-MONAI/monai-physio/issues/210)
 
 ## Next
 
-- **MP-015 · GPU lattice Boltzmann aortic flow · P0.** Compare patient-specific rigid flow and, in a second stage, coupled wall motion against numerical and physiological references. [#208](https://github.com/Project-MONAI/monai-physio/issues/208)
-- **MP-016 · Pressure-calibrated cardiac deformation · P1.** Use measured blood pressure to constrain cardiac motion and quantify agreement with independent observations. [#209](https://github.com/Project-MONAI/monai-physio/issues/209)
-- **MP-009 · Simpleware meshes in Warp.** Carry labeled anatomy, units and boundary regions from a licensed mesh into a simulation. [#163](https://github.com/Project-MONAI/monai-physio/issues/163)
-- **MP-010 · Learn a surrogate from Warp simulations.** Quantify speed and error on held-out flow cases using reproducible numerical training data. [#164](https://github.com/Project-MONAI/monai-physio/issues/164)
-- **MP-008 · Skills for patient-specific simulation.** Invoke a reproducible CT-to-simulation workflow through an assistant with explicit inputs, outputs and permissions. [#162](https://github.com/Project-MONAI/monai-physio/issues/162)
-- **MP-004 · First-run and contributor onboarding.** Reach a first supported GPU result and follow a documented path to a small contribution. [#158](https://github.com/Project-MONAI/monai-physio/issues/158)
-
-## Later
-
-- **MP-012 · Iterative vascular modeling.** Assess whether iterative AI improves vascular geometry or topology over a defined baseline. [#166](https://github.com/Project-MONAI/monai-physio/issues/166)
-- **MP-013 · Brain CT perfusion feasibility.** Determine whether an accessible dataset and reference standard can answer a specific stroke research question. [#167](https://github.com/Project-MONAI/monai-physio/issues/167)
-- **MP-014 · Alternative shape representations.** Compare representations for anatomy, correspondence and downstream motion against statistical shape fitting. [#168](https://github.com/Project-MONAI/monai-physio/issues/168)
-- **MP-006 · Evaluate AI-assisted maintenance.** Measure whether assisted triage and review reduce maintainer effort while preserving correctness. [#160](https://github.com/Project-MONAI/monai-physio/issues/160)
+- **MP-015 · GPU-accelerated lattice Boltzmann aortic flow simulation (P0).** Compare patient-specific rigid-aorta flow and coupled vessel-wall motion using Autodesk XLB. [#208](https://github.com/Project-MONAI/monai-physio/issues/208)
+- **MP-016 · Blood-pressure-calibrated cardiac deformation (P1).** Use patient blood pressure to refine estimated cardiac displacement and assess the change against measured motion. [#209](https://github.com/Project-MONAI/monai-physio/issues/209)
+- **MP-010 · AI surrogates for physiological flow.** Estimate flow from patient and solver parameters and quantify prediction error, stability and speed against reference simulations. [#164](https://github.com/Project-MONAI/monai-physio/issues/164)
 
 ## Proposing work
 
