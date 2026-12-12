@@ -1,104 +1,16 @@
 # MONAI Physio roadmap
 
-This roadmap guides MONAI Physio development for researchers, contributors and
-engineers building physiological modeling workflows. **Now** is the immediate
-focus; **Next** and **Later** are non-exhaustive future directions, with no implied
-delivery dates. Each item summarizes its benefit and links to a tracking issue for
-acceptance criteria, dependencies, status, ownership and supporting references.
-
 ## Now
 
-### MP-001: Publish a Slicer extension
-
-- **Benefit:** Slicer users can export anatomy to Omniverse and apply pretrained
-  motion models.
-  See [#155](https://github.com/Project-MONAI/monai-physio/issues/155).
-
-### MP-002: Complete progress reporting and optional callbacks
-
-- **Benefit:** GUI applications can keep users informed and remain interactive during
-  long processes.
-  See [#156](https://github.com/Project-MONAI/monai-physio/issues/156).
-
-### MP-003: Export inferred deformation vectors and fields
-
-- **Benefit:** Downstream workflows can reuse inferred motion without repeating
-  inference.
-  See [#157](https://github.com/Project-MONAI/monai-physio/issues/157).
-
-### MP-004: Cross-platform first use and contributor onboarding
-
-- **Benefit:** New users and contributors get a reliable first result and a clear path
-  to a small contribution.
-  See [#158](https://github.com/Project-MONAI/monai-physio/issues/158).
-
-### MP-005: Expand tutorial baselines and regression conditions
-
-- **Benefit:** Researchers can separate regressions from data, environment and
-  protocol changes.
-  See [#159](https://github.com/Project-MONAI/monai-physio/issues/159).
-
-### MP-006: AI-assisted sustainable support and maintenance
-
-- **Benefit:** Maintainers spend less time on repetitive support and more on
-  reproducible scientific issues.
-  See [#160](https://github.com/Project-MONAI/monai-physio/issues/160).
-
-### MP-007: Update ICON for upstream finetuning without patching
-
-- **Benefit:** Users can install and finetune registration reproducibly without local
-  dependency workarounds.
-  See [#161](https://github.com/Project-MONAI/monai-physio/issues/161).
+- **MP-003 · Export inferred deformation vectors and fields.** Reuse predicted motion in downstream analysis with CSV displacement vectors and spatial and temporal metadata. [#157](https://github.com/Project-MONAI/monai-physio/issues/157)
+- **MP-011 · Physiological validation of cardiac and respiratory motion models.** Understand motion accuracy, ejection-fraction error and uncertainty against independent patient measurements. [#165](https://github.com/Project-MONAI/monai-physio/issues/165)
+- **MP-017 · Shared visualization framework.** Inspect motion, flow and wall deformation on a common timeline in Python, 3D Slicer and OpenUSD/Omniverse. [#210](https://github.com/Project-MONAI/monai-physio/issues/210)
 
 ## Next
 
-### MP-008: Skills-based access to key MONAI Physio functions
-
-- **Benefit:** Researchers can invoke repeatable workflows through an AI-assistant
-  skills interface.
-  See [#162](https://github.com/Project-MONAI/monai-physio/issues/162).
-
-### MP-009: Simpleware meshes for Warp integration
-
-- **Benefit:** Simulation researchers can transfer high-quality anatomical meshes into
-  Warp.
-  See [#163](https://github.com/Project-MONAI/monai-physio/issues/163).
-
-### MP-010: Warp-generated physics data and an AI surrogate
-
-- **Benefit:** Researchers can reproduce simulation-to-training experiments and
-  quantify surrogate error.
-  See [#164](https://github.com/Project-MONAI/monai-physio/issues/164).
-- **Progress:** `monai_physio.aorta` and Tutorials 19-21 simulate aortic blood
-  flow in Warp (1D, rigid 3D and fluid-structure) from an aorta labelmap
-  ([#194](https://github.com/Project-MONAI/monai-physio/pull/194)). The training
-  data sweep, the AI surrogate and its evaluation remain.
-
-### MP-011: Characterize existing physiological motion models
-
-- **Benefit:** Researchers understand current cardiac and respiratory model failure
-  modes.
-  See [#165](https://github.com/Project-MONAI/monai-physio/issues/165).
-
-## Later
-
-### MP-012: Vascular modeling using iterative AI methods
-
-- **Benefit:** Researchers can explore iterative vascular reconstruction or refinement
-  with measurable stopping criteria.
-  See [#166](https://github.com/Project-MONAI/monai-physio/issues/166).
-
-### MP-013: Explore brain CT perfusion for stroke research
-
-- **Benefit:** Researchers can assess whether perfusion modeling can support useful
-  stroke research questions.
-  See [#167](https://github.com/Project-MONAI/monai-physio/issues/167).
-
-### MP-014: Evaluate alternative shape representations
-
-- **Benefit:** Researchers can compare current shape models with representations
-  suited to more complex anatomy.
-  See [#168](https://github.com/Project-MONAI/monai-physio/issues/168).
+- **MP-015 · GPU-accelerated lattice Boltzmann aortic flow simulation (P0).** Compare patient-specific rigid-aorta flow and coupled vessel-wall motion using Autodesk XLB. [#208](https://github.com/Project-MONAI/monai-physio/issues/208)
+- **MP-016 · Blood-pressure-calibrated cardiac deformation (P1).** Use patient blood pressure to refine estimated cardiac displacement and assess the change against measured motion. [#209](https://github.com/Project-MONAI/monai-physio/issues/209)
+- **MP-010 · AI surrogates for physiological flow.** Estimate flow from patient and solver parameters and quantify prediction error, stability and speed against reference simulations. [#164](https://github.com/Project-MONAI/monai-physio/issues/164)
 
 ## Proposing work
 
