@@ -1,0 +1,77 @@
+"""Tests of the shared clock of ViewerBase."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from monai_physio.view import Camera, VisualizeBase
+from monai_physio.view.viewer_base import ViewerBase
+
+
+class _Layer(VisualizeBase):
+    """A layer that records nothing; only its frame index matters."""
+
+
+def _viewer(loop: bool = True) -> tuple[ViewerBase, _Layer, _Layer]:
+    """A 1 s layer at 4 frames and a 2 s layer at 3 frames, from t = 0 s."""
+    fast = _Layer(np.array([0.0, 0.25, 0.5, 1.0]))
+    slow = _Layer(np.array([0.0, 1.0, 2.0]))
+    return ViewerBase([fast, slow], loop=loop), fast, slow
+
+
+def test_clock_spans_all_layers_and_each_layer_shows_its_last_frame() -> None:
+    """The clock runs to the latest frame; layers hold their frame at or before it."""
+    viewer, fast, slow = _viewer()
+    assert (viewer.start_s, viewer.end_s) == (0.0, 2.0)
+    viewer.set_time(0.6)
+    assert (fast.index, slow.index) == (2, 0)
+    viewer.set_time(1.5)
+    assert (fast.index, slow.index) == (3, 1)
+    viewer.set_time(99.0)
+    assert viewer.time_s == 2.0
+    assert slow.index == 2
+
+
+def test_scrub_maps_a_fraction_of_the_span() -> None:
+    """Scrubbing to 0.25 moves the clock a quarter of the way."""
+    viewer, _, _ = _viewer()
+    viewer.scrub(0.25)
+    assert viewer.time_s == pytest.approx(0.5)
+
+
+def test_step_advances_only_while_playing_and_wraps() -> None:
+    """A paused viewer holds; a playing one wraps past the end."""
+    viewer, _, _ = _viewer()
+    viewer.step(0.5)
+    assert viewer.time_s == 0.0
+    viewer.set_playing(True)
+    viewer.step(1.5)
+    assert viewer.time_s == pytest.approx(1.5)
+    viewer.step(1.0)
+    assert viewer.time_s == pytest.approx(0.5)
+
+
+def test_step_without_loop_pauses_at_the_end() -> None:
+    """With looping off the clock stops on the last frame."""
+    viewer, _, _ = _viewer(loop=False)
+    viewer.set_playing(True)
+    viewer.step(5.0)
+    assert viewer.time_s == 2.0
+    assert not viewer.playing
+
+
+def test_cameras_merge_with_the_first_layer_winning() -> None:
+    """A repeated camera name keeps the first layer's viewpoint."""
+    viewer, fast, slow = _viewer()
+    fast.cameras["front"] = Camera((0.0, -1.0, 0.0), 90.0, 0.0)
+    slow.cameras["front"] = Camera((9.0, 9.0, 9.0), 0.0, 0.0)
+    slow.cameras["top"] = Camera((0.0, 0.0, 1.0), 0.0, -90.0)
+    assert viewer.cameras["front"].position == (0.0, -1.0, 0.0)
+    assert set(viewer.cameras) == {"front", "top"}
+
+
+def test_a_viewer_needs_a_layer() -> None:
+    """An empty layer list is rejected."""
+    with pytest.raises(ValueError, match="layer"):
+        ViewerBase([])

@@ -10,6 +10,7 @@ USD) on a shared clock.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar, Optional, Protocol
 
 import numpy as np
@@ -19,6 +20,19 @@ from ..monai_physio_base import MONAIPhysioBase
 
 if TYPE_CHECKING:
     import warp as wp
+
+
+@dataclass(frozen=True)
+class Camera:
+    """A viewpoint in the viewer's world frame (Z up).
+
+    ``yaw`` and ``pitch`` are degrees; the view direction is
+    ``(cos(yaw) cos(pitch), sin(yaw) cos(pitch), sin(pitch))``.
+    """
+
+    position: tuple[float, float, float]
+    yaw: float
+    pitch: float
 
 
 class DrawTarget(Protocol):
@@ -34,11 +48,17 @@ class DrawTarget(Protocol):
         points: wp.array[wp.vec3],
         indices: wp.array[wp.int32],
         *,
-        uvs: Optional[wp.array[wp.vec2]] = None,
+        scalars: Optional[wp.array[wp.float32]] = None,
+        colormap: Optional[str] = None,
         color: Optional[tuple[float, float, float]] = None,
         opacity: Optional[float] = None,
         dynamic: bool = False,
-    ) -> None: ...
+    ) -> None:
+        """Draw a triangle mesh in a fixed ``color``, or colored by ``scalars``.
+
+        ``scalars`` are per-vertex values in [0, 1], mapped through the named
+        matplotlib ``colormap``.
+        """
 
     def log_points(
         self,
@@ -85,6 +105,8 @@ class VisualizeBase(MONAIPhysioBase):
         self.field = next(iter(self.fields), "")
         self.index = 0
         self.playing = False
+        #: Named viewpoints this visualizer offers.
+        self.cameras: dict[str, Camera] = {}
 
     @property
     def frame_count(self) -> int:

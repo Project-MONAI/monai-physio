@@ -1,0 +1,89 @@
+"""Tests of ViewerNewton, rendered offscreen. They need the view extra."""
+
+from __future__ import annotations
+
+from importlib.util import find_spec
+from pathlib import Path
+
+import numpy as np
+import pytest
+import warp as wp
+from numpy.typing import NDArray
+from PIL import Image
+
+from monai_physio.view import Camera, DrawTarget, VisualizeBase
+
+pytest.importorskip("newton")
+pytestmark = pytest.mark.requires_gpu
+
+from monai_physio.view.viewer_newton import ViewerNewton
+
+
+class _Strip(VisualizeBase):
+    """A square 1 m wide facing the camera, scalar 0 on its left edge, 1 on its right."""
+
+    def __init__(self) -> None:
+        super().__init__(np.array([0.0, 1.0]))
+        self.cameras["front"] = Camera((0.0, -3.0, 0.0), 90.0, 0.0)
+        x = np.array([-1, 1, 1, -1], np.float32)
+        z = np.array([-1, -1, 1, 1], np.float32)
+        self.points = wp.array(np.stack([x, np.zeros(4), z], 1), dtype=wp.vec3)
+        self.indices = wp.array([0, 1, 2, 0, 2, 3], dtype=wp.int32)
+        self.scalars = wp.array([0.0, 1.0, 1.0, 0.0], dtype=wp.float32)
+
+    def draw(self, target: DrawTarget) -> None:
+        target.log_mesh(
+            "strip",
+            self.points,
+            self.indices,
+            scalars=self.scalars,
+            colormap="coolwarm",
+            dynamic=True,
+        )
+
+
+def _render(tmp_path: Path, renderer: str = "gl") -> NDArray[np.uint8]:
+    """Render the strip offscreen and return its pixels."""
+    viewer = ViewerNewton(
+        [_Strip()], renderer=renderer, headless=True, width=320, height=240
+    )
+    try:
+        viewer.run(frames=2)
+        viewer.screenshot(tmp_path / "view.png")
+    finally:
+        viewer.close()
+    return np.asarray(Image.open(tmp_path / "view.png").convert("RGB"))
+
+
+def test_scalars_color_the_mesh_through_the_colormap(tmp_path: Path) -> None:
+    """Coolwarm is blue at 0 and red at 1, so the strip's left is bluer than its right."""
+    image = _render(tmp_path).astype(int)
+    height, width = image.shape[:2]
+    left = image[height // 2, width // 2 - width // 8]
+    right = image[height // 2, width // 2 + width // 8]
+    assert left[2] > left[0]
+    assert right[0] > right[2]
+
+
+def test_camera_names_and_renderer_are_validated(tmp_path: Path) -> None:
+    """Unknown cameras and renderers raise before drawing."""
+    with pytest.raises(ValueError, match="renderer"):
+        ViewerNewton([_Strip()], renderer="vulkan", headless=True)
+    viewer = ViewerNewton([_Strip()], headless=True, width=64, height=64)
+    try:
+        with pytest.raises(ValueError, match="Unknown camera"):
+            viewer.pick_camera("nope")
+    finally:
+        viewer.close()
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(find_spec("ovrtx") is None, reason="needs the view-rtx extra")
+def test_rtx_renderer_draws_the_same_scene(tmp_path: Path) -> None:
+    """ViewerRTX shows the colored strip too (slow: first run compiles shaders)."""
+    image = _render(tmp_path, "rtx").astype(int)
+    height, width = image.shape[:2]
+    left = image[height // 2, width // 2 - width // 8]
+    right = image[height // 2, width // 2 + width // 8]
+    assert left[2] > left[0]
+    assert right[0] > right[2]

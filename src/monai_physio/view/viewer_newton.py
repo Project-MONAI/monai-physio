@@ -1,0 +1,234 @@
+"""Newton viewer: draw visualizer layers with ViewerGL or ViewerRTX.
+
+:class:`ViewerNewton` needs the ``view`` extra (``pip install
+monai-physio[view]``); ViewerRTX also needs ``view-rtx``. ViewerGL starts in
+about a second and is the default. ViewerRTX path-traces with ambient
+occlusion and shadows but is slower per frame and has a first-run shader
+compile; it is a separate window, so the renderer is chosen at construction.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Sequence
+from importlib.util import find_spec
+from pathlib import Path
+from typing import Any, Optional
+
+import numpy as np
+import warp as wp
+from numpy.typing import NDArray
+
+from .viewer_base import ViewerBase
+from .visualize_base import VisualizeBase
+
+if find_spec("newton") is None:
+    raise ImportError(
+        "ViewerNewton needs Newton. Install it with: pip install monai-physio[view]"
+    )
+
+#: Colormap texture size: height 16 because Newton ignores single-row textures.
+_COLORMAP_ROWS, _COLORMAP_COLUMNS = 16, 256
+
+
+@wp.kernel
+def _scalar_uv_kernel(
+    scalars: wp.array(dtype=wp.float32),  # type: ignore[valid-type]
+    uvs: wp.array(dtype=wp.vec2),  # type: ignore[valid-type]
+) -> None:
+    index = wp.tid()
+    uvs[index] = wp.vec2(wp.clamp(scalars[index], 0.0, 1.0), 0.5)
+
+
+class _NewtonTarget:
+    """The drawing calls of a visualizer, forwarded to a Newton viewer."""
+
+    def __init__(self, viewer: Any) -> None:
+        self.viewer = viewer
+        self._textures: dict[str, NDArray[np.uint8]] = {}
+        self._uvs: dict[str, Any] = {}
+
+    def _texture(self, colormap: str) -> NDArray[np.uint8]:
+        """Return one array object per colormap; Newton reuses a texture by identity."""
+        if colormap not in self._textures:
+            from matplotlib import colormaps
+
+            row = colormaps[colormap](np.linspace(0.0, 1.0, _COLORMAP_COLUMNS))[:, :3]
+            self._textures[colormap] = np.repeat(
+                (row[None] * 255).astype(np.uint8), _COLORMAP_ROWS, axis=0
+            )
+        return self._textures[colormap]
+
+    def log_mesh(
+        self,
+        name: str,
+        points: Any,
+        indices: Any,
+        *,
+        scalars: Optional[Any] = None,
+        colormap: Optional[str] = None,
+        color: Optional[tuple[float, float, float]] = None,
+        opacity: Optional[float] = None,
+        dynamic: bool = False,
+    ) -> None:
+        """Draw a mesh, colored by ``scalars`` through ``colormap`` if given."""
+        if scalars is None:
+            self.viewer.log_mesh(
+                name, points, indices, color=color, opacity=opacity, dynamic=dynamic
+            )
+            return
+        if colormap is None:
+            raise ValueError("scalars need a colormap")
+        uvs = self._uvs.get(name)
+        if uvs is None or uvs.shape[0] != scalars.shape[0]:
+            uvs = self._uvs[name] = wp.empty(
+                scalars.shape[0], dtype=wp.vec2, device=scalars.device
+            )
+        wp.launch(_scalar_uv_kernel, dim=scalars.shape[0], inputs=[scalars, uvs])
+        self.viewer.log_mesh(
+            name,
+            points,
+            indices,
+            uvs=uvs,
+            texture=self._texture(colormap),
+            opacity=opacity,
+            dynamic=dynamic,
+        )
+        self._enable_texture(name)
+
+    def _enable_texture(self, name: str) -> None:
+        """Turn on the texture of an OpenGL mesh.
+
+        ViewerGL's ``log_mesh`` loads the texture but leaves it disabled, so
+        the material's texture flag is set here. ViewerRTX needs nothing.
+        """
+        objects = getattr(self.viewer, "objects", None)
+        mesh = objects.get(self.viewer._qualify(name)) if objects else None
+        if mesh is not None and getattr(mesh, "texture_id", None) is not None:
+            roughness, metallic, specular, _ = mesh.material
+            mesh.material = (roughness, metallic, specular, 1.0)
+            mesh.color = (1.0, 1.0, 1.0)
+
+    def log_points(
+        self,
+        name: str,
+        points: Any,
+        radii: Any = None,
+        colors: Any = None,
+    ) -> None:
+        """Draw a point cloud."""
+        self.viewer.log_points(name, points, radii, colors)
+
+    def log_lines(
+        self,
+        name: str,
+        starts: Any,
+        ends: Any,
+        colors: Any,
+        width: float = 0.01,
+    ) -> None:
+        """Draw line segments."""
+        self.viewer.log_lines(name, starts, ends, colors, width=width)
+
+
+class ViewerNewton(ViewerBase):
+    """Draw visualizer layers in a Newton window, or offscreen."""
+
+    RENDERERS = ("gl", "rtx")
+
+    def __init__(
+        self,
+        layers: Sequence[VisualizeBase],
+        *,
+        renderer: str = "gl",
+        headless: bool = False,
+        width: int = 1280,
+        height: int = 720,
+        loop: bool = True,
+    ) -> None:
+        """Open the viewer.
+
+        Args:
+            layers: Visualizers to draw.
+            renderer: ``"gl"`` (OpenGL, default) or ``"rtx"`` (ray traced).
+            headless: Render offscreen, for screenshots.
+            width: Window width [pixels].
+            height: Window height [pixels].
+            loop: Wrap around at the end of the clock while playing.
+        """
+        super().__init__(layers, loop=loop)
+        if renderer not in self.RENDERERS:
+            raise ValueError(f"renderer must be one of {self.RENDERERS}")
+        import newton.viewer as newton_viewer
+
+        self.viewer: Any
+        if renderer == "rtx":
+            if find_spec("ovrtx") is None or find_spec("ovstage") is None:
+                raise ImportError(
+                    "The RTX renderer needs ovrtx. Install it with: "
+                    "pip install monai-physio[view-rtx]"
+                )
+            self.viewer = newton_viewer.ViewerRTX(
+                width=width, height=height, headless=headless
+            )
+        else:
+            self.viewer = newton_viewer.ViewerGL(
+                width=width, height=height, headless=headless
+            )
+        self.renderer = renderer
+        self.camera_name: Optional[str] = None
+        self._target = _NewtonTarget(self.viewer)
+        self._last_frame_s = time.perf_counter()
+        if not headless and renderer == "gl":
+            self.viewer.register_ui_callback(self._controls, "side")
+        if self.cameras:
+            self.pick_camera(next(iter(self.cameras)))
+
+    def pick_camera(self, name: str) -> None:
+        """Look through a named viewpoint of the layers."""
+        camera = self.cameras.get(name)
+        if camera is None:
+            raise ValueError(f"Unknown camera: {name}")
+        self.camera_name = name
+        self.viewer.set_camera(wp.vec3(*camera.position), camera.pitch, camera.yaw)
+
+    def frame(self) -> None:
+        """Advance the clock by the real time since the last call and draw."""
+        now = time.perf_counter()
+        self.step(now - self._last_frame_s)
+        self._last_frame_s = now
+        self.viewer.begin_frame(self.time_s)
+        self.draw(self._target)
+        self.viewer.end_frame()
+
+    def run(self, frames: Optional[int] = None) -> None:
+        """Draw until the window closes, or for a number of frames."""
+        count = 0
+        while self.viewer.is_running() and (frames is None or count < frames):
+            self.frame()
+            count += 1
+
+    def screenshot(self, path: Path) -> None:
+        """Save the current view to an image file."""
+        from PIL import Image
+
+        Image.fromarray(self.viewer.get_frame().numpy()).save(path)
+
+    def close(self) -> None:
+        """Close the window."""
+        self.viewer.close()
+
+    def _controls(self, _ui: Any) -> None:
+        """Time slider, play and loop checkboxes, and camera list."""
+        from imgui_bundle import imgui
+
+        changed, time_s = imgui.slider_float(
+            "time (s)", self.time_s, self.start_s, self.end_s
+        )
+        if changed:
+            self.set_time(time_s)
+        _, self.playing = imgui.checkbox("play", self.playing)
+        _, self.loop = imgui.checkbox("loop", self.loop)
+        for name in self.cameras:
+            if imgui.button(name):
+                self.pick_camera(name)

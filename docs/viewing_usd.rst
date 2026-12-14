@@ -19,6 +19,28 @@ workflows intend them.
    <https://pypi.org/project/usd-core/>`_, which is the OpenUSD *libraries*
    only - enough to write and read stages, but it contains no viewer.
 
+Quick look: monai-physio-view
+=============================
+
+For a quick look at the motion, without installing Omniverse, install the
+``view`` extra (``pip install "monai-physio[view]"``) and run:
+
+.. code-block:: bash
+
+   monai-physio-view path/to/scene.usd
+
+It opens a Newton window that plays the meshes of the file with a time
+slider, play and loop controls, and a button for each camera in the file. The
+file is only read. ``--renderer rtx`` (extra ``view-rtx``) uses the ray-traced
+renderer; ``--camera NAME``, ``--time SECONDS``, ``--play`` and ``--no-loop``
+set the starting view, and ``--screenshot out.png`` renders one frame
+offscreen. The viewer runs as its own process, so it can be started from
+another program, such as 3D Slicer, with ``subprocess.Popen`` and the Python
+environment that has the extra installed.
+
+It draws each mesh in one flat color: the OmniSurface materials the workflows
+assign are not shown. Use an Omniverse Kit application, below, to see them.
+
 Omniverse Kit applications
 ==========================
 

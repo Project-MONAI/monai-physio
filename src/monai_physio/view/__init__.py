@@ -6,6 +6,6 @@ the ``view`` extra (``pip install monai-physio[view]``) and checks for it when
 it is imported.
 """
 
-from .visualize_base import DrawTarget, VisualizeBase
+from .visualize_base import Camera, DrawTarget, VisualizeBase
 
-__all__ = ["DrawTarget", "VisualizeBase"]
+__all__ = ["Camera", "DrawTarget", "VisualizeBase"]

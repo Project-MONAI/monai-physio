@@ -158,6 +158,19 @@ aorta = [
   "scikit-image>=0.19.0",
   "monai-physio[netgen]",
 ]
+# Interactive Newton viewer (monai_physio.view.ViewerNewton, the monai-physio-view
+# command): ViewerGL with the workspace GUI. The RTX renderer is the view-rtx
+# extra; it adds two pre-release NVIDIA-licensed packages and needs an
+# RTX-capable GPU and a recent driver.
+view = [
+  "newton>=1.9.0",
+  "pyglet>=2.1.6,<3",
+  "imgui-bundle>=1.92.0",
+]
+view-rtx = [
+  "monai-physio[view]",
+  "newton[rtx]>=1.9.0",
+]
 # Source installs: development, testing, and documentation tooling plus every
 # optional extra (aorta, which includes netgen) so the full test suite can run.
 dev = [
@@ -217,6 +230,7 @@ monai-physio-train-physicsnemo = "monai_physio.cli.train_physicsnemo:main"
 monai-physio-infer-physicsnemo = "monai_physio.cli.infer_physicsnemo:main"
 monai-physio-reconstruct-4d = "monai_physio.cli.reconstruct_4d:main"
 monai-physio-visualize-pca-modes = "monai_physio.cli.visualize_pca_modes:main"
+monai-physio-view = "monai_physio.cli.view:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -268,6 +282,10 @@ module = [
   "matplotlib.*",
   "netgen",
   "netgen.*",
+  "newton",
+  "newton.*",
+  "imgui_bundle",
+  "imgui_bundle.*",
   "nibabel",
   "nibabel.*",
   "nrrd",
