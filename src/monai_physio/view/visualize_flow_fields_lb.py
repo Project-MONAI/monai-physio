@@ -18,7 +18,7 @@ import numpy as np
 import pyvista as pv
 from numpy.typing import NDArray
 
-from .process_flow_boundaries import ProcessFlowBoundaries
+from ..process_flow_boundaries import ProcessFlowBoundaries
 from .visualize_flow_fields_base import VisualizeFlowFieldsBase
 
 

@@ -1,11 +1,25 @@
 """Visualizers of time-sampled results and the viewers that draw them.
 
 A :class:`VisualizeBase` provides what to show and when; a viewer draws it.
-``import monai_physio`` does not load this subpackage. The Newton viewer needs
-the ``view`` extra (``pip install monai-physio[view]``) and checks for it when
-it is imported.
+The saved-flow visualizers :class:`VisualizeFlowFieldsNS`,
+:class:`VisualizeFlowFieldsLB` and :class:`VisualizeFlowFields1DNS` are here. ``import monai_physio`` does not
+load this subpackage. The Newton viewer needs the ``view`` extra
+(``pip install monai-physio[view]``) and checks for it when it is imported;
+the visualizers load it, for screenshots and movies, only when those are made.
 """
 
 from .visualize_base import Camera, DrawTarget, VisualizeBase
+from .visualize_flow_fields_1d_ns import VisualizeFlowFields1DNS
+from .visualize_flow_fields_base import VisualizeFlowFieldsBase
+from .visualize_flow_fields_lb import VisualizeFlowFieldsLB
+from .visualize_flow_fields_ns import VisualizeFlowFieldsNS
 
-__all__ = ["Camera", "DrawTarget", "VisualizeBase"]
+__all__ = [
+    "Camera",
+    "DrawTarget",
+    "VisualizeBase",
+    "VisualizeFlowFields1DNS",
+    "VisualizeFlowFieldsBase",
+    "VisualizeFlowFieldsLB",
+    "VisualizeFlowFieldsNS",
+]

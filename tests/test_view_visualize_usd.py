@@ -69,6 +69,8 @@ class _Recorder:
         color: Optional[tuple[float, float, float]] = None,
         opacity: Optional[float] = None,
         dynamic: bool = False,
+        hidden: bool = False,
+        backface_culling: bool = True,
     ) -> None:
         self.meshes[name] = {
             "points": points.numpy(),

@@ -1,0 +1,116 @@
+"""Move code that imports the flow-field visualizers to ``monai_physio.view``.
+
+``VisualizeFlowFieldsBase``, ``VisualizeFlowFieldsNS``,
+``VisualizeFlowFieldsLB`` and ``VisualizeFlowFields1DNS`` left the ``monai_physio`` namespace; they are
+imported from ``monai_physio.view``.  In ``.py``, ``.rst`` and ``.md`` files
+this script rewrites:
+
+- ``from monai_physio import A, VisualizeFlowFieldsNS`` into
+  ``from monai_physio import A`` and
+  ``from monai_physio.view import VisualizeFlowFieldsNS``;
+- ``from monai_physio.visualize_flow_fields_<ns|lb|base|1d_ns> import ...`` into
+  the same names from ``monai_physio.view``;
+- dotted names such as ``monai_physio.VisualizeFlowFieldsNS`` into
+  ``monai_physio.view.VisualizeFlowFieldsNS``.
+
+The Trame interface and the PyVista plotter are gone, so the script only
+warns, and leaves the code for review, where a file uses ``create_app``,
+``.plotter``, ``rotate_camera``, ``zoom_camera`` or ``off_screen``; the
+migration guide shows their replacements.
+
+Usage::
+
+    python utils/migrate_view_flow.py PATH [PATH ...]           # dry run
+    python utils/migrate_view_flow.py PATH [PATH ...] --apply   # rewrite
+"""
+
+from __future__ import annotations
+
+import argparse
+import difflib
+import re
+from pathlib import Path
+
+CLASSES = (
+    "VisualizeFlowFields1DNS",
+    "VisualizeFlowFieldsBase",
+    "VisualizeFlowFieldsLB",
+    "VisualizeFlowFieldsNS",
+)
+MODULES = (
+    "visualize_flow_fields_1d_ns",
+    "visualize_flow_fields_base",
+    "visualize_flow_fields_lb",
+    "visualize_flow_fields_ns",
+)
+_SUFFIXES = {".py", ".rst", ".md"}
+_REVIEW = re.compile(r"\.create_app\(|\.plotter\b|rotate_camera|zoom_camera|off_screen")
+_FROM_PACKAGE = re.compile(
+    r"^(?P<indent>[ \t]*)from monai_physio import "
+    r"(?P<names>\([^)]*\)|[^\n(]*)$",
+    re.MULTILINE,
+)
+_FROM_MODULE = re.compile(
+    rf"from monai_physio\.(?:{'|'.join(MODULES)}) import", re.MULTILINE
+)
+_DOTTED = re.compile(rf"\bmonai_physio\.(?P<name>{'|'.join(CLASSES)})\b")
+
+
+def _split_imports(match: re.Match[str]) -> str:
+    """Move the visualizer names of one ``from monai_physio import`` line."""
+    names = [
+        n.strip() for n in match["names"].strip("()").replace("\n", " ").split(",")
+    ]
+    names = [n for n in names if n]
+    moved = [n for n in names if n.split(" as ")[0] in CLASSES]
+    if not moved:
+        return match.group(0)
+    kept = [n for n in names if n not in moved]
+    indent = match["indent"]
+    lines = []
+    if kept:
+        lines.append(f"{indent}from monai_physio import {', '.join(kept)}")
+    lines.append(f"{indent}from monai_physio.view import {', '.join(moved)}")
+    return "\n".join(lines)
+
+
+def convert(text: str) -> str:
+    """Return the text with the visualizer imports and dotted names moved."""
+    text = _FROM_PACKAGE.sub(_split_imports, text)
+    text = _FROM_MODULE.sub("from monai_physio.view import", text)
+    return _DOTTED.sub(r"monai_physio.view.\g<name>", text)
+
+
+def main() -> None:
+    """Dry-run or apply the conversion on the files under the given paths."""
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("paths", nargs="+", type=Path)
+    parser.add_argument("--apply", action="store_true", help="rewrite the files")
+    arguments = parser.parse_args()
+    files = [
+        f
+        for path in arguments.paths
+        for f in ([path] if path.is_file() else sorted(path.rglob("*")))
+        if f.suffix in _SUFFIXES and f.is_file()
+    ]
+    for file in files:
+        old = file.read_text(encoding="utf-8")
+        new = convert(old)
+        if _REVIEW.search(new) and any(c in new for c in CLASSES):
+            print(f"{file}: review create_app, plotter, camera or off_screen use")
+        if new == old:
+            continue
+        if arguments.apply:
+            file.write_text(new, encoding="utf-8", newline="")
+        else:
+            print(
+                "".join(
+                    difflib.unified_diff(
+                        old.splitlines(True), new.splitlines(True), str(file), str(file)
+                    )
+                )
+            )
+
+
+if __name__ == "__main__":
+    main()

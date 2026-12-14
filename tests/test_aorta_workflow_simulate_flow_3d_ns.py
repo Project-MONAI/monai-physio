@@ -22,7 +22,7 @@ from monai_physio.aorta import (
 )
 from monai_physio.monai_physio_base import MONAIPhysioBase
 from monai_physio.process_tests import ProcessTests
-from monai_physio.visualize_flow_fields_ns import VisualizeFlowFieldsNS
+from monai_physio.view import VisualizeFlowFieldsNS
 
 from .test_aorta_process_flow import STROKE_ML, lv_volume_curve
 from .test_aorta_process_geometry import AORTA, BRANCH, NETGEN, arch_labelmap
@@ -205,15 +205,12 @@ def test_save_results_open_in_the_viewer(
             steps["gmres_iterations"], arch_result["series"]["gmres_iterations"]
         )
     viewer = VisualizeFlowFieldsNS(tmp_path)
-    try:
-        assert len(viewer.times) == len(arch_result["frames"]["times_s"])
-        assert viewer.grid.n_points == arch_result["frames"]["velocity_m_s"].shape[1]
-        assert viewer.index == int(np.argmax(arch_result["frames"]["inlet_flow_m3_s"]))
-        assert "displacement" not in viewer.fields
-        viewer.set_field("velocity")
-        viewer.screenshot(tmp_path / "view_velocity.png")
-    finally:
-        viewer.plotter.close()
+    assert len(viewer.times) == len(arch_result["frames"]["times_s"])
+    assert viewer.grid.n_points == arch_result["frames"]["velocity_m_s"].shape[1]
+    assert viewer.index == int(np.argmax(arch_result["frames"]["inlet_flow_m3_s"]))
+    assert "displacement" not in viewer.fields
+    viewer.set_field("velocity")
+    viewer.screenshot(tmp_path / "view_velocity.png")
     compare_images(
         "aorta_workflow_simulate_flow_3d_ns", tmp_path, ["view_velocity.png"]
     )

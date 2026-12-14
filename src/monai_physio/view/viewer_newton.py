@@ -10,7 +10,8 @@ compile; it is a separate window, so the renderer is chosen at construction.
 from __future__ import annotations
 
 import time
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from importlib.util import find_spec
 from pathlib import Path
 from typing import Any, Optional
@@ -70,11 +71,20 @@ class _NewtonTarget:
         color: Optional[tuple[float, float, float]] = None,
         opacity: Optional[float] = None,
         dynamic: bool = False,
+        hidden: bool = False,
+        backface_culling: bool = True,
     ) -> None:
         """Draw a mesh, colored by ``scalars`` through ``colormap`` if given."""
         if scalars is None:
             self.viewer.log_mesh(
-                name, points, indices, color=color, opacity=opacity, dynamic=dynamic
+                name,
+                points,
+                indices,
+                color=color,
+                opacity=opacity,
+                dynamic=dynamic,
+                hidden=hidden,
+                backface_culling=backface_culling,
             )
             return
         if colormap is None:
@@ -93,6 +103,8 @@ class _NewtonTarget:
             texture=self._texture(colormap),
             opacity=opacity,
             dynamic=dynamic,
+            hidden=hidden,
+            backface_culling=backface_culling,
         )
         self._enable_texture(name)
 
@@ -115,9 +127,14 @@ class _NewtonTarget:
         points: Any,
         radii: Any = None,
         colors: Any = None,
+        hidden: bool = False,
     ) -> None:
-        """Draw a point cloud."""
-        self.viewer.log_points(name, points, radii, colors)
+        """Draw a point cloud; ViewerGL takes colors as an array only."""
+        if isinstance(colors, tuple):
+            colors = wp.full(
+                points.shape[0], wp.vec3(*colors), dtype=wp.vec3, device=points.device
+            )
+        self.viewer.log_points(name, points, radii, colors, hidden=hidden)
 
     def log_lines(
         self,
@@ -126,9 +143,10 @@ class _NewtonTarget:
         ends: Any,
         colors: Any,
         width: float = 0.01,
+        hidden: bool = False,
     ) -> None:
         """Draw line segments."""
-        self.viewer.log_lines(name, starts, ends, colors, width=width)
+        self.viewer.log_lines(name, starts, ends, colors, width=width, hidden=hidden)
 
 
 class ViewerNewton(ViewerBase):
@@ -145,6 +163,7 @@ class ViewerNewton(ViewerBase):
         width: int = 1280,
         height: int = 720,
         loop: bool = True,
+        line_width: Optional[float] = None,
     ) -> None:
         """Open the viewer.
 
@@ -155,6 +174,8 @@ class ViewerNewton(ViewerBase):
             width: Window width [pixels].
             height: Window height [pixels].
             loop: Wrap around at the end of the clock while playing.
+            line_width: Width [pixels] of every drawn line with ``"gl"``;
+                Newton's default when omitted.
         """
         super().__init__(layers, loop=loop)
         if renderer not in self.RENDERERS:
@@ -176,6 +197,8 @@ class ViewerNewton(ViewerBase):
                 width=width, height=height, headless=headless
             )
         self.renderer = renderer
+        if line_width is not None and renderer == "gl":
+            self.viewer.renderer.line_width = float(line_width)
         self.camera_name: Optional[str] = None
         self._target = _NewtonTarget(self.viewer)
         self._last_frame_s = time.perf_counter()
@@ -208,11 +231,15 @@ class ViewerNewton(ViewerBase):
             self.frame()
             count += 1
 
+    def pixels(self) -> NDArray[np.uint8]:
+        """Return the last drawn frame as an image array."""
+        return np.asarray(self.viewer.get_frame().numpy(), dtype=np.uint8)
+
     def screenshot(self, path: Path) -> None:
         """Save the current view to an image file."""
         from PIL import Image
 
-        Image.fromarray(self.viewer.get_frame().numpy()).save(path)
+        Image.fromarray(self.pixels()).save(path)
 
     def close(self) -> None:
         """Close the window."""
@@ -232,3 +259,25 @@ class ViewerNewton(ViewerBase):
         for name in self.cameras:
             if imgui.button(name):
                 self.pick_camera(name)
+
+
+@contextmanager
+def offscreen(
+    layer: VisualizeBase, size: tuple[int, int], line_width: float
+) -> Iterator[ViewerNewton]:
+    """Open an offscreen viewer of one layer, which keeps its frame.
+
+    Args:
+        layer: Visualizer to draw alone.
+        size: Frame width and height [pixels].
+        line_width: Width [pixels] of drawn lines.
+    """
+    index = layer.index
+    viewer = ViewerNewton(
+        [layer], headless=True, width=size[0], height=size[1], line_width=line_width
+    )
+    layer.set_time(index)
+    try:
+        yield viewer
+    finally:
+        viewer.close()

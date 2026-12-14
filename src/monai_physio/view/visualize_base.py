@@ -10,6 +10,7 @@ USD) on a shared clock.
 
 from __future__ import annotations
 
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar, Optional, Protocol
 
@@ -20,6 +21,13 @@ from ..monai_physio_base import MONAIPhysioBase
 
 if TYPE_CHECKING:
     import warp as wp
+
+    from .viewer_newton import ViewerNewton
+
+
+#: Vertical field of view of Newton's viewer camera, and the framing margin.
+_FIELD_OF_VIEW_DEGREES = 45.0
+_ZOOM = 0.85
 
 
 @dataclass(frozen=True)
@@ -33,6 +41,33 @@ class Camera:
     position: tuple[float, float, float]
     yaw: float
     pitch: float
+
+    @classmethod
+    def framing(
+        cls,
+        lower: NDArray[np.float64],
+        upper: NDArray[np.float64],
+        azimuth: float = 0.0,
+        elevation: float = 0.0,
+    ) -> Camera:
+        """Look at the box between two corners from the patient's anterior side.
+
+        The view then turns ``azimuth`` degrees about the vertical and tilts
+        ``elevation`` degrees above the horizontal, keeping the box in view.
+        """
+        center = (lower + upper) / 2.0
+        yaw, pitch = np.radians(90.0 + azimuth), np.radians(-elevation)
+        direction = np.array(
+            [np.cos(yaw) * np.cos(pitch), np.sin(yaw) * np.cos(pitch), np.sin(pitch)]
+        )
+        radius = 0.5 * float(np.linalg.norm(upper - lower))
+        distance = radius / np.sin(np.radians(_FIELD_OF_VIEW_DEGREES) / 2.0)
+        position = center - distance / _ZOOM * direction
+        return cls(
+            (float(position[0]), float(position[1]), float(position[2])),
+            float(np.degrees(yaw)),
+            float(np.degrees(pitch)),
+        )
 
 
 class DrawTarget(Protocol):
@@ -53,11 +88,15 @@ class DrawTarget(Protocol):
         color: Optional[tuple[float, float, float]] = None,
         opacity: Optional[float] = None,
         dynamic: bool = False,
+        hidden: bool = False,
+        backface_culling: bool = True,
     ) -> None:
         """Draw a triangle mesh in a fixed ``color``, or colored by ``scalars``.
 
         ``scalars`` are per-vertex values in [0, 1], mapped through the named
-        matplotlib ``colormap``.
+        matplotlib ``colormap``. A hidden object stays known to the viewer, so
+        a later call without ``hidden`` shows it again. Without
+        ``backface_culling`` the mesh shows from both sides.
         """
 
     def log_points(
@@ -66,6 +105,7 @@ class DrawTarget(Protocol):
         points: wp.array[wp.vec3],
         radii: wp.array[wp.float32] | float | None = None,
         colors: wp.array[wp.vec3] | tuple[float, float, float] | None = None,
+        hidden: bool = False,
     ) -> None: ...
 
     def log_lines(
@@ -75,6 +115,7 @@ class DrawTarget(Protocol):
         ends: wp.array[wp.vec3],
         colors: wp.array[wp.vec3] | tuple[float, float, float] | None,
         width: float = 0.01,
+        hidden: bool = False,
     ) -> None: ...
 
 
@@ -87,6 +128,9 @@ class VisualizeBase(MONAIPhysioBase):
 
     #: Field name -> (display label, colormap name).
     FIELDS: ClassVar[dict[str, tuple[str, str]]] = {}
+    #: Size [pixels] and line width of this visualizer's offscreen frames.
+    FRAME_SIZE: ClassVar[tuple[int, int]] = (1100, 800)
+    LINE_WIDTH_PX: ClassVar[float] = 2.0
 
     def __init__(self, times: NDArray[np.float64], *, loop: bool = True) -> None:
         """Set the time axis.
@@ -151,6 +195,16 @@ class VisualizeBase(MONAIPhysioBase):
     ) -> tuple[float, float]:
         """Fixed display limits of a field over the given frames."""
         raise NotImplementedError
+
+    def _offscreen(self) -> AbstractContextManager[ViewerNewton]:
+        """Open an offscreen Newton viewer of this visualizer alone.
+
+        The frame size and line width are ``FRAME_SIZE`` and
+        ``LINE_WIDTH_PX``.
+        """
+        from .viewer_newton import offscreen
+
+        return offscreen(self, self.FRAME_SIZE, self.LINE_WIDTH_PX)
 
     def draw(self, target: DrawTarget) -> None:
         """Send the current frame to a viewer."""

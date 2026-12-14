@@ -11,7 +11,7 @@ import pytest
 from monai_physio.aorta import AortaVisualizeFlow, AortaVisualizeFlowNS
 from monai_physio.process_flow_boundaries import ProcessFlowBoundaries
 from monai_physio.process_tests import ProcessTests
-from monai_physio.visualize_flow_fields_ns import VisualizeFlowFieldsNS
+from monai_physio.view import VisualizeFlowFieldsNS
 
 # Agg renders with matplotlib's own fonts; the tolerance covers antialiasing
 # differences between platforms, far below a missing curve or panel.

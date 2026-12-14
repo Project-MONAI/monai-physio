@@ -19,7 +19,7 @@ from monai_physio.aorta import (
     AortaVisualizeFlowLB,
     AortaWorkflowSimulateFlowFSILB,
 )
-from monai_physio.visualize_flow_fields_lb import VisualizeFlowFieldsLB
+from monai_physio.view import VisualizeFlowFieldsLB
 
 from .test_aorta_process_flow import STROKE_ML
 from .test_aorta_process_geometry import AORTA, BRANCH, NETGEN, arch_labelmap
@@ -155,15 +155,12 @@ def test_save_results_open_in_the_viewer(
     with open(paths["summary"], encoding="utf-8") as file:
         assert json.load(file) == fsi_result["summary"]
     viewer = VisualizeFlowFieldsLB(tmp_path)
-    try:
-        always = fsi_result["frames"]["fluid_nodes"].all(axis=0)
-        corners = viewer.grid.cell_connectivity.reshape(-1, 8)
-        assert len(corners) > 0 and np.all(always[corners])
-        low, high = viewer.field_limits("pressure", np.arange(len(viewer.times)))
-        assert np.isfinite(low) and np.isfinite(high) and low < high
-        viewer.screenshot(tmp_path / "view_pressure.png")
-    finally:
-        viewer.plotter.close()
+    always = fsi_result["frames"]["fluid_nodes"].all(axis=0)
+    corners = viewer.grid.cell_connectivity.reshape(-1, 8)
+    assert len(corners) > 0 and np.all(always[corners])
+    low, high = viewer.field_limits("pressure", np.arange(len(viewer.times)))
+    assert np.isfinite(low) and np.isfinite(high) and low < high
+    viewer.screenshot(tmp_path / "view_pressure.png")
     compare_images(
         "aorta_workflow_simulate_flow_fsi_lb", tmp_path, ["view_pressure.png"]
     )

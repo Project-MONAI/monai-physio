@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from monai_physio.view import VisualizeBase
+from monai_physio.view import Camera, VisualizeBase
 
 
 class _Constant(VisualizeBase):
@@ -99,3 +99,22 @@ def test_rendering_hooks_are_abstract() -> None:
         viewer.field_limits("a", np.arange(2))
     with pytest.raises(NotImplementedError):
         viewer.draw(None)  # type: ignore[arg-type]
+
+
+def test_framing_camera_looks_at_the_box_center_from_the_anterior_side() -> None:
+    """With no turn the camera looks along +y; a turn and tilt keep the center."""
+    lower, upper = np.zeros(3), np.array([1.0, 2.0, 4.0])
+    front = Camera.framing(lower, upper)
+    assert (front.yaw, front.pitch) == pytest.approx((90.0, 0.0))
+    assert front.position[0] == pytest.approx(0.5)
+    assert front.position[2] == pytest.approx(2.0)
+    assert front.position[1] < 1.0 - 0.5 * np.linalg.norm(upper)
+    turned = Camera.framing(lower, upper, azimuth=30.0, elevation=25.0)
+    assert (turned.yaw, turned.pitch) == pytest.approx((120.0, -25.0))
+    yaw, pitch = np.radians(turned.yaw), np.radians(turned.pitch)
+    forward = [np.cos(yaw) * np.cos(pitch), np.sin(yaw) * np.cos(pitch), np.sin(pitch)]
+    offset = np.array([0.5, 1.0, 2.0]) - np.asarray(turned.position)
+    assert np.linalg.norm(offset) == pytest.approx(
+        np.linalg.norm(np.asarray(front.position) - [0.5, 1.0, 2.0])
+    )
+    np.testing.assert_allclose(offset / np.linalg.norm(offset), forward, atol=1e-9)

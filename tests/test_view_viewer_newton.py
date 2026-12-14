@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from importlib.util import find_spec
 from pathlib import Path
+from typing import Optional
 
 import numpy as np
 import pytest
@@ -30,6 +31,7 @@ class _Strip(VisualizeBase):
         self.points = wp.array(np.stack([x, np.zeros(4), z], 1), dtype=wp.vec3)
         self.indices = wp.array([0, 1, 2, 0, 2, 3], dtype=wp.int32)
         self.scalars = wp.array([0.0, 1.0, 1.0, 0.0], dtype=wp.float32)
+        self.hidden = False
 
     def draw(self, target: DrawTarget) -> None:
         target.log_mesh(
@@ -39,13 +41,39 @@ class _Strip(VisualizeBase):
             scalars=self.scalars,
             colormap="coolwarm",
             dynamic=True,
+            hidden=self.hidden,
+        )
+        target.log_lines(
+            "diagonal",
+            wp.array([[-1.0, 0.0, -1.0]], dtype=wp.vec3),
+            wp.array([[1.0, 0.0, 1.0]], dtype=wp.vec3),
+            (0.0, 1.0, 0.0),
+            hidden=self.hidden,
+        )
+        target.log_points(
+            "dot",
+            wp.array([[0.0, 0.0, 0.0]], dtype=wp.vec3),
+            0.3,
+            (0.0, 1.0, 0.0),
+            hidden=self.hidden,
         )
 
 
-def _render(tmp_path: Path, renderer: str = "gl") -> NDArray[np.uint8]:
-    """Render the strip offscreen and return its pixels."""
+class _Empty(_Strip):
+    """The strip's camera and no drawing."""
+
+    def draw(self, target: DrawTarget) -> None:
+        pass
+
+
+def _render(
+    tmp_path: Path,
+    renderer: str = "gl",
+    layer: Optional[VisualizeBase] = None,
+) -> NDArray[np.uint8]:
+    """Render the strip, or another layer, offscreen and return its pixels."""
     viewer = ViewerNewton(
-        [_Strip()], renderer=renderer, headless=True, width=320, height=240
+        [layer or _Strip()], renderer=renderer, headless=True, width=320, height=240
     )
     try:
         viewer.run(frames=2)
@@ -63,6 +91,21 @@ def test_scalars_color_the_mesh_through_the_colormap(tmp_path: Path) -> None:
     right = image[height // 2, width // 2 + width // 8]
     assert left[2] > left[0]
     assert right[0] > right[2]
+
+
+def test_objects_shown_before_can_be_hidden(tmp_path: Path) -> None:
+    """A mesh, line batch and point batch hidden after a frame leave the empty view."""
+    empty = _render(tmp_path, layer=_Empty())
+    strip = _Strip()
+    viewer = ViewerNewton([strip], headless=True, width=320, height=240)
+    try:
+        viewer.run(frames=2)
+        assert np.any(viewer.pixels() != empty)
+        strip.hidden = True
+        viewer.run(frames=2)
+        np.testing.assert_array_equal(viewer.pixels(), empty)
+    finally:
+        viewer.close()
 
 
 def test_camera_names_and_renderer_are_validated(tmp_path: Path) -> None:
