@@ -1911,3 +1911,48 @@ class TestTutorial23SimulateAortaFlowFSILBChest3DCT:
             test_directories["baselines"] / self._class_name / "summary.json",
             _FSI_SCALED_KEYS,
         )
+
+
+@pytest.mark.requires_gpu
+@pytest.mark.tutorial
+@pytest.mark.slow
+class TestTutorial24CompareAortaFlowNSLBChest3DCT:
+    """End-to-end test for tutorial_24_compare_aorta_flow_ns_lb_chest_3d_ct.py.
+
+    Requires the ``[aorta]`` extra (``monai-physio[aorta]``) and the outputs
+    of Tutorials 20-23.
+    """
+
+    _class_name = "tutorial_24_compare_aorta_flow_ns_lb_chest_3d_ct"
+
+    def test_run(self, test_directories: dict[str, Path]) -> None:
+        pytest.importorskip("skimage")
+        for name in (
+            "tutorial_20_simulate_aorta_flow_3d_ns_chest_3d_ct",
+            "tutorial_21_simulate_aorta_flow_fsi_ns_chest_3d_ct",
+            "tutorial_22_simulate_aorta_flow_3d_lb_chest_3d_ct",
+            "tutorial_23_simulate_aorta_flow_fsi_lb_chest_3d_ct",
+        ):
+            _require_files(
+                _TUTORIAL_OUTPUT / name, "summary.json", f"Run {name}.py first."
+            )
+
+        results = _run_tutorial_script(
+            "tutorial_24_compare_aorta_flow_ns_lb_chest_3d_ct.py"
+        )
+        for path in results["files"].values():
+            assert Path(path).exists(), f"{path} should exist"
+        summary = results["summary"]
+        for balance in summary["flow_balance"].values():
+            assert abs(balance["imbalance_relative"]) < 2e-2
+        for pair in ("rigid", "fsi"):
+            assert summary[pair]["series"]["root_pressure_rms_relative"] < 0.2
+            assert (
+                summary["speedup_lb_over_ns"]["tutorial_defaults"][pair]["per_beat"] > 0
+            )
+
+        # The timings in summary.json vary from run to run; the agreement
+        # plots do not.
+        out_dir = _TUTORIAL_OUTPUT / self._class_name
+        tt = _baseline_tools(self._class_name, out_dir, test_directories["baselines"])
+        _compare_screenshots(results["screenshots"], tt)

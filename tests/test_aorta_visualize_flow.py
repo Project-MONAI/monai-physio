@@ -55,6 +55,46 @@ def test_save_plots_matches_the_baseline(wall: bool, tmp_path: Path) -> None:
     )
 
 
+def test_saved_series_load_back(tmp_path: Path) -> None:
+    """load_series returns the series save_series wrote, outlets nested."""
+    result = synthetic_result(wall=True)
+    visualize = AortaVisualizeFlow()
+    series = visualize.load_series(
+        visualize.save_series(result, str(tmp_path))["steps"]
+    )
+    assert set(series) == set(result["series"])
+    for key, values in result["series"].items():
+        if isinstance(values, dict):
+            assert set(series[key]) == set(values)
+            for name, array in values.items():
+                np.testing.assert_array_equal(series[key][name], array)
+        else:
+            np.testing.assert_array_equal(series[key], values)
+
+
+def test_overlay_plot_matches_the_baseline(tmp_path: Path) -> None:
+    """The last beat of two results, one line style each."""
+    rigid = synthetic_result(wall=False)["series"]
+    shifted = {
+        **rigid,
+        "root_pressure_pa": 1.05 * rigid["root_pressure_pa"],
+        "outlet_flow_m3_s": {
+            name: np.roll(flow, 2) for name, flow in rigid["outlet_flow_m3_s"].items()
+        },
+    }
+    name = "overlay.png"
+    AortaVisualizeFlow().save_overlay_plot(
+        {"NS": rigid, "LB": shifted}, 1.0, str(tmp_path / name)
+    )
+    checks = ProcessTests(class_name="aorta_visualize_flow", results_dir=tmp_path)
+    assert checks.compare_result_to_baseline_image(
+        name,
+        per_pixel_absolute_error_tol=PX_TOL,
+        max_number_of_pixels_above_tol=MAX_PX,
+        total_absolute_error_tol=float("inf"),
+    )
+
+
 def test_int32_mesh_above_46340_vertices_reopens_in_the_viewer(tmp_path: Path) -> None:
     """Edge keys of a large int32 mesh do not overflow when saved and reopened."""
     rng = np.random.default_rng(0)

@@ -255,6 +255,12 @@ second run is cheap and later tutorials pick up earlier results automatically.
        <p>Couple the lattice-Boltzmann blood of Tutorial 22 to the elastic wall of Tutorial 21.</p>
        <span class="mphysio-card__meta">Tutorial 13 output</span>
      </a>
+     <a class="mphysio-card" href="#tutorial-24-navier-stokes-against-lattice-boltzmann-in-the-tutorial-13-aorta">
+       <span class="mphysio-card__number">24</span>
+       <h2>Navier-Stokes Against Lattice Boltzmann in the Tutorial 13 Aorta</h2>
+       <p>Compare the two solvers' pressures, flows, fields and wall motion, and measure their speed and memory.</p>
+       <span class="mphysio-card__meta">Tutorials 20-23 output</span>
+     </a>
    </section>
 
 Recommended Run Order
@@ -314,6 +320,8 @@ or physics-informed cardiac motion and stress end-to-end on their own.
     summary with Tutorial 20's when that has run.
 21. **Tutorial 23** - after Tutorial 13, as Tutorial 19; it compares its
     summary with Tutorials 21 and 22 when they have run.
+22. **Tutorial 24** - after Tutorials 20-23, run on the same GPU, whose
+    outputs it compares.
 
 Tutorial 00 (Lung Demo): Predict Lung Motion From a Single Chest CT
 ====================================================================
@@ -2414,6 +2422,67 @@ Adapt to your data
    As for Tutorials 21 and 22. ``set_margin_mm`` must exceed the largest
    wall displacement; the run stops with an error if the wall moves
    farther.
+
+
+Tutorial 24: Navier-Stokes Against Lattice Boltzmann in the Tutorial 13 Aorta
+=============================================================================
+
+Script
+   ``tutorials/tutorial_24_compare_aorta_flow_ns_lb_chest_3d_ct.py``
+
+Workflow
+   Reads the outputs of Tutorials 20-23 and runs
+   :class:`~monai_physio.aorta.AortaWorkflowSimulateFlow3DLB` on coarser
+   lattices; :meth:`~monai_physio.aorta.AortaVisualizeFlow.save_overlay_plot`
+   overlays the pressures and flows.
+
+Dataset
+   The outputs of Tutorials 20, 21, 22 and 23, and Tutorial 13's aorta.
+
+Requirements
+   ``monai-physio[aorta]`` and a CUDA GPU. Run Tutorials 20-23 and this one
+   on the same GPU with nothing else running on it, so that their timings
+   compare. A few minutes.
+
+What it does
+   Compares each NS model with its LB counterpart (rigid: Tutorials 20 and
+   22; moving wall: 21 and 23): the last beat's root and outlet pressures
+   and outlet flows, pressure and speed along the centerline at peak
+   inflow, and the wall motion; the volume balance of every model; and
+   each solver's setup and stepping time, wall-clock per step, per
+   simulated millisecond and per beat (over the last beat, after two beats
+   of warm-up) and the GPU memory it held. The LB-over-NS speedup is
+   reported at the tutorial defaults and, for the rigid pair, at matched
+   agreement: the coarsest LB lattice whose root pressures and flow shares
+   reproduce the NS reference within 1 mmHg and 1 percentage point. NS is
+   the reference of the differences, but neither solver is converged. In a
+   reference run on an NVIDIA RTX PRO 6000 Blackwell (Max-Q workstation
+   edition), with rigid walls the LB root pressures were within 0.7 mmHg of
+   the NS ones (1.3 mmHg RMS over the beat) and the flow shares within 0.1
+   percentage points; with moving walls they were within 0.2 mmHg (0.6
+   mmHg RMS) and 0.2 percentage points, and the wall displacement at peak
+   inflow within 4.5% RMS. Every model's beat volume balance closed within
+   0.14%. Per simulated beat, rigid NS took 12.0 s and LB 5.2 s (2.3 times
+   faster), or 2.4 s on the 1.25 mm lattice that matches NS within the
+   tolerances (4.9 times); with moving walls NS took 787 s and LB 643 s
+   (1.2 times), because the wall solve that both share takes 92% of the LB
+   time. The rigid solvers held 4.3 and 0.13 GB of GPU memory, the
+   moving-wall ones 21.1 and 12.0 GB.
+
+Run
+   .. code-block:: bash
+
+      python tutorials/tutorial_24_compare_aorta_flow_ns_lb_chest_3d_ct.py
+
+Outputs
+   Under ``tutorials/output/tutorial_24_compare_aorta_flow_ns_lb_chest_3d_ct/``:
+   ``summary.json``, ``comparison_rigid.png``, ``comparison_fsi.png``,
+   ``centerline_peak_systole.png``, ``wall_displacement.png`` and
+   ``speed.png``.
+
+Adapt to your data
+   Run Tutorials 20-23 on your data first. ``MATCH_TOLERANCES`` and
+   ``LATTICE_LADDER_MM`` set the matched-agreement search.
 
 
 Where to Go Next

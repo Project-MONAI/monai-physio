@@ -91,6 +91,67 @@ class AortaVisualizeFlow(MONAIPhysioBase):
         fig.savefig(path, dpi=100)
         return path
 
+    def save_overlay_plot(
+        self,
+        series: Mapping[str, Mapping[str, Any]],
+        beat_s: float,
+        path: str,
+    ) -> str:
+        """Overlay the last beat of several results' pressures and flows.
+
+        The top panel shows each result's root and distal-outlet pressure,
+        the bottom one each outlet's flow: one color per outlet, one line
+        style per result.
+
+        Args:
+            series: Result label -> its ``result["series"]`` (or the same
+                keys read back from ``steps.npz``); the results share their
+                outlets.
+            beat_s: Beat duration in seconds.
+            path: PNG file to write (its directory is created if absent).
+
+        Returns:
+            *path*.
+        """
+        from matplotlib.figure import Figure
+
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        fig = Figure(figsize=(9.0, 7.0))
+        top, bottom = fig.subplots(2, 1, sharex=True)
+        styles = ("-", "--", ":", "-.")
+        for (label, values), style in zip(series.items(), styles):
+            times = np.asarray(values["times_s"])
+            shown = AortaWorkflowSimulateFlowBase._last_beat(times, beat_s)
+            for k, (name, pressure) in enumerate(
+                (
+                    ("root", values["root_pressure_pa"]),
+                    ("distal", values["outlet_pressure_pa"]["distal"]),
+                )
+            ):
+                top.plot(
+                    times[shown],
+                    np.asarray(pressure)[shown] / ProcessFlowBoundaries.MMHG_PA,
+                    color=f"C{k}",
+                    linestyle=style,
+                    label=f"{label} {name}",
+                )
+            for k, (name, flow) in enumerate(values["outlet_flow_m3_s"].items()):
+                bottom.plot(
+                    times[shown],
+                    np.asarray(flow)[shown] * 1e6,
+                    color=f"C{k}",
+                    linestyle=style,
+                    label=f"{label} {name}",
+                )
+        top.set_ylabel("Pressure (mmHg)")
+        top.legend(loc="upper right", fontsize="small")
+        bottom.set_ylabel("Outlet flow (mL/s)")
+        bottom.set_xlabel("Time (s)")
+        bottom.legend(loc="upper right", fontsize="small", ncol=2)
+        fig.tight_layout()
+        fig.savefig(path, dpi=100)
+        return path
+
     @staticmethod
     def _plot_wall(axis: Any, series: Mapping[str, Any], shown: np.ndarray) -> None:
         """Plot the lumen volume change and the largest wall displacement."""
@@ -141,6 +202,31 @@ class AortaVisualizeFlow(MONAIPhysioBase):
             self._save_json(result["run"], paths["run"])
         self._save_json(result["summary"], paths["summary"])
         return paths
+
+    @staticmethod
+    def load_series(path: str) -> dict[str, Any]:
+        """Read a ``steps.npz`` of :meth:`save_series` back into a series.
+
+        Returns:
+            The arrays of the file, with ``outlet_flow_m3_s`` and
+            ``outlet_pressure_pa`` as outlet name -> array again.
+        """
+        series: dict[str, Any] = {"outlet_flow_m3_s": {}, "outlet_pressure_pa": {}}
+        with np.load(path) as steps:
+            for key in steps.files:
+                nested = next(
+                    (
+                        name
+                        for name in ("outlet_flow_m3_s", "outlet_pressure_pa")
+                        if key.startswith(f"{name}_")
+                    ),
+                    None,
+                )
+                if nested is None:
+                    series[key] = steps[key]
+                else:
+                    series[nested][key[len(nested) + 1 :]] = steps[key]
+        return series
 
     @staticmethod
     def _save_json(data: Any, path: str) -> None:
