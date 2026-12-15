@@ -49,7 +49,7 @@ is one command line, started detached so the host stays responsive:
    import subprocess
 
    subprocess.Popen(
-       [viewer_python, "-m", "monai_physio.cli.view", "usd", usd_path],
+       [viewer_python, "-m", "monai_physio.cli.view", usd_path],
        creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,  # Windows only
    )
 
