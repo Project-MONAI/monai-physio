@@ -27,11 +27,14 @@ NS (``...NS``, ``*_ns.py``) for Navier-Stokes models, and LB (``...LB``,
 - :class:`AortaWorkflowSimulateFlow3DBase` - what the 3D flow workflows
   share, whatever their solver.
 - :class:`AortaWorkflowSimulateFlow3DNS` - rigid-wall 3D flow (Tutorial 20).
+- :class:`AortaWorkflowSimulateFlow3DLB` - rigid-wall 3D lattice-Boltzmann
+  flow (Tutorial 22).
 - :class:`AortaWorkflowSimulateFlowFSINS` - 3D flow with a moving wall
   (Tutorial 21).
 - :class:`AortaVisualizeFlow` - pressure and flow plots, series and summary
   files of any workflow result.
 - :class:`AortaVisualizeFlowNS` - the files of the NS workflow results.
+- :class:`AortaVisualizeFlowLB` - the files of the LB workflow results.
 
 The workflows write no files; the visualize classes do.
 """
@@ -48,9 +51,11 @@ from .flow_parameters import AortaFlowParameters
 from .process_flow import AortaProcessFlow
 from .process_geometry import AortaProcessGeometry
 from .visualize_flow import AortaVisualizeFlow
+from .visualize_flow_lb import AortaVisualizeFlowLB
 from .visualize_flow_ns import AortaVisualizeFlowNS
 from .workflow_simulate_flow_1d_ns import AortaWorkflowSimulateFlow1DNS
 from .workflow_simulate_flow_3d_base import AortaWorkflowSimulateFlow3DBase
+from .workflow_simulate_flow_3d_lb import AortaWorkflowSimulateFlow3DLB
 from .workflow_simulate_flow_3d_ns import AortaWorkflowSimulateFlow3DNS
 from .workflow_simulate_flow_base import AortaWorkflowSimulateFlowBase
 from .workflow_simulate_flow_fsi_ns import AortaWorkflowSimulateFlowFSINS
@@ -60,9 +65,11 @@ __all__ = [
     "AortaProcessFlow",
     "AortaProcessGeometry",
     "AortaVisualizeFlow",
+    "AortaVisualizeFlowLB",
     "AortaVisualizeFlowNS",
     "AortaWorkflowSimulateFlow1DNS",
     "AortaWorkflowSimulateFlow3DBase",
+    "AortaWorkflowSimulateFlow3DLB",
     "AortaWorkflowSimulateFlow3DNS",
     "AortaWorkflowSimulateFlowBase",
     "AortaWorkflowSimulateFlowFSINS",

@@ -243,6 +243,12 @@ second run is cheap and later tutorials pick up earlier results automatically.
        <p>Couple the 3D flow to an elastic aortic wall and measure its bulge, distensibility and pulse-wave speed.</p>
        <span class="mphysio-card__meta">Tutorial 13 output</span>
      </a>
+     <a class="mphysio-card" href="#tutorial-22-3d-rigid-wall-lattice-boltzmann-blood-flow-in-the-tutorial-13-aorta">
+       <span class="mphysio-card__number">22</span>
+       <h2>3D Rigid-Wall Lattice-Boltzmann Blood Flow in the Tutorial 13 Aorta</h2>
+       <p>Repeat the 3D rigid-wall flow with a mesh-free lattice-Boltzmann solver and compare it with Tutorial 20.</p>
+       <span class="mphysio-card__meta">Tutorial 13 output</span>
+     </a>
    </section>
 
 Recommended Run Order
@@ -298,6 +304,8 @@ or physics-informed cardiac motion and stress end-to-end on their own.
     summary with Tutorial 19's when that has run.
 19. **Tutorial 21** - after Tutorial 13, as Tutorial 19; it compares its
     summary with Tutorials 19 and 20 when they have run.
+20. **Tutorial 22** - after Tutorial 13, as Tutorial 19; it compares its
+    summary with Tutorial 20's when that has run.
 
 Tutorial 00 (Lung Demo): Predict Lung Motion From a Single Chest CT
 ====================================================================
@@ -2258,6 +2266,66 @@ Adapt to your data
    ``poisson_ratio``, ``wall_thickness_mm``, ``tether_stiffness_pa_m``).
    ``spacing_mm`` sets the mesh size and so the run time, which grows about
    as its inverse cube.
+
+
+Tutorial 22: 3D Rigid-Wall Lattice-Boltzmann Blood Flow in the Tutorial 13 Aorta
+=================================================================================
+
+Script
+   ``tutorials/tutorial_22_simulate_aorta_flow_3d_lb_chest_3d_ct.py``
+
+Workflow
+   :class:`~monai_physio.aorta.AortaWorkflowSimulateFlow3DLB`, which prepares
+   the aorta with :class:`~monai_physio.aorta.AortaProcessGeometry` and
+   solves the flow with :class:`~monai_physio.WarpFlowLB`, with parameters
+   from :class:`~monai_physio.aorta.AortaFlowParameters`;
+   :class:`~monai_physio.VisualizeFlowFieldsLB` renders the result.
+
+Dataset
+   Tutorial 13 output, as Tutorial 19, with its reference LV volume curve
+   when run as a test. Tutorial 20's ``summary.json`` is compared when
+   present.
+
+Requirements
+   ``monai-physio[aorta]`` and a CUDA GPU. About a minute.
+
+What it does
+   Uses the patient inputs, inflow and outlets of Tutorial 20, fills the
+   closed lumen surface with a 1 mm D3Q19 lattice aligned with the CT axes
+   and steps weakly compressible lattice-Boltzmann flow on the GPU for three
+   beats, recording every millisecond. Each lattice link that crosses the
+   surface finds the wall or port triangle it crosses: interpolated
+   bounce-back at the wall, a blunt root profile whose lattice flux is the
+   inflow, and at every outlet a Windkessel advanced every lattice step.
+   The lattice blood is slightly compressible (20 m/s artificial sound
+   speed); the outlet calibration counts its compliance, about 4% of the
+   total, in front of the outlets. It saves the last beat's fields, renders
+   pressure and speed at peak inflow as Tutorial 20 does, records the beat's
+   pressure and speed as movies and prints the differences from Tutorial
+   20. In a reference run the root pressures were within 0.7 mmHg of
+   Tutorial 20's, the flow shares within 0.1 percentage points and the peak
+   arch speed 0.72 against 0.70 m/s. The wall does not move, and time and
+   lattice convergence are not established.
+
+Run
+   .. code-block:: bash
+
+      python tutorials/tutorial_22_simulate_aorta_flow_3d_lb_chest_3d_ct.py
+
+Outputs
+   Under ``tutorials/output/tutorial_22_simulate_aorta_flow_3d_lb_chest_3d_ct/``:
+   a :class:`~monai_physio.VisualizeFlowFieldsLB` results folder
+   (``lattice.npz``, ``time.npz``, ``velocity_m_s.npy``,
+   ``pressure_pa.npy``), ``steps.npz``, ``run.json``, ``summary.json``,
+   ``inflow.json``, ``comparison_ns.json``, ``pressure_flow.png``,
+   ``peak_systole_pressure.png``, ``peak_systole_speed.png``,
+   ``pressure_last_beat.mp4`` and ``velocity_last_beat.mp4``.
+
+Adapt to your data
+   As for Tutorial 19. ``lattice_spacing_mm`` sets the lattice and so the
+   run time, which grows about as its inverse fourth power at a fixed sound
+   speed; ``set_sound_speed_m_s`` trades the Mach number and lattice
+   compliance against the run time.
 
 
 Where to Go Next

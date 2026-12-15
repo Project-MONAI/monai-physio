@@ -364,7 +364,7 @@ class AortaWorkflowSimulateFlow3DBase(AortaWorkflowSimulateFlowBase):
             tic = time.perf_counter()
             step = stepper.step(float(inlet))
             if not np.isfinite(step["residual"]):
-                raise RuntimeError(f"Linear solve diverged at step {index}: {step}")
+                raise RuntimeError(f"The solver diverged at step {index}: {step}")
             pressure = fluid.pressure()
             series["step_seconds"][index] = time.perf_counter() - tic
             for key, (step_key, _) in self.STEP_KEYS.items():

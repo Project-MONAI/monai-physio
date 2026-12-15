@@ -21,8 +21,8 @@ link inside the fluid; the triangle's region selects the condition:
 - inlet: velocity bounce-back with a blunt profile, whose discrete mass flux
   is exactly the prescribed inflow;
 - outlet: anti-bounce-back with the pressure of the outlet's three-element
-  Windkessel, advanced on the GPU every lattice step with the outflow of the
-  step before.
+  Windkessel, advanced implicitly with its outflow on the GPU every lattice
+  step, behind a viscosity sponge (see :meth:`WarpFlowLB._relaxation`).
 
 One call of :meth:`WarpFlowLB.step` advances an even number of lattice
 steps that make up ``dt``; they run as one CUDA graph. The lattice time step
@@ -40,6 +40,7 @@ from typing import Any, ClassVar
 
 import numpy as np
 import warp as wp
+from scipy.spatial import cKDTree
 
 from .process_flow_boundaries import Windkessel
 from .warp_flow_base import WarpFlowBase
@@ -72,6 +73,8 @@ VELOCITIES = np.array(
 )
 WEIGHTS = np.array([1 / 3] + [1 / 18] * 6 + [1 / 36] * 12)
 OPPOSITE = np.array([0] + [i + 1 if i % 2 else i - 1 for i in range(1, 19)])
+
+wp.set_module_options({"max_unroll": 19})
 
 # Link kinds of :func:`stream_collide`.
 WALL = wp.constant(0)
@@ -267,7 +270,7 @@ def stream_collide(
     velocities: wp.array(dtype=wp.vec3),  # type: ignore[valid-type]
     weights: wp.array(dtype=wp.float32),  # type: ignore[valid-type]
     opposite: wp.array(dtype=wp.int32),  # type: ignore[valid-type]
-    tau: float,
+    relaxation: wp.array(dtype=wp.float32),  # type: ignore[valid-type]
     smagorinsky: float,
     rho: wp.array(dtype=wp.float32),  # type: ignore[valid-type]
     velocity: wp.array(dtype=wp.vec3),  # type: ignore[valid-type]
@@ -353,10 +356,11 @@ def stream_collide(
         pxx * pxx + pyy * pyy + pzz * pzz + 2.0 * (pxy * pxy + pxz * pxz + pyz * pyz)
     )
     # Smagorinsky: tau_eff solves the eddy viscosity's quadratic (Hou 1996).
-    relaxation = 0.5 * (
+    tau = relaxation[node]
+    eddy = 0.5 * (
         tau + wp.sqrt(tau * tau + 18.0 * 1.41421356 * smagorinsky**2.0 * norm)
     )
-    keep = 1.0 - 1.0 / relaxation
+    keep = 1.0 - 1.0 / eddy
     trace = (pxx + pyy + pzz) / 3.0
     for i in range(19):
         c = velocities[i]
@@ -442,8 +446,8 @@ class WarpFlowLB(WarpFlowBase):
 
     #: Bytes of GPU memory per fluid node: two population sets, neighbor,
     #: crossing fraction and triangle tables (19 entries each) and the
-    #: density, velocity and inlet profile.
-    NODE_BYTES: ClassVar[int] = 19 * 4 * 5 + 4 + 12 + 12
+    #: collision flag, relaxation time, density, velocity and inlet profile.
+    NODE_BYTES: ClassVar[int] = 19 * 4 * 5 + 4 + 4 + 4 + 12 + 12
     #: Bytes per node of the dense grid while the lattice is built.
     GRID_BYTES: ClassVar[int] = 8
 
@@ -462,6 +466,8 @@ class WarpFlowLB(WarpFlowBase):
         sound_speed: float = 20.0,
         smagorinsky: float = 0.1,
         blunt_fraction: float = 0.2,
+        sponge_width: float = 3e-3,
+        sponge_relaxation: float = 0.52,
         memory_limit_gb: float = 12.0,
     ) -> None:
         """Build the lattice, its links and the boundary data, at rest.
@@ -484,6 +490,9 @@ class WarpFlowLB(WarpFlowBase):
                 viscosity).
             blunt_fraction: The inlet speed rises linearly from the wall over
                 this fraction of the inlet's equivalent radius, then is flat.
+            sponge_width: Width in m of the outlet sponges (0 for none).
+            sponge_relaxation: Relaxation time at the outlets; it falls
+                quadratically to the fluid's over *sponge_width*.
             memory_limit_gb: Largest GPU memory the lattice may take.
 
         Raises:
@@ -502,7 +511,7 @@ class WarpFlowLB(WarpFlowBase):
         self.dt, self.spacing, self.density = float(dt), float(spacing), float(density)
         self.viscosity, self.outlets = float(viscosity), outlets
         self.inlet_region = int(inlet_region)
-        self.substeps = 2 * int(np.ceil(dt * np.sqrt(3) * sound_speed / spacing / 2))
+        self.substeps = self.lattice_substeps(dt, spacing, sound_speed)
         self.lattice_dt = self.dt / self.substeps
         self.sound_speed = self.spacing / (np.sqrt(3) * self.lattice_dt)
         self.speed_unit = self.spacing / self.lattice_dt
@@ -584,6 +593,9 @@ class WarpFlowLB(WarpFlowBase):
             self._inlet_profile(points, faces, regions, blunt_fraction), dtype=wp.vec3
         )
         self._classify_links(face_slots)
+        self.relaxation = wp.array(
+            self._relaxation(sponge_width, sponge_relaxation), dtype=wp.float32
+        )
         self.rcr = wp.array(
             np.array([self._rcr(outlets[region]) for region in sorted(outlets)]),
             dtype=wp.vec3d,
@@ -618,6 +630,49 @@ class WarpFlowLB(WarpFlowBase):
             self.sound_speed,
             time.perf_counter() - started,
         )
+
+    @staticmethod
+    def lattice_substeps(dt: float, spacing: float, sound_speed: float) -> int:
+        """Return the even number of lattice steps in *dt*.
+
+        The fewest that keep the lattice sound speed
+        ``spacing / (sqrt(3) lattice_dt)`` at or above *sound_speed*.
+        """
+        return 2 * int(np.ceil(dt * np.sqrt(3) * sound_speed / spacing / 2))
+
+    def port_weights(self, region: int) -> np.ndarray:
+        """Return per-node weights of a port's crossing links, summing to one.
+
+        A node's weight is the sum of the lattice weights ``w_i`` of its
+        links that cross the port, which approximates the port area it
+        borders; the weighted mean of a nodal field is its mean over the
+        nodes half a spacing inside the port.
+        """
+        slot = self.ports.index(region)
+        crossing = (self.neighbor.numpy() < 0) & (
+            self.face_slot.numpy()[self.face.numpy()] == slot
+        )
+        weights = WEIGHTS @ crossing
+        return np.asarray(weights / weights.sum(), dtype=np.float64)
+
+    def _relaxation(self, width: float, outlet: float) -> np.ndarray:
+        """Return each node's relaxation time with the outlet sponges.
+
+        Backflow through an outlet carries vortices in, which grow at
+        relaxation times near 1/2 and have diverged at the outlets of narrow
+        arches. Within *width* of an outlet's crossing links the relaxation
+        time rises quadratically, as the distance falls, to *outlet* (never
+        below the fluid's). The sponge viscosity ``(tau - 1/2) / 3`` lattice
+        units is proportional to the spacing at a fixed sound speed, so it
+        vanishes as the lattice is refined.
+        """
+        relaxation = np.full(self.n, self.tau, dtype=np.float32)
+        if width > 0:
+            outlet_nodes = self.node_points[np.unique(self.link_node.numpy())]
+            distance = cKDTree(outlet_nodes).query(self.node_points)[0]
+            ramp = np.clip(1 - distance / width, 0, 1) ** 2
+            relaxation = np.maximum(relaxation, self.tau + (outlet - self.tau) * ramp)
+        return np.asarray(relaxation, dtype=np.float32)
 
     def _check_memory(self, size: int, memory_limit_gb: float) -> None:
         """Raise ValueError if *size* bytes exceed the memory limit."""
@@ -807,7 +862,7 @@ class WarpFlowLB(WarpFlowBase):
                         self.velocities,
                         self.weights,
                         self.opposite,
-                        self.tau,
+                        self.relaxation,
                         self.smagorinsky,
                         self.rho,
                         self.u,

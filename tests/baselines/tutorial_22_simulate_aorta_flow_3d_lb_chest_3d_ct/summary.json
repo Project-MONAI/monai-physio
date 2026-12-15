@@ -1,0 +1,35 @@
+{
+  "heart_rate_bpm": 60.0,
+  "input_systolic_mmhg": 112.0,
+  "input_diastolic_mmhg": 78.0,
+  "input_mean_mmhg": 89.33333333333333,
+  "outlet_total_resistance_pa_s_m3": 388413085.1037572,
+  "outlet_total_compliance_m3_pa": 7.18685131046031e-09,
+  "root_systolic_mmhg": 113.24166644270542,
+  "root_diastolic_mmhg": 78.40967727268072,
+  "root_mean_mmhg": 92.36987942668976,
+  "root_pulse_pressure_mmhg": 34.8319891700247,
+  "root_to_distal_max_mmhg": 9.746447105573779,
+  "root_to_distal_min_mmhg": -7.463312900999085,
+  "mean_pressure_change_mmhg": 0.01390779688885857,
+  "peak_inflow_ml_s": 132.05746886506796,
+  "stroke_volume_ml": 31.499999999999986,
+  "cardiac_output_l_min": 1.889999999999999,
+  "outlet_flow_shares": {
+    "distal": 0.7352971902559384,
+    "bct": 0.1800030879533431,
+    "lsa": 0.08469850616004973
+  },
+  "outlet_stroke_volume_ml": {
+    "distal": 23.16186149306205,
+    "bct": 5.670097270530306,
+    "lsa": 2.6680029440415653
+  },
+  "peak_speed_m_s": 0.9436885299634094,
+  "peak_speed_away_from_outlets_m_s": 0.7819050712746906,
+  "speed_99_9_percentile_m_s": 0.6494119138232113,
+  "root_peak_reynolds": 1823.5687046047751,
+  "max_net_port_flow_relative": 0.06322386629534059,
+  "max_mach": 0.045453637197759286,
+  "max_mass_residual": 0.00017334351601012846
+}
