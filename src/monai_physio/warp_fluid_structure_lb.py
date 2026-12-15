@@ -3,14 +3,15 @@
 :class:`WarpFluidStructureLB` couples :class:`WarpFlowLB` to a
 :class:`WarpHyperelasticWall` whose inner surface vertices are the lumen
 surface's wall vertices. Each time step moves the lattice's wall once, to
-the predicted wall displacement, and then iterates Dirichlet-Neumann as
-:class:`WarpFluidStructureNS` does: the blood takes the wall velocity, the
-wall takes the blood pressure, and the interface quasi-Newton method IQN-ILS
-updates the interface displacement.
+the wall's position at the start of the step, and then iterates
+Dirichlet-Neumann as :class:`WarpFluidStructureNS` does: the blood takes the
+wall velocity, the wall takes the blood pressure, and the interface
+quasi-Newton method IQN-ILS updates the interface displacement.
 """
 
 from __future__ import annotations
 
+import time
 from typing import Any, Optional
 
 import numpy as np
@@ -31,15 +32,15 @@ class WarpFluidStructureLB(MONAIPhysioBase):
     The wall is prestressed so that the given geometry is its equilibrium at
     ``reference_pressure`` (uniform on the interface). Each :meth:`step`:
 
-    1. predicts the interface displacement by linear extrapolation and moves
-       the lattice's wall there (once per step; ports stay fixed, so wall
-       vertices on a port's rim must be clamped);
+    1. moves the lattice's wall to the wall's current position (ports stay
+       fixed, so wall vertices on a port's rim must be clamped) and
+       predicts the interface displacement by linear extrapolation;
     2. repeats until the interface displacement converges: blood step with
-       the wall velocity of the current guess, wall solve under the blood
+       the wall velocity that reaches the guess, wall solve under the blood
        pressure, quasi-Newton update of the guess. Every repeat restarts the
        blood from its state at the start of the step.
 
-    The wall load is the blood pressure on each wall triangle of the moved
+    The wall load is the blood pressure on each wall triangle of the lattice
     surface, the inverse-distance mean over the fluid nodes among the
     ``neighbors`` lattice nodes nearest its centroid; the viscous traction,
     small against the pressure in large arteries, is left out. The
@@ -58,6 +59,16 @@ class WarpFluidStructureLB(MONAIPhysioBase):
     velocity that the blood sees ramps over each step
     (:meth:`WarpFlowLB.set_wall_velocity`), so that a change of the guess
     does not ring the lattice.
+
+    **Wall position.** The lattice wall lags the wall by one step: the
+    blood sees the step's motion only through the wall velocity. Nodes that
+    the moved wall uncovers or covers gain or lose a whole node of blood,
+    so the lattice wall follows neither the prediction, as the mesh of
+    :class:`WarpFluidStructureNS` does, nor every guess. The extrapolated
+    prediction triples a displacement that alternates every step, and in a
+    development run on the Tutorial 23 aorta such a mode grew after valve
+    closure; moving with every guess makes the blood's response jump with
+    the guess, and the quasi-Newton iteration stalls.
     """
 
     def __init__(
@@ -167,19 +178,21 @@ class WarpFluidStructureLB(MONAIPhysioBase):
             whether the interface converged, the relative and the RMS (m)
             residual of the kept iterate, the summed wall Newton iterations,
             the wall tangent refactorizations, the interface displacement
-            extremes in m, and the lumen volume in m^3 and its rate of change
-            in m^3/s.
+            extremes in m, the lumen volume in m^3 that the wall encloses
+            at the end of the step and its rate of change
+            in m^3/s, and the wall-clock seconds of the blood
+            (``lattice_seconds``: moving the wall, restoring and stepping the
+            lattice) and of the wall (``wall_seconds``: its load and solves).
         """
         fluid, wall, dt = self.fluid, self.wall, self.fluid.dt
+        tic = time.perf_counter()
         current = wall.displacement()[self.interface]
         guess = 2 * current - self.previous
-        self.surface = self.surface_points(guess)
+        self.surface = self.surface_points(current)
         fluid.move(self.surface)
-        volume = ProcessVolumetricMesh.enclosed_volume(
-            self.surface, fluid.surface_faces
-        )
         start = fluid.state()
         velocity = np.zeros_like(self.surface)
+        lattice_seconds, wall_seconds = time.perf_counter() - tic, 0.0
         self.step_count += 1
         self.columns = [c for c in self.columns if c[2] >= self.step_count - self.reuse]
         last: Optional[tuple[torch.Tensor, torch.Tensor]] = None
@@ -188,12 +201,16 @@ class WarpFluidStructureLB(MONAIPhysioBase):
         for iteration in range(1, self.max_iterations + 2):
             if iteration > self.max_iterations:
                 self.columns, guess = [], best[1]
+            tic = time.perf_counter()
             if iteration > 1:
                 fluid.restore(start)
             velocity[self.vertices] = (guess - current) / dt
             fluid.set_wall_velocity(velocity[fluid.surface_faces].mean(axis=1))
             result = fluid.step(inlet_flow)
+            lattice_seconds += time.perf_counter() - tic
+            tic = time.perf_counter()
             solid = wall.solve(self.wall_load())
+            wall_seconds += time.perf_counter() - tic
             newton += solid["iterations"]
             updates += solid["tangent_updates"]
             response = wall.displacement()[self.interface]
@@ -227,6 +244,9 @@ class WarpFluidStructureLB(MONAIPhysioBase):
             raise RuntimeError("Coupled step diverged")
         self.previous = current
         magnitude = np.linalg.norm(response, axis=1)
+        volume = ProcessVolumetricMesh.enclosed_volume(
+            self.surface_points(response), fluid.surface_faces
+        )
         volume_rate = (volume - self.volume) / dt
         self.volume = volume
         return {
@@ -241,6 +261,8 @@ class WarpFluidStructureLB(MONAIPhysioBase):
             "mean_displacement_m": float(magnitude.mean()),
             "volume_m3": volume,
             "volume_rate_m3_s": volume_rate,
+            "lattice_seconds": lattice_seconds,
+            "wall_seconds": wall_seconds,
         }
 
     def close(self) -> None:
