@@ -97,6 +97,7 @@ from .warp_cudss_factor import WarpCuDssFactor
 from .warp_flow_base import WarpFlowBase
 from .warp_flow_lb import WarpFlowLB
 from .warp_flow_ns import WarpFlowNS
+from .warp_fluid_structure_lb import WarpFluidStructureLB
 from .warp_fluid_structure_ns import WarpFluidStructureNS
 from .warp_hyperelastic_wall import WarpHyperelasticWall
 from .workflow_convert_image_to_usd import WorkflowConvertImageToUSD
@@ -177,6 +178,7 @@ __all__ = [
     "WarpFlowBase",
     "WarpFlowLB",
     "WarpFlowNS",
+    "WarpFluidStructureLB",
     "WarpFluidStructureNS",
     "WarpHyperelasticWall",
     "Windkessel",

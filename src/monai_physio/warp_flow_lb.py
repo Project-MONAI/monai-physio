@@ -24,6 +24,10 @@ link inside the fluid; the triangle's region selects the condition:
   Windkessel, advanced implicitly with its outflow on the GPU every lattice
   step, behind a viscosity sponge (see :meth:`WarpFlowLB._relaxation`).
 
+A moving wall (:meth:`WarpFlowLB.move`) changes which lattice nodes are
+fluid; nodes that the wall uncovers are refilled at the equilibrium of their
+neighbors' mean density and velocity, as in Lallemand and Luo (2003).
+
 One call of :meth:`WarpFlowLB.step` advances an even number of lattice
 steps that make up ``dt``; they run as one CUDA graph. The lattice time step
 follows from an artificial sound speed: the lattice is weakly compressible,
@@ -82,79 +86,6 @@ INLET = wp.constant(1)
 OUTLET = wp.constant(2)
 
 
-@wp.kernel
-def classify_nodes(
-    mesh: wp.uint64,
-    origin: wp.vec3,
-    spacing: float,
-    shape: wp.vec3i,
-    inside: wp.array(dtype=wp.int32),  # type: ignore[valid-type]
-) -> None:
-    """Flag the grid nodes inside the closed surface (winding number)."""
-    index = int(wp.tid())  # type: ignore[arg-type]
-    i = index // (shape[1] * shape[2])  # type: ignore[index]
-    j = (index // shape[2]) % shape[1]  # type: ignore[index]
-    k = index % shape[2]  # type: ignore[index]
-    point = origin + spacing * wp.vec3(float(i), float(j), float(k))
-    query = wp.mesh_query_point_sign_winding_number(mesh, point, 1.0e6, 2.0, 0.5)  # type: ignore[arg-type]
-    if query.result and query.sign < 0.0:  # type: ignore[attr-defined]
-        inside[index] = 1
-
-
-@wp.kernel
-def build_links(
-    mesh: wp.uint64,
-    nodes: wp.array(dtype=wp.vec3i),  # type: ignore[valid-type]
-    dense: wp.array3d(dtype=wp.int32),  # type: ignore[valid-type]
-    origin: wp.vec3,
-    spacing: float,
-    velocities: wp.array(dtype=wp.vec3i),  # type: ignore[valid-type]
-    neighbor: wp.array2d(dtype=wp.int32),  # type: ignore[valid-type]
-    fraction: wp.array2d(dtype=wp.float32),  # type: ignore[valid-type]
-    face: wp.array2d(dtype=wp.int32),  # type: ignore[valid-type]
-) -> None:
-    """Find each node's upstream neighbor ``x - c_i`` or its boundary crossing.
-
-    A crossing link stores the surface triangle hit on the way from ``x``
-    toward ``x - c_i`` and the fraction ``q`` of the link inside the fluid.
-    """
-    direction, node = wp.tid()  # type: ignore[misc]
-    source = nodes[node] - velocities[direction]
-    shape = wp.vec3i(dense.shape[0], dense.shape[1], dense.shape[2])
-    upstream = wp.int32(-1)
-    if (
-        source[0] >= 0
-        and source[1] >= 0
-        and source[2] >= 0
-        and source[0] < shape[0]  # type: ignore[index]
-        and source[1] < shape[1]  # type: ignore[index]
-        and source[2] < shape[2]  # type: ignore[index]
-    ):
-        upstream = dense[source[0], source[1], source[2]]
-    neighbor[direction, node] = upstream
-    if upstream >= 0 or direction == 0:
-        return
-    position = nodes[node]
-    point = origin + spacing * wp.vec3(
-        float(position[0]), float(position[1]), float(position[2])
-    )
-    step = -spacing * wp.vec3(
-        float(velocities[direction][0]),
-        float(velocities[direction][1]),
-        float(velocities[direction][2]),
-    )
-    length = wp.length(step)  # type: ignore[call-overload]
-    ray = wp.mesh_query_ray(mesh, point, step / length, length)  # type: ignore[arg-type]
-    if ray.result:  # type: ignore[attr-defined]
-        face[direction, node] = ray.face  # type: ignore[attr-defined]
-        fraction[direction, node] = wp.clamp(ray.t / length, 1.0e-3, 1.0)  # type: ignore[attr-defined]
-    else:
-        # The node lies on the surface within round-off of the inside test.
-        nearest = wp.mesh_query_point_no_sign(mesh, point, length)  # type: ignore[arg-type]
-        face[direction, node] = nearest.face  # type: ignore[attr-defined]
-        fraction[direction, node] = 0.5
-
-
 @wp.func
 def equilibrium(
     weight: wp.float32, rho: wp.float32, velocity: wp.vec3, direction: wp.vec3
@@ -167,6 +98,214 @@ def equilibrium(
         + 4.5 * projection * projection
         - 1.5 * wp.dot(velocity, velocity)
     )
+
+
+@wp.func
+def inside_surface(mesh: wp.uint64, point: wp.vec3) -> bool:
+    """Whether *point* lies inside the closed surface *mesh*."""
+    query = wp.mesh_query_point_sign_winding_number(mesh, point, 1.0e6, 2.0, 0.5)
+    return query.result and query.sign < 0.0  # type: ignore[attr-defined,no-any-return]
+
+
+@wp.kernel
+def classify_nodes(
+    mesh: wp.uint64,
+    wall: wp.uint64,
+    margin: float,
+    origin: wp.vec3,
+    spacing: float,
+    shape: wp.vec3i,
+    kind: wp.array(dtype=wp.int32),  # type: ignore[valid-type]
+) -> None:
+    """Mark grid nodes inside the surface 1, and others within *margin* of
+    the *wall* triangles 2."""
+    index = int(wp.tid())  # type: ignore[arg-type]
+    i = index // (shape[1] * shape[2])  # type: ignore[index]
+    j = (index // shape[2]) % shape[1]  # type: ignore[index]
+    k = index % shape[2]  # type: ignore[index]
+    point = origin + spacing * wp.vec3(float(i), float(j), float(k))
+    if inside_surface(mesh, point):  # type: ignore[arg-type]
+        kind[index] = 1
+    elif wp.mesh_query_point_no_sign(wall, point, margin).result:  # type: ignore[arg-type,attr-defined]
+        kind[index] = 2
+
+
+@wp.kernel
+def connect_nodes(
+    nodes: wp.array(dtype=wp.vec3i),  # type: ignore[valid-type]
+    dense: wp.array3d(dtype=wp.int32),  # type: ignore[valid-type]
+    velocities: wp.array(dtype=wp.vec3i),  # type: ignore[valid-type]
+    lattice_neighbor: wp.array2d(dtype=wp.int32),  # type: ignore[valid-type]
+) -> None:
+    """Find each lattice node's upstream lattice node ``x - c_i`` (or -1)."""
+    direction, node = wp.tid()  # type: ignore[misc]
+    source = nodes[node] - velocities[direction]
+    upstream = wp.int32(-1)
+    if (
+        source[0] >= 0
+        and source[1] >= 0
+        and source[2] >= 0
+        and source[0] < dense.shape[0]
+        and source[1] < dense.shape[1]
+        and source[2] < dense.shape[2]
+    ):
+        upstream = dense[source[0], source[1], source[2]]
+    lattice_neighbor[direction, node] = upstream
+
+
+@wp.kernel
+def link_nodes(
+    mesh: wp.uint64,
+    selected: wp.array(dtype=wp.int32),  # type: ignore[valid-type]
+    nodes: wp.array(dtype=wp.vec3i),  # type: ignore[valid-type]
+    origin: wp.vec3,
+    spacing: float,
+    velocities: wp.array(dtype=wp.vec3),  # type: ignore[valid-type]
+    lattice_neighbor: wp.array2d(dtype=wp.int32),  # type: ignore[valid-type]
+    fluid: wp.array(dtype=wp.int32),  # type: ignore[valid-type]
+    face_slot: wp.array(dtype=wp.int32),  # type: ignore[valid-type]
+    neighbor: wp.array2d(dtype=wp.int32),  # type: ignore[valid-type]
+    fraction: wp.array2d(dtype=wp.float32),  # type: ignore[valid-type]
+    face: wp.array2d(dtype=wp.int32),  # type: ignore[valid-type]
+    interpolated: wp.array(dtype=wp.int32),  # type: ignore[valid-type]
+) -> None:
+    """Link each selected fluid node to its upstream fluid nodes or the surface.
+
+    A link whose upstream node ``x - c_i`` is not a fluid node crosses the
+    surface: it stores the triangle hit on the way from ``x`` toward
+    ``x - c_i`` and the fraction ``q`` of the link inside the fluid. The
+    node's wall treatment follows (see :meth:`WarpFlowLB._link`).
+    """
+    node = selected[wp.tid()]
+    interpolated[node] = 0
+    if fluid[node] == 0:
+        return
+    position = nodes[node]
+    point = origin + spacing * wp.vec3(
+        float(position[0]), float(position[1]), float(position[2])
+    )
+    port = wp.int32(0)
+    wall = wp.int32(0)
+    for i in range(1, 19):
+        upstream = lattice_neighbor[i, node]
+        # Nested: Warp evaluates both operands of ``and``.
+        if upstream >= 0:  # noqa: SIM102
+            if fluid[upstream] != 0:
+                neighbor[i, node] = upstream
+                continue
+        neighbor[i, node] = -1
+        step = -spacing * velocities[i]
+        length = wp.length(step)
+        ray = wp.mesh_query_ray(mesh, point, step / length, length)  # type: ignore[arg-type]
+        if ray.result:  # type: ignore[attr-defined]
+            face[i, node] = ray.face  # type: ignore[attr-defined]
+            fraction[i, node] = wp.clamp(ray.t / length, 1.0e-3, 1.0)  # type: ignore[attr-defined]
+        else:
+            # The node lies on the surface within round-off of the inside test.
+            nearest = wp.mesh_query_point_no_sign(mesh, point, length)  # type: ignore[arg-type]
+            face[i, node] = nearest.face  # type: ignore[attr-defined]
+            fraction[i, node] = 0.5
+        if face_slot[face[i, node]] >= 0:
+            port = wp.int32(1)
+        else:
+            wall = wp.int32(1)
+    if port == 1:
+        for i in range(1, 19):
+            if neighbor[i, node] < 0 and face_slot[face[i, node]] < 0:
+                fraction[i, node] = 0.5
+    elif wall == 1:
+        interpolated[node] = 1
+
+
+@wp.kernel
+def reclassify_nodes(
+    mesh: wp.uint64,
+    selected: wp.array(dtype=wp.int32),  # type: ignore[valid-type]
+    nodes: wp.array(dtype=wp.vec3i),  # type: ignore[valid-type]
+    origin: wp.vec3,
+    spacing: float,
+    fluid: wp.array(dtype=wp.int32),  # type: ignore[valid-type]
+    lattice_neighbor: wp.array2d(dtype=wp.int32),  # type: ignore[valid-type]
+    velocities: wp.array(dtype=wp.vec3),  # type: ignore[valid-type]
+    weights: wp.array(dtype=wp.float32),  # type: ignore[valid-type]
+    rho: wp.array(dtype=wp.float32),  # type: ignore[valid-type]
+    velocity: wp.array(dtype=wp.vec3),  # type: ignore[valid-type]
+    populations: wp.array2d(dtype=wp.float32),  # type: ignore[valid-type]
+    next_fluid: wp.array(dtype=wp.int32),  # type: ignore[valid-type]
+    change: wp.array(dtype=wp.float64),  # type: ignore[valid-type]
+) -> None:
+    """Classify the selected nodes against the moved surface and refill.
+
+    A node that becomes fluid takes the equilibrium at the mean density and
+    velocity of its fluid lattice neighbors; a node that becomes solid drops
+    its populations. ``change`` collects the population sum gained.
+    """
+    node = selected[wp.tid()]
+    position = nodes[node]
+    point = origin + spacing * wp.vec3(
+        float(position[0]), float(position[1]), float(position[2])
+    )
+    now = wp.int32(0)
+    if inside_surface(mesh, point):  # type: ignore[arg-type]
+        now = wp.int32(1)
+    next_fluid[node] = now
+    if now == fluid[node]:
+        return
+    total = wp.float64(0.0)
+    if now == 1:
+        count = wp.float32(0.0)
+        density = wp.float32(0.0)
+        momentum = wp.vec3(0.0)
+        for i in range(1, 19):
+            upstream = lattice_neighbor[i, node]
+            if upstream >= 0:  # noqa: SIM102
+                if fluid[upstream] != 0:
+                    count += 1.0
+                    density += rho[upstream]
+                    momentum += velocity[upstream]
+        if count > 0.0:
+            density = density / count
+            momentum = momentum / count
+        rho[node] = density
+        velocity[node] = momentum
+        for i in range(19):
+            populations[i, node] = equilibrium(
+                weights[i], density, momentum, velocities[i]
+            )
+            total += wp.float64(populations[i, node])
+    else:
+        for i in range(19):
+            total -= wp.float64(populations[i, node])
+    wp.atomic_add(change, 0, total)
+
+
+@wp.kernel
+def wall_flux(
+    fluid: wp.array(dtype=wp.int32),  # type: ignore[valid-type]
+    neighbor: wp.array2d(dtype=wp.int32),  # type: ignore[valid-type]
+    face: wp.array2d(dtype=wp.int32),  # type: ignore[valid-type]
+    face_slot: wp.array(dtype=wp.int32),  # type: ignore[valid-type]
+    wall_velocity: wp.array(dtype=wp.vec3),  # type: ignore[valid-type]
+    velocities: wp.array(dtype=wp.vec3),  # type: ignore[valid-type]
+    weights: wp.array(dtype=wp.float32),  # type: ignore[valid-type]
+    total: wp.array(dtype=wp.float64),  # type: ignore[valid-type]
+) -> None:
+    """Sum the mass that the moving walls add per lattice step.
+
+    Every wall link adds its moving-wall term ``6 w_i c_i . u_w`` (see
+    :func:`stream_collide`).
+    """
+    node = wp.tid()
+    if fluid[node] == 0:
+        return
+    part = wp.float32(0.0)
+    for i in range(1, 19):
+        if neighbor[i, node] < 0 and face_slot[face[i, node]] < 0:
+            part += (
+                6.0 * weights[i] * wp.dot(velocities[i], wall_velocity[face[i, node]])
+            )
+    if part != 0.0:
+        wp.atomic_add(total, 0, wp.float64(part))  # type: ignore[arg-type]
 
 
 @wp.kernel
@@ -257,13 +396,17 @@ def update_boundaries(
 def stream_collide(
     source: wp.array2d(dtype=wp.float32),  # type: ignore[valid-type]
     target: wp.array2d(dtype=wp.float32),  # type: ignore[valid-type]
+    fluid: wp.array(dtype=wp.int32),  # type: ignore[valid-type]
     neighbor: wp.array2d(dtype=wp.int32),  # type: ignore[valid-type]
     fraction: wp.array2d(dtype=wp.float32),  # type: ignore[valid-type]
     interpolated: wp.array(dtype=wp.int32),  # type: ignore[valid-type]
     face: wp.array2d(dtype=wp.int32),  # type: ignore[valid-type]
     face_slot: wp.array(dtype=wp.int32),  # type: ignore[valid-type]
     slot_kind: wp.array(dtype=wp.int32),  # type: ignore[valid-type]
+    wall_start: wp.array(dtype=wp.vec3),  # type: ignore[valid-type]
     wall_velocity: wp.array(dtype=wp.vec3),  # type: ignore[valid-type]
+    counter: wp.array(dtype=wp.int32),  # type: ignore[valid-type]
+    substeps: int,
     inlet_profile: wp.array(dtype=wp.vec3),  # type: ignore[valid-type]
     inlet_flow: wp.array(dtype=wp.float32),  # type: ignore[valid-type]
     outlet_rho: wp.array(dtype=wp.float32),  # type: ignore[valid-type]
@@ -280,9 +423,14 @@ def stream_collide(
     ``source`` holds post-collision populations at their nodes; ``target``
     receives the next post-collision populations. Nodes flagged
     ``interpolated`` collide with BGK, all others with regularized BGK; both
-    relax at the Smagorinsky time.
+    relax at the Smagorinsky time. Solid nodes are skipped. The wall
+    velocity ramps linearly from ``wall_start`` to ``wall_velocity`` over
+    the lattice steps, as the inflow does in :func:`update_boundaries`.
     """
     node = wp.tid()
+    if fluid[node] == 0:
+        return
+    ramp = float(counter[0]) / float(substeps)
     f = wp.vector(dtype=wp.float32, length=19)
     defect = wp.float32(0.0)
     for i in range(19):
@@ -300,7 +448,15 @@ def stream_collide(
         w = weights[i]
         if kind == WALL:
             q = fraction[i, node]
-            moving = 6.0 * w * wp.dot(c, wall_velocity[face[i, node]])
+            wall = face[i, node]
+            moving = (
+                6.0
+                * w
+                * wp.dot(
+                    c,
+                    wall_start[wall] + ramp * (wall_velocity[wall] - wall_start[wall]),
+                )
+            )
             if q < 0.5:
                 further = neighbor[back, node]
                 if further >= 0:
@@ -382,13 +538,17 @@ def stream_collide(
 
 @wp.kernel
 def reduce_state(
+    fluid: wp.array(dtype=wp.int32),  # type: ignore[valid-type]
     populations: wp.array2d(dtype=wp.float32),  # type: ignore[valid-type]
     velocity: wp.array(dtype=wp.vec3),  # type: ignore[valid-type]
     totals: wp.array(dtype=wp.float64),  # type: ignore[valid-type]
     peak: wp.array(dtype=wp.float32),  # type: ignore[valid-type]
 ) -> None:
-    """Sum the populations (lattice mass) in float64 and find the top speed."""
+    """Sum the fluid populations (lattice mass) in float64 and find the top
+    speed."""
     node = wp.tid()
+    if fluid[node] == 0:
+        return
     mass = wp.float64(0.0)
     for i in range(19):
         mass += wp.float64(populations[i, node])
@@ -436,18 +596,21 @@ class WarpFlowLB(WarpFlowBase):
 
     The lumen is a closed, outward oriented triangle surface whose
     triangles are labelled 0 (no-slip wall) or by a port region id. Velocity
-    and pressure arrays exchanged with callers are per fluid lattice node, in
-    the order of :attr:`node_points`.
+    and pressure arrays exchanged with callers are per lattice node, in the
+    order of :attr:`node_points`. With a ``margin`` the lattice also holds
+    solid nodes outside the surface near its wall, and :meth:`move` moves
+    the wall (not the ports) within that margin.
 
     Each outlet must be a :class:`Windkessel`: its capacitor advances on the
     GPU every lattice step, and :meth:`step` writes the state back to its
     ``pressure``, which a caller may also reset between steps.
     """
 
-    #: Bytes of GPU memory per fluid node: two population sets, neighbor,
-    #: crossing fraction and triangle tables (19 entries each) and the
-    #: collision flag, relaxation time, density, velocity and inlet profile.
-    NODE_BYTES: ClassVar[int] = 19 * 4 * 5 + 4 + 4 + 4 + 12 + 12
+    #: Bytes of GPU memory per lattice node: two population sets, lattice
+    #: and fluid neighbor, crossing fraction and triangle tables (19 entries
+    #: each), the two fluid flags, collision flag, relaxation time and
+    #: density, and the grid index, velocity and inlet profile.
+    NODE_BYTES: ClassVar[int] = 19 * 4 * 6 + 5 * 4 + 3 * 12
     #: Bytes per node of the dense grid while the lattice is built.
     GRID_BYTES: ClassVar[int] = 8
 
@@ -468,6 +631,7 @@ class WarpFlowLB(WarpFlowBase):
         blunt_fraction: float = 0.2,
         sponge_width: float = 3e-3,
         sponge_relaxation: float = 0.52,
+        margin: float = 0.0,
         memory_limit_gb: float = 12.0,
     ) -> None:
         """Build the lattice, its links and the boundary data, at rest.
@@ -493,6 +657,10 @@ class WarpFlowLB(WarpFlowBase):
             sponge_width: Width in m of the outlet sponges (0 for none).
             sponge_relaxation: Relaxation time at the outlets; it falls
                 quadratically to the fluid's over *sponge_width*.
+            margin: Farthest distance in m that :meth:`move` may move the
+                wall: lattice nodes outside the surface within this distance
+                of its wall triangles are kept as solid nodes, which become
+                fluid when the wall moves past them.
             memory_limit_gb: Largest GPU memory the lattice may take.
 
         Raises:
@@ -528,71 +696,103 @@ class WarpFlowLB(WarpFlowBase):
 
         points = np.asarray(surface_points, dtype=np.float64)
         faces = np.asarray(surface_faces, dtype=np.int32)
+        self.surface_points, self.surface_faces = points, faces
+        self.margin = float(margin)
         self.mesh = wp.Mesh(
             points=wp.array(points, dtype=wp.vec3),
             indices=wp.array(faces.ravel(), dtype=wp.int32),
         )
-        self.origin = points.min(axis=0) - spacing / 2
-        shape = np.ceil((points.max(axis=0) - self.origin) / spacing).astype(int) + 1
+        wall = wp.Mesh(
+            points=wp.array(points, dtype=wp.vec3),
+            indices=wp.array(faces[regions == 0].ravel(), dtype=wp.int32),
+        )
+        self.origin = points.min(axis=0) - self.margin - spacing / 2
+        shape = (
+            np.ceil((points.max(axis=0) + self.margin - self.origin) / spacing).astype(
+                int
+            )
+            + 1
+        )
         self._check_memory(int(np.prod(shape)) * self.GRID_BYTES, memory_limit_gb)
-        inside = wp.zeros(int(np.prod(shape)), dtype=wp.int32)
+        kind = wp.zeros(int(np.prod(shape)), dtype=wp.int32)
         wp.launch(
             classify_nodes,
             dim=int(np.prod(shape)),
             inputs=[
                 self.mesh.id,
+                wall.id,
+                self.margin,
                 wp.vec3(*self.origin),
                 spacing,
                 wp.vec3i(*shape),
-                inside,
+                kind,
             ],
         )
-        mask = inside.numpy().reshape(shape).astype(bool)
-        del inside
+        kinds = kind.numpy().reshape(shape)
+        del kind
+        mask = kinds > 0
         self.nodes = np.argwhere(mask).astype(np.int32)
         self.n = len(self.nodes)
         self._check_memory(self.n * self.NODE_BYTES, memory_limit_gb)
         self.node_points = self.origin + self.nodes * spacing
         dense = np.full(shape, -1, dtype=np.int32)
         dense[mask] = np.arange(self.n, dtype=np.int32)
+        self.fluid_flag = wp.array((kinds[mask] == 1).astype(np.int32), dtype=wp.int32)
+        self.next_fluid_flag = wp.clone(self.fluid_flag)
+        self.node_index = wp.array(self.nodes, dtype=wp.vec3i)
 
         self.velocities = wp.array(VELOCITIES.astype(np.float32), dtype=wp.vec3)
         self.weights = wp.array(WEIGHTS.astype(np.float32), dtype=wp.float32)
         self.opposite = wp.array(OPPOSITE.astype(np.int32), dtype=wp.int32)
-        self.neighbor = wp.empty((19, self.n), dtype=wp.int32)
-        self.fraction = wp.zeros((19, self.n), dtype=wp.float32)
-        self.face = wp.zeros((19, self.n), dtype=wp.int32)
+        self.lattice_neighbor = wp.empty((19, self.n), dtype=wp.int32)
         wp.launch(
-            build_links,
+            connect_nodes,
             dim=(19, self.n),
             inputs=[
-                self.mesh.id,
-                wp.array(self.nodes, dtype=wp.vec3i),
+                self.node_index,
                 wp.array(dense, dtype=wp.int32),
-                wp.vec3(*self.origin),
-                spacing,
                 wp.array(VELOCITIES, dtype=wp.vec3i),
-                self.neighbor,
-                self.fraction,
-                self.face,
+                self.lattice_neighbor,
             ],
         )
         del dense
+        self.neighbor = wp.clone(self.lattice_neighbor)
+        self.fraction = wp.zeros((19, self.n), dtype=wp.float32)
+        self.face = wp.zeros((19, self.n), dtype=wp.int32)
+        self.interpolated = wp.zeros(self.n, dtype=wp.int32)
+        # Nodes that the wall can reach or whose links it can cross.
+        self.band = wp.empty(0, dtype=wp.int32)
+        if self.margin > 0:
+            clearance = wp.zeros(self.n, dtype=wp.float32)
+            wp.launch(
+                distance_to_mesh,
+                dim=self.n,
+                inputs=[wall.id, wp.array(self.node_points, dtype=wp.vec3), clearance],
+            )
+            reach = self.margin + 1.5 * spacing
+            self.band = wp.array(
+                np.flatnonzero(clearance.numpy() <= reach).astype(np.int32),
+                dtype=wp.int32,
+            )
 
         # Port slots: the inlet, then the outlets in key order.
         self.ports = [self.inlet_region, *sorted(outlets)]
         slot_of = {region: slot for slot, region in enumerate(self.ports)}
         face_slots = np.array([slot_of.get(int(r), -1) for r in regions], np.int32)
         self.face_slot = wp.array(face_slots, dtype=wp.int32)
+        self.port_vertices = np.unique(faces[face_slots >= 0])
         self.slot_kind = wp.array(
             np.array([INLET] + [OUTLET] * len(outlets), dtype=np.int32),
             dtype=wp.int32,
         )
+        self._link(wp.array(np.arange(self.n, dtype=np.int32), dtype=wp.int32))
+        self.wall_start = wp.zeros(len(faces), dtype=wp.vec3)
         self.wall_velocity = wp.zeros(len(faces), dtype=wp.vec3)
+        self.wall_moving = False
         self.inlet_profile = wp.array(
             self._inlet_profile(points, faces, regions, blunt_fraction), dtype=wp.vec3
         )
-        self._classify_links(face_slots)
+        self._outlet_links(face_slots)
         self.relaxation = wp.array(
             self._relaxation(sponge_width, sponge_relaxation), dtype=wp.float32
         )
@@ -618,9 +818,10 @@ class WarpFlowLB(WarpFlowBase):
         self._previous_inflow = 0.0
         self.graph: Any = None
         self.log_info(
-            "%d fluid nodes of %s at %.3g mm, %d lattice steps of %.3g us per "
+            "%d lattice nodes (%d fluid) of %s at %.3g mm, %d lattice steps of %.3g us per "
             "step, tau %.5f, Smagorinsky %.3g, sound speed %.3g m/s, setup %.1f s",
             self.n,
+            int(self.fluid_nodes().sum()),
             "x".join(str(s) for s in shape),
             spacing * 1e3,
             self.substeps,
@@ -649,7 +850,7 @@ class WarpFlowLB(WarpFlowBase):
         nodes half a spacing inside the port.
         """
         slot = self.ports.index(region)
-        crossing = (self.neighbor.numpy() < 0) & (
+        crossing = self._crossing() & (
             self.face_slot.numpy()[self.face.numpy()] == slot
         )
         weights = WEIGHTS @ crossing
@@ -682,8 +883,8 @@ class WarpFlowLB(WarpFlowBase):
                 f"{memory_limit_gb} GB limit; raise the spacing or the limit"
             )
 
-    def _classify_links(self, face_slots: np.ndarray) -> None:
-        """Choose each node's wall treatment and list the outlet links.
+    def _link(self, selected: wp.array) -> None:
+        """Link the *selected* fluid nodes and choose their wall treatment.
 
         Regularized BGK keeps only the second-order non-equilibrium, which
         Bouzidi's interpolation does not preserve: with ``tau`` near 1/2
@@ -692,23 +893,42 @@ class WarpFlowLB(WarpFlowBase):
         BGK. Nodes beside a port keep the regularized collision, which the
         anti-bounce-back needs, and bounce back from walls halfway
         (``q = 1/2``).
+        """
+        wp.launch(
+            link_nodes,
+            dim=len(selected),
+            inputs=[
+                self.mesh.id,
+                selected,
+                self.node_index,
+                wp.vec3(*self.origin),
+                self.spacing,
+                self.velocities,
+                self.lattice_neighbor,
+                self.fluid_flag,
+                self.face_slot,
+                self.neighbor,
+                self.fraction,
+                self.face,
+                self.interpolated,
+            ],
+        )
+
+    def _crossing(self) -> np.ndarray:
+        """Return the (19, nodes) flags of fluid links that cross the surface."""
+        return np.asarray(
+            (self.neighbor.numpy() < 0) & self.fluid_flag.numpy().astype(bool)
+        )
+
+    def _outlet_links(self, face_slots: np.ndarray) -> None:
+        """List the outlet links and each outlet's density gain.
 
         Each outlet's density gain ``B`` is the sum of ``2 w_i`` over its
         links, so the anti-bounce-back outflow falls by ``B`` per unit outlet
         density.
         """
-        missing = self.neighbor.numpy() < 0
         slots = face_slots[self.face.numpy()]
-        port = (missing & (slots >= 0)).any(axis=0)
-        wall = missing & (slots < 0)
-        fraction = self.fraction.numpy()
-        fraction[wall & port] = 0.5
-        self.fraction = wp.array(fraction, dtype=wp.float32)
-        self.interpolated = wp.array(
-            (wall.any(axis=0) & ~port).astype(np.int32), dtype=wp.int32
-        )
-        selected = missing & (slots > 0)
-        directions, nodes = np.nonzero(selected)
+        directions, nodes = np.nonzero(self._crossing() & (slots > 0))
         link_slots = slots[directions, nodes]
         self.link_node = wp.array(nodes.astype(np.int32), dtype=wp.int32)
         self.link_direction = wp.array(directions.astype(np.int32), dtype=wp.int32)
@@ -752,10 +972,7 @@ class WarpFlowLB(WarpFlowBase):
         area = area_vectors[selected].sum(axis=0)
         normal = area / np.linalg.norm(area)
         radius = np.sqrt(np.linalg.norm(area) / np.pi)
-        neighbor = self.neighbor.numpy()
-        face = self.face.numpy()
-        inlet_links = (neighbor < 0) & selected[face]
-        inlet_links[0] = False
+        inlet_links = self._crossing() & selected[self.face.numpy()]
         nodes = np.flatnonzero(inlet_links.any(axis=0))
         if not len(nodes):
             raise ValueError("The inlet crosses no lattice link")
@@ -801,7 +1018,10 @@ class WarpFlowLB(WarpFlowBase):
                 self.populations[0],
             ],
         )
-        self.mass = float(np.sum(self.populations[0].numpy(), dtype=np.float64))
+        fluid = self.fluid_flag.numpy().astype(bool)
+        self.mass = float(
+            np.sum(self.populations[0].numpy()[:, fluid], dtype=np.float64)
+        )
 
     def _capture(self) -> Any:
         """Capture the lattice steps of one :meth:`step` as a CUDA graph."""
@@ -849,13 +1069,17 @@ class WarpFlowLB(WarpFlowBase):
                     inputs=[
                         source,
                         self.populations[1 - index % 2],
+                        self.fluid_flag,
                         self.neighbor,
                         self.fraction,
                         self.interpolated,
                         self.face,
                         self.face_slot,
                         self.slot_kind,
+                        self.wall_start,
                         self.wall_velocity,
+                        self.counter,
+                        self.substeps,
                         self.inlet_profile,
                         self.inlet_flow,
                         self.outlet_rho,
@@ -898,17 +1122,31 @@ class WarpFlowLB(WarpFlowBase):
         self.capacitor.assign(
             np.array([self.outlets[r].pressure for r in sorted(self.outlets)])
         )
+        # Mass the walls add over the ramp of (k + 1) / N, k = 0..N-1.
+        wall_mass = 0.0
+        if self.wall_moving:
+            wall_mass = (
+                self._wall_flux(self.wall_start) * (self.substeps - 1)
+                + self._wall_flux(self.wall_velocity) * (self.substeps + 1)
+            ) / 2
         wp.capture_launch(self.graph)
+        wp.copy(self.wall_start, self.wall_velocity)
         crossed = self.flux_sum.numpy()
         self.totals.zero_()
         self.peak.zero_()
         wp.launch(
             reduce_state,
             dim=self.n,
-            inputs=[self.populations[0], self.u, self.totals, self.peak],
+            inputs=[
+                self.fluid_flag,
+                self.populations[0],
+                self.u,
+                self.totals,
+                self.peak,
+            ],
         )
         mass = float(self.totals.numpy()[0])
-        balance = mass - self.mass + float(crossed.sum())
+        balance = mass - self.mass + float(crossed.sum()) - wall_mass
         size = max(float(np.abs(crossed).sum()), 1e-6 * self.n)
         self.mass = mass
         flows = {
@@ -928,14 +1166,144 @@ class WarpFlowLB(WarpFlowBase):
             "mach": float(self.peak.numpy()[0]) * np.sqrt(3),
         }
 
+    def fluid_nodes(self) -> np.ndarray:
+        """Return whether each lattice node is currently a fluid node."""
+        return np.asarray(self.fluid_flag.numpy().astype(bool))
+
     def velocity(self) -> np.ndarray:
-        """Return the current velocity in m/s at the fluid nodes."""
-        return np.asarray(self.u.numpy() * self.speed_unit, dtype=np.float64)
+        """Return the current velocity in m/s at the lattice nodes (zero at
+        solid nodes)."""
+        velocity = np.asarray(self.u.numpy() * self.speed_unit, dtype=np.float64)
+        velocity[~self.fluid_nodes()] = 0.0
+        return velocity
 
     def pressure(self) -> np.ndarray:
-        """Return the current pressure in Pa at the fluid nodes."""
+        """Return the current pressure in Pa at the lattice nodes (NaN at
+        solid nodes)."""
         lattice = np.asarray(self.rho.numpy(), dtype=np.float64) / 3.0
-        return self.reference_pressure + lattice * self.pressure_unit
+        pressure = self.reference_pressure + lattice * self.pressure_unit
+        pressure[~self.fluid_nodes()] = np.nan
+        return pressure
+
+    def move(self, surface_points: np.ndarray) -> None:
+        """Move the surface to new vertex positions and update the lattice.
+
+        Lattice nodes within the margin of the wall are reclassified against
+        the moved surface: a node that becomes fluid is filled with the
+        equilibrium at the mean density and velocity of its fluid
+        neighbors, and a node that becomes solid drops out; the mass that
+        this adds or removes is counted in the :meth:`step` balance. The
+        links of the nodes near the wall are then rebuilt. Set the wall
+        velocity with :meth:`set_wall_velocity`.
+
+        Args:
+            surface_points: Vertex positions in m of the surface given at
+                construction, in its order.
+
+        Raises:
+            ValueError: If the lattice has no margin, if a vertex moves
+                farther than the margin, or if a port vertex moves.
+        """
+        points = np.asarray(surface_points, dtype=np.float64)
+        motion = np.linalg.norm(points - self.surface_points, axis=1)
+        if self.margin <= 0:
+            raise ValueError("Moving the surface needs a lattice margin")
+        if motion.max() > self.margin:
+            raise ValueError(
+                f"The wall moved {motion.max() * 1e3:.3g} mm, farther than "
+                f"the {self.margin * 1e3:.3g} mm margin"
+            )
+        if np.any(motion[self.port_vertices] > 0):
+            raise ValueError("Port vertices must not move")
+        self.mesh.points.assign(points.astype(np.float32))
+        self.mesh.refit()
+        change = wp.zeros(1, dtype=wp.float64)
+        wp.launch(
+            reclassify_nodes,
+            dim=len(self.band),
+            inputs=[
+                self.mesh.id,
+                self.band,
+                self.node_index,
+                wp.vec3(*self.origin),
+                self.spacing,
+                self.fluid_flag,
+                self.lattice_neighbor,
+                self.velocities,
+                self.weights,
+                self.rho,
+                self.u,
+                self.populations[0],
+                self.next_fluid_flag,
+                change,
+            ],
+        )
+        wp.copy(self.fluid_flag, self.next_fluid_flag)
+        self._link(self.band)
+        self.mass += float(change.numpy()[0])
+
+    def set_wall_velocity(self, face_velocity: np.ndarray) -> None:
+        """Set the velocity in m/s of every surface triangle (zero on ports).
+
+        Over the lattice steps of the next :meth:`step` the wall velocity
+        ramps linearly from the previous step's to this one, as the inflow
+        does: a sudden change would make the weakly compressible lattice
+        ring. The moving-wall bounce-back adds mass where the wall moves into
+        the fluid and removes it where the wall moves away; the :meth:`step`
+        balance counts it.
+        """
+        self.wall_velocity.assign(
+            np.asarray(face_velocity, dtype=np.float32) / self.speed_unit
+        )
+        self.wall_moving = True
+
+    def _wall_flux(self, wall_velocity: wp.array) -> float:
+        """Return the lattice mass that walls at *wall_velocity* add per
+        lattice step."""
+        total = wp.zeros(1, dtype=wp.float64)
+        wp.launch(
+            wall_flux,
+            dim=self.n,
+            inputs=[
+                self.fluid_flag,
+                self.neighbor,
+                self.face,
+                self.face_slot,
+                wall_velocity,
+                self.velocities,
+                self.weights,
+                total,
+            ],
+        )
+        return float(total.numpy()[0])
+
+    def state(self) -> dict[str, Any]:
+        """Return a copy of the flow state that :meth:`restore` resets to.
+
+        It holds the populations, the macroscopic fields, the inflow and wall
+        velocity ramp starts, the lattice mass and the outlet pressures, not
+        the surface position or the wall velocity set for the next step.
+        """
+        return {
+            "populations": wp.clone(self.populations[0]),
+            "wall_start": wp.clone(self.wall_start),
+            "rho": wp.clone(self.rho),
+            "velocity": wp.clone(self.u),
+            "inflow": self._previous_inflow,
+            "mass": self.mass,
+            "outlets": {r: model.pressure for r, model in self.outlets.items()},
+        }
+
+    def restore(self, state: dict[str, Any]) -> None:
+        """Reset the flow to a :meth:`state` taken at the same surface position."""
+        wp.copy(self.populations[0], state["populations"])
+        wp.copy(self.wall_start, state["wall_start"])
+        wp.copy(self.rho, state["rho"])
+        wp.copy(self.u, state["velocity"])
+        self._previous_inflow = state["inflow"]
+        self.mass = state["mass"]
+        for region, pressure in state["outlets"].items():
+            self.outlets[region].pressure = pressure
 
     def close(self) -> None:
         """Release the CUDA graph."""

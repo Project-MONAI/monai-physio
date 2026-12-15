@@ -24,12 +24,15 @@ boundary conditions and units belong to no solver.
   with a cuDSS-preconditioned GMRES solve in float32 or float64.
 * :class:`WarpFlowLB` - D3Q19 weakly compressible lattice-Boltzmann flow on
   the voxels of a closed lumen surface, with interpolated wall bounce-back,
-  an exact-flux inlet and Windkessel outlets advanced every lattice step.
+  an exact-flux inlet and Windkessel outlets advanced every lattice step;
+  with a margin its wall can move, refilling the lattice nodes it uncovers.
 * :class:`WarpCuDssFactor` - sparse direct factorization on the GPU with
   NVIDIA cuDSS.
 * :class:`WarpHyperelasticWall` - prestressed Neo-Hookean vessel wall.
 * :class:`WarpFluidStructureNS` - Dirichlet-Neumann coupling of
   :class:`WarpFlowNS` and the wall with IQN-ILS acceleration.
+* :class:`WarpFluidStructureLB` - the same coupling of :class:`WarpFlowLB`
+  and the wall, loaded by the blood pressure on the moved lumen surface.
 * :class:`VisualizeFlowFieldsBase` - interactive viewer, browser interface
   and movie export of saved flow fields, :class:`VisualizeFlowFieldsNS`
   for the P2/P1 fields of :class:`WarpFlowNS` runs,
@@ -128,6 +131,9 @@ Module Reference
    :members:
 
 .. autoclass:: WarpFluidStructureNS
+   :members:
+
+.. autoclass:: WarpFluidStructureLB
    :members:
 
 .. autoclass:: VisualizeFlowFieldsBase
