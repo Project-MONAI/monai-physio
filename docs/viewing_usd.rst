@@ -38,6 +38,29 @@ offscreen. The viewer runs as its own process, so it can be started from
 another program, such as 3D Slicer, with ``subprocess.Popen`` and the Python
 environment that has the extra installed.
 
+Launching from another program
+------------------------------
+
+The command surface a host such as the MONAI Physio Slicer extension relies on
+is one command line, started detached so the host stays responsive:
+
+.. code-block:: python
+
+   import subprocess
+
+   subprocess.Popen(
+       [viewer_python, "-m", "monai_physio.cli.view", "usd", usd_path],
+       creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,  # Windows only
+   )
+
+``viewer_python`` must be a Python with ``monai-physio[view]`` installed. 3D
+Slicer's bundled Python is not suitable (it carries its own VTK and has no
+CUDA PyTorch/Warp stack), so a host should take this path from a user setting
+and report a clear message when it is empty or lacks the extra. The command
+returns exit code 1 with an ``Error:`` line on stderr for a missing file, an
+unreadable scene or a missing install, which the host can show. Add
+``--renderer rtx`` to use the ray-traced renderer.
+
 It draws each mesh in one flat color: the OmniSurface materials the workflows
 assign are not shown. Use an Omniverse Kit application, below, to see them.
 
