@@ -1,0 +1,260 @@
+"""Analytic straight-tube checks of the Warp lattice-Boltzmann solver WarpFlowLB."""
+
+from typing import Any
+
+import numpy as np
+import pytest
+import pyvista as pv
+from scipy.spatial.transform import Rotation
+from scipy.special import jv
+
+from monai_physio.process_flow_boundaries import Windkessel
+from monai_physio.warp_flow_lb import WarpFlowLB
+
+RADIUS, LENGTH, VISCOSITY = 0.002, 0.024, 0.04
+
+
+def tube_surface() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Closed 128-sided tube surface along z: wall 0, inlet 1 (z = 0), outlet 2."""
+    surface = (
+        pv.Cylinder(
+            center=(0, 0, LENGTH / 2),
+            direction=(0, 0, 1),
+            radius=RADIUS,
+            height=LENGTH,
+            resolution=128,
+            capping=True,
+        )
+        .triangulate()
+        .clean()
+        .compute_normals(auto_orient_normals=True, point_normals=False)
+    )
+    points = np.asarray(surface.points, dtype=np.float64)
+    faces = np.asarray(surface.regular_faces)
+    z = points[faces].mean(axis=1)[:, 2]
+    regions = np.zeros(len(faces), dtype=np.int64)
+    # The float32 surface points lie within 1e-6 m of the caps.
+    regions[np.abs(z) < 1e-6] = 1
+    regions[np.abs(z - LENGTH) < 1e-6] = 2
+    return points, faces, regions
+
+
+def tube_solver(
+    outlet: Windkessel, *, spacing: float, sound_speed: float, **options: Any
+) -> WarpFlowLB:
+    """WarpFlowLB in the tube with *outlet* at z = LENGTH and no eddy viscosity."""
+    points, faces, regions = tube_surface()
+    return WarpFlowLB(
+        points,
+        faces,
+        regions,
+        inlet_region=1,
+        outlets={2: outlet},
+        spacing=spacing,
+        sound_speed=sound_speed,
+        smagorinsky=0.0,
+        **options,
+    )
+
+
+def middle_section(solver: WarpFlowLB) -> np.ndarray:
+    """Return which nodes lie in the lattice plane nearest the tube middle."""
+    z = solver.node_points[:, 2]
+    return np.asarray(np.abs(z - z[np.argmin(np.abs(z - LENGTH / 2))]) < 1e-9)
+
+
+def poiseuille(spacing: float, sound_speed: float) -> dict[str, float]:
+    """Run 0.6 s of viscous tube flow (Re about 1) against a resistance.
+
+    Returns the relative errors of the mid-tube velocity profile and of the
+    pressure gradient, the outflow over the inflow and the last residual.
+    """
+    flow = 0.01 * np.pi * RADIUS**2
+    solver = tube_solver(
+        Windkessel(1e9, 0.0, 1.0, 0.0),
+        spacing=spacing,
+        sound_speed=sound_speed,
+        dt=0.01,
+        viscosity=VISCOSITY,
+    )
+    try:
+        for _ in range(60):
+            step = solver.step(flow)
+    finally:
+        solver.close()
+    points, velocity = solver.node_points, solver.velocity()
+    middle = middle_section(solver)
+    radial = np.sum(points[middle, :2] ** 2, axis=1)
+    expected = 2 * flow / (np.pi * RADIUS**2) * (1 - radial / RADIUS**2)
+    profile = np.linalg.norm(velocity[middle, 2] - expected) / np.linalg.norm(expected)
+    bulk = (points[:, 2] > LENGTH / 4) & (points[:, 2] < 3 * LENGTH / 4)
+    gradient = -np.polyfit(points[bulk, 2], solver.pressure()[bulk], 1)[0]
+    analytic = 8 * VISCOSITY * flow / (np.pi * RADIUS**4)
+    return {
+        "profile": float(profile),
+        "gradient": float(abs(gradient / analytic - 1)),
+        "balance": step["flows_m3_s"][2] / -step["flows_m3_s"][1],
+        "residual": step["residual"],
+    }
+
+
+@pytest.mark.requires_gpu
+def test_poiseuille_tube() -> None:
+    """Steady tube flow at ten nodes per radius matches Poiseuille's solution.
+
+    The inlet carries exactly the prescribed flow and the lattice conserves
+    mass, so the outflow equals the inflow once the flow is steady.
+    """
+    errors = poiseuille(RADIUS / 10, 3.0)
+    assert errors["profile"] < 0.01
+    assert errors["gradient"] < 0.01
+    assert errors["balance"] == pytest.approx(1.0, abs=1e-4)
+    assert errors["residual"] < 1e-4
+
+
+@pytest.mark.requires_gpu
+def test_poiseuille_converges_at_second_order() -> None:
+    """Halving the spacing at fixed relaxation time cuts the error about 4x."""
+    coarse = poiseuille(RADIUS / 5, 1.5)["profile"]
+    fine = poiseuille(RADIUS / 10, 3.0)["profile"]
+    assert coarse / fine > 3.0
+
+
+@pytest.mark.requires_gpu
+def test_solver_at_rest_stays_at_rest() -> None:
+    """No inflow leaves the fluid at rest at the outlet pressure."""
+    solver = tube_solver(
+        Windkessel(1e8, 1e9, 1e30, 1000.0), spacing=RADIUS / 5, sound_speed=3.0, dt=0.01
+    )
+    try:
+        for _ in range(5):
+            step = solver.step(0.0)
+    finally:
+        solver.close()
+    assert np.abs(solver.velocity()).max() < 1e-9
+    assert np.abs(solver.pressure() - 1000.0).max() < 1e-3
+    assert step["pressures_pa"][2] == pytest.approx(1000.0, abs=1e-3)
+    assert abs(step["flows_m3_s"][2]) < 1e-15
+
+
+@pytest.mark.requires_gpu
+def test_blood_draining_from_oblique_tube_stays_quiet() -> None:
+    """Blood draining slowly from a tilted 6 mm tube grows no wall currents.
+
+    At 0.5 mm and 20 m/s, tau is 1/2 + 6.5e-4. Regularized collision with
+    interpolated walls grew spurious currents above 0.3 m/s here within
+    0.3 s; the outflow speed is about 1e-4 m/s.
+    """
+    points, faces, regions = tube_surface()
+    rotation = Rotation.from_rotvec([0.4, 0.3, 0.1])
+    solver = WarpFlowLB(
+        rotation.apply(3 * points),
+        faces,
+        regions,
+        inlet_region=1,
+        outlets={2: Windkessel(1e7, 1e9, 1e-8, 1e4)},
+        dt=0.001,
+        spacing=5e-4,
+        sound_speed=20.0,
+    )
+    try:
+        for _ in range(300):
+            solver.step(0.0)
+    finally:
+        solver.close()
+    assert solver.tau - 0.5 < 1e-3
+    assert np.linalg.norm(solver.velocity(), axis=1).max() < 1e-3
+
+
+def test_rejects_unknown_regions_and_memory() -> None:
+    """Every region must be a port and the lattice must fit the memory limit."""
+    points, faces, regions = tube_surface()
+    with pytest.raises(ValueError, match="inlet or an outlet"):
+        WarpFlowLB(
+            points,
+            faces,
+            regions,
+            inlet_region=1,
+            outlets={3: Windkessel(0.0, 0.0, 1.0, 0.0)},
+            dt=0.01,
+            spacing=RADIUS / 5,
+        )
+    with pytest.raises(ValueError, match="GB limit"):
+        WarpFlowLB(
+            points,
+            faces,
+            regions,
+            inlet_region=1,
+            outlets={2: Windkessel(0.0, 0.0, 1.0, 0.0)},
+            dt=0.01,
+            spacing=RADIUS / 5,
+            memory_limit_gb=1e-6,
+        )
+
+
+@pytest.mark.requires_gpu
+@pytest.mark.parametrize(
+    ("alpha", "spacing", "sound_speed"),
+    [(4.0, RADIUS / 10, 10.0), (10.0, RADIUS / 20, 20.0)],
+)
+def test_womersley_tube(alpha: float, spacing: float, sound_speed: float) -> None:
+    """Oscillatory tube flow matches Womersley's profile.
+
+    The mid-tube profile's complex amplitude is within 5 % in the L2 norm,
+    the mean velocity within 1 % and 2 degrees, and every node where the
+    analytic amplitude exceeds a quarter of its peak within 3 degrees; the
+    nodes within a spacing of the wall, where the Bouzidi wall position
+    error shows, are left out of the phase bound.
+    """
+    density, viscosity, steps = 1060.0, 0.004, 40
+    omega = alpha**2 * viscosity / (density * RADIUS**2)
+    period = 2 * np.pi / omega
+    # A peak speed of about 0.1 m/s.
+    gradient = 0.1 * omega * density
+    argument = np.asarray(1j**1.5 * alpha)
+    amplitude = (
+        np.pi
+        * RADIUS**2
+        * gradient
+        / (1j * omega * density)
+        * (1 - 2 * jv(1, argument) / (argument * jv(0, argument)))
+    )
+    solver = tube_solver(
+        Windkessel(0.0, 0.0, 1.0, 0.0),
+        spacing=spacing,
+        sound_speed=sound_speed,
+        dt=period / steps,
+        density=density,
+        viscosity=viscosity,
+    )
+    middle = middle_section(solver)
+    samples, times = [], []
+    try:
+        for index in range(4 * steps):
+            time = (index + 1) * period / steps
+            solver.step(float(np.real(amplitude * np.exp(1j * omega * time))))
+            if index >= 3 * steps:
+                samples.append(solver.velocity()[middle, 2])
+                times.append(time)
+    finally:
+        solver.close()
+    phase = omega * np.asarray(times)
+    coefficients = np.linalg.lstsq(
+        np.c_[np.cos(phase), np.sin(phase)], np.asarray(samples), rcond=None
+    )[0]
+    observed = coefficients[0] - 1j * coefficients[1]
+    radial = np.linalg.norm(solver.node_points[middle, :2], axis=1)
+    reference = (
+        gradient
+        / (1j * omega * density)
+        * (1 - jv(0, argument * radial / RADIUS) / jv(0, argument))
+    )
+    error = np.linalg.norm(observed - reference) / np.linalg.norm(reference)
+    assert error < 0.05
+    mean = observed.sum() / reference.sum()
+    assert abs(mean) == pytest.approx(1.0, abs=0.01)
+    assert abs(np.angle(mean, deg=True)) < 2
+    active = (np.abs(reference) > 0.25 * np.abs(reference).max()) & (
+        radial < RADIUS - spacing
+    )
+    assert np.abs(np.angle(observed[active] / reference[active], deg=True)).max() < 3
