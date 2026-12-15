@@ -38,7 +38,10 @@ def _scalar_uv_kernel(
     uvs: wp.array(dtype=wp.vec2),  # type: ignore[valid-type]
 ) -> None:
     index = wp.tid()
-    uvs[index] = wp.vec2(wp.clamp(scalars[index], 0.0, 1.0), 0.5)
+    # Texel centers, so the ends of the colormap are not blended with the wrapped
+    # opposite end.
+    texel = wp.clamp(scalars[index], 0.0, 1.0) * float(_COLORMAP_COLUMNS - 1)
+    uvs[index] = wp.vec2((texel + 0.5) / float(_COLORMAP_COLUMNS), 0.5)
 
 
 class _NewtonTarget:

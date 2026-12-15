@@ -87,7 +87,7 @@ class AortaWorkflowSimulateFlow3DLB(AortaWorkflowSimulateFlow3DBase):
     advances the outlets.  The mesh settings of the base class
     (``set_element_size_mm``, ``set_precision``) do not apply.
     :meth:`AortaVisualizeFlowLB.save_results_3d` writes the result for
-    :class:`monai_physio.VisualizeFlowFieldsLB`.
+    :class:`monai_physio.view.VisualizeFlowFieldsLB`.
     """
 
     _DEFAULT_DT_S = 0.001

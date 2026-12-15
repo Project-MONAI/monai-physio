@@ -4,7 +4,7 @@
 :class:`AortaWorkflowSimulateFlow1DNS` (centerline fields) and of
 :class:`AortaWorkflowSimulateFlow3DNS` and
 :class:`AortaWorkflowSimulateFlowFSINS` (P2/P1 fields on the lumen mesh,
-read by :class:`monai_physio.VisualizeFlowFieldsNS`), besides the plots and
+read by :class:`monai_physio.view.VisualizeFlowFieldsNS`), besides the plots and
 series of :class:`AortaVisualizeFlow`.
 """
 

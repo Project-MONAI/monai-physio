@@ -100,12 +100,13 @@ import time
 import itk
 from parameters_chest_3d_ct import CHEST_3D_CT
 
-from monai_physio import MONAIPhysioBase, ProcessTests, VisualizeFlowFields1DNS
+from monai_physio import MONAIPhysioBase, ProcessTests
 from monai_physio.aorta import (
     AortaProcessFlow,
     AortaVisualizeFlowNS,
     AortaWorkflowSimulateFlow1DNS,
 )
+from monai_physio.view import VisualizeFlowFields1DNS
 
 if __name__ == "__main__":
     log_level = logging.INFO
@@ -230,16 +231,13 @@ if __name__ == "__main__":
                 "Demonstration: not validated physiology"
             ),
         )
-        try:
-            beat_s = 60.0 / flow_parameters.heart_rate_bpm
-            movie = viewer.record_movie(
-                output_dir / "velocity_last_beat.mp4",
-                start_s=float(viewer.times[-1]) - beat_s,
-                frame_interval_s=CHEST_3D_CT.frame_interval_s,
-            )
-            logger.log_info("Movie: %s", movie)
-        finally:
-            viewer.plotter.close()
+        beat_s = 60.0 / flow_parameters.heart_rate_bpm
+        movie = viewer.record_movie(
+            output_dir / "velocity_last_beat.mp4",
+            start_s=float(viewer.times[-1]) - beat_s,
+            frame_interval_s=CHEST_3D_CT.frame_interval_s,
+        )
+        logger.log_info("Movie: %s", movie)
 
     # Testing: the prepared lumen and the pressure and flow curves.
     tt = ProcessTests(

@@ -18,7 +18,7 @@ import pytest
 from scipy.spatial import cKDTree
 
 from monai_physio.process_flow_boundaries import Windkessel
-from monai_physio.visualize_flow_fields_ns import VisualizeFlowFieldsNS
+from monai_physio.view import VisualizeFlowFieldsNS
 
 ROOT = Path(__file__).resolve().parent
 PREPARED = Path(os.environ.get("AORTA_FSI_PREPARED", ROOT / "output" / "prepared"))
@@ -124,23 +124,19 @@ def test_viewer_shows_wall_displacement(tmp_path: Path) -> None:
     """The viewer moves the lumen and colors it by the wall displacement from 0."""
     require(RESULTS / "displacement_m.npy")
     viewer = VisualizeFlowFieldsNS(RESULTS)
-    try:
-        index = len(viewer.times) - 1
-        viewer.set_time(index)
-        viewer.set_field("displacement")
-        moved = np.asarray(viewer.displacement[index])  # type: ignore[index]
-        count = len(moved)
-        np.testing.assert_allclose(
-            viewer.grid.points[:count], viewer.nodes[:count] + moved
-        )
-        np.testing.assert_allclose(
-            viewer.grid["display"][:count], 1e3 * np.linalg.norm(moved, axis=1)
-        )
-        shown = viewer.screenshot(tmp_path / "displacement.png")
-        movie = viewer.record_movie(tmp_path / "movie.mp4", float(viewer.times[-2]))
-        beat = np.linalg.norm(viewer.displacement[-2:], axis=2)  # type: ignore[index]
-        assert movie["color_limits"] == (0.0, pytest.approx(1e3 * beat.max()))
-        viewer.set_field("pressure")
-        assert not np.array_equal(shown, viewer.screenshot(tmp_path / "pressure.png"))
-    finally:
-        viewer.plotter.close()
+    index = len(viewer.times) - 1
+    viewer.set_time(index)
+    viewer.set_field("displacement")
+    viewer.update()
+    moved = np.asarray(viewer.displacement[index])  # type: ignore[index]
+    count = len(moved)
+    np.testing.assert_allclose(viewer.grid.points[:count], viewer.nodes[:count] + moved)
+    np.testing.assert_allclose(
+        viewer.grid["display"][:count], 1e3 * np.linalg.norm(moved, axis=1)
+    )
+    shown = viewer.screenshot(tmp_path / "displacement.png")
+    movie = viewer.record_movie(tmp_path / "movie.mp4", float(viewer.times[-2]))
+    beat = np.linalg.norm(viewer.displacement[-2:], axis=2)  # type: ignore[index]
+    assert movie["color_limits"] == (0.0, pytest.approx(1e3 * beat.max()))
+    viewer.set_field("pressure")
+    assert not np.array_equal(shown, viewer.screenshot(tmp_path / "pressure.png"))

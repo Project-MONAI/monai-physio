@@ -33,12 +33,11 @@ boundary conditions and units belong to no solver.
   :class:`WarpFlowNS` and the wall with IQN-ILS acceleration.
 * :class:`WarpFluidStructureLB` - the same coupling of :class:`WarpFlowLB`
   and the wall, loaded by the blood pressure on the moved lumen surface.
-* :class:`VisualizeFlowFieldsBase` - interactive viewer, browser interface
-  and movie export of saved flow fields, :class:`VisualizeFlowFieldsNS`
-  for the P2/P1 fields of :class:`WarpFlowNS` runs,
-  :class:`VisualizeFlowFieldsLB` for the lattice fields of
-  :class:`WarpFlowLB` runs and :class:`VisualizeFlowFields1DNS` for the 1D
-  centerline fields.
+* :class:`~monai_physio.view.VisualizeFlowFieldsNS`,
+  :class:`~monai_physio.view.VisualizeFlowFieldsLB` and
+  :class:`~monai_physio.view.VisualizeFlowFields1DNS` - Newton-rendered
+  screenshots, movies and interactive views of saved flow fields, in
+  :doc:`view`.
 
 The aorta classes of the optional ``monai_physio.aorta`` subpackage apply
 these models to an aorta labelmap. They need the ``[aorta]`` extra
@@ -88,9 +87,10 @@ imported from the subpackage, not from ``monai_physio``::
 * :class:`~monai_physio.aorta.AortaVisualizeFlow` - the pressure and flow
   plot, series, run record and summary files of any workflow result, and
   :class:`~monai_physio.aorta.AortaVisualizeFlowNS` the 1D centerline files
-  and the 3D fields :class:`VisualizeFlowFieldsNS` reads, and
-  :class:`~monai_physio.aorta.AortaVisualizeFlowLB` the lattice fields
-  :class:`VisualizeFlowFieldsLB` reads. The workflows write no files.
+  and the 3D fields :class:`~monai_physio.view.VisualizeFlowFieldsNS` reads,
+  and :class:`~monai_physio.aorta.AortaVisualizeFlowLB` the lattice fields
+  :class:`~monai_physio.view.VisualizeFlowFieldsLB` reads. The workflows
+  write no files.
 
 Each workflow's ``process`` returns a dict with ``"geometry"``,
 ``"flow_parameters"``, ``"series"`` (one value per time sample, including
@@ -140,18 +140,6 @@ Module Reference
    :members:
 
 .. autoclass:: WarpFluidStructureLB
-   :members:
-
-.. autoclass:: VisualizeFlowFieldsBase
-   :members:
-
-.. autoclass:: VisualizeFlowFieldsNS
-   :members:
-
-.. autoclass:: VisualizeFlowFieldsLB
-   :members:
-
-.. autoclass:: VisualizeFlowFields1DNS
    :members:
 
 Aorta Subpackage

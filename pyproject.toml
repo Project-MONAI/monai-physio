@@ -113,9 +113,6 @@ dependencies = [
 
   # Visualization and USD
   "pyvista[all]>=0.47.0",
-  # plotter_ui of the VisualizeFlowFieldsBase web viewer; PyVista 0.47 does not
-  # install it.
-  "trame-pyvista>=0.1.7",
   "usd-core>=24.5",
   "trimesh>=4.0.0",
   "pyacvd>=0.4.0",
@@ -172,9 +169,11 @@ view-rtx = [
   "newton[rtx]>=1.9.0",
 ]
 # Source installs: development, testing, and documentation tooling plus every
-# optional extra (aorta, which includes netgen) so the full test suite can run.
+# optional extra (aorta, which includes netgen, and view) so the full test suite
+# can run.
 dev = [
   "monai-physio[aorta]",
+  "monai-physio[view]",
   "bumpver>=2023.0.0",
   "jupytext>=1.16.0",
   "pre-commit>=3.0.0",

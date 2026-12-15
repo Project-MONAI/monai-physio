@@ -2108,7 +2108,7 @@ Outputs
    ``summary.json``, ``inflow.json``, ``pressure_flow.png`` and
    ``velocity_last_beat.mp4`` (the section-mean velocity along the centerline
    with the inflow curve, rendered by
-   :class:`~monai_physio.VisualizeFlowFields1DNS`).
+   :class:`~monai_physio.view.VisualizeFlowFields1DNS`).
 
 Adapt to your data
    Pass any labelmap with an aorta label to
@@ -2136,7 +2136,7 @@ Workflow
    and
    solves the flow with :class:`~monai_physio.WarpFlowNS`, with
    parameters from :class:`~monai_physio.aorta.AortaFlowParameters`;
-   :class:`~monai_physio.VisualizeFlowFieldsNS` renders the result.
+   :class:`~monai_physio.view.VisualizeFlowFieldsNS` renders the result.
 
 Dataset
    Tutorial 13 output, as Tutorial 19: ``chest_ct_merged_labelmap.mha`` and
@@ -2172,7 +2172,7 @@ Run
 
 Outputs
    Under ``tutorials/output/tutorial_20_simulate_aorta_flow_3d_ns_chest_3d_ct/``:
-   a :class:`~monai_physio.VisualizeFlowFieldsNS` results folder (``mesh.npz``,
+   a :class:`~monai_physio.view.VisualizeFlowFieldsNS` results folder (``mesh.npz``,
    ``time.npz``, ``velocity_m_s.npy``, ``pressure_pa.npy``), ``steps.npz``,
    ``run.json``, ``summary.json``, ``inflow.json``, ``comparison_1d.json``,
    ``pressure_flow.png``, ``peak_systole_pressure.png``,
@@ -2201,7 +2201,7 @@ Workflow
    :class:`~monai_physio.WarpHyperelasticWall` with
    :class:`~monai_physio.WarpFluidStructureNS`, with parameters from
    :class:`~monai_physio.aorta.AortaFlowParameters`;
-   :class:`~monai_physio.VisualizeFlowFieldsNS` renders the result.
+   :class:`~monai_physio.view.VisualizeFlowFieldsNS` renders the result.
 
 Dataset
    Tutorial 13 output, as Tutorial 19, with its reference LV volume curve
@@ -2268,7 +2268,7 @@ Run
 
 Outputs
    Under ``tutorials/output/tutorial_21_simulate_aorta_flow_fsi_ns_chest_3d_ct/``:
-   a :class:`~monai_physio.VisualizeFlowFieldsNS` results folder (``mesh.npz``,
+   a :class:`~monai_physio.view.VisualizeFlowFieldsNS` results folder (``mesh.npz``,
    ``time.npz``, ``velocity_m_s.npy``, ``pressure_pa.npy``,
    ``displacement_m.npy``), ``steps.npz``, ``run.json``, ``summary.json``,
    ``inflow.json``, ``comparison.json``, ``pressure_flow.png``,
@@ -2295,7 +2295,7 @@ Workflow
    the aorta with :class:`~monai_physio.aorta.AortaProcessGeometry` and
    solves the flow with :class:`~monai_physio.WarpFlowLB`, with parameters
    from :class:`~monai_physio.aorta.AortaFlowParameters`;
-   :class:`~monai_physio.VisualizeFlowFieldsLB` renders the result.
+   :class:`~monai_physio.view.VisualizeFlowFieldsLB` renders the result.
 
 Dataset
    Tutorial 13 output, as Tutorial 19, with its reference LV volume curve
@@ -2330,7 +2330,7 @@ Run
 
 Outputs
    Under ``tutorials/output/tutorial_22_simulate_aorta_flow_3d_lb_chest_3d_ct/``:
-   a :class:`~monai_physio.VisualizeFlowFieldsLB` results folder
+   a :class:`~monai_physio.view.VisualizeFlowFieldsLB` results folder
    (``lattice.npz``, ``time.npz``, ``velocity_m_s.npy``,
    ``pressure_pa.npy``), ``steps.npz``, ``run.json``, ``summary.json``,
    ``inflow.json``, ``comparison_ns.json``, ``pressure_flow.png``,
@@ -2357,7 +2357,7 @@ Workflow
    :class:`~monai_physio.WarpHyperelasticWall` with
    :class:`~monai_physio.WarpFluidStructureLB`, with parameters from
    :class:`~monai_physio.aorta.AortaFlowParameters`;
-   :class:`~monai_physio.VisualizeFlowFieldsLB` renders the result.
+   :class:`~monai_physio.view.VisualizeFlowFieldsLB` renders the result.
 
 Dataset
    Tutorial 13 output, as Tutorial 19, with its reference LV volume curve
@@ -2410,7 +2410,7 @@ Run
 
 Outputs
    Under ``tutorials/output/tutorial_23_simulate_aorta_flow_fsi_lb_chest_3d_ct/``:
-   a :class:`~monai_physio.VisualizeFlowFieldsLB` results folder
+   a :class:`~monai_physio.view.VisualizeFlowFieldsLB` results folder
    (``lattice.npz``, ``time.npz``, ``velocity_m_s.npy``, ``pressure_pa.npy``,
    ``fluid_nodes.npy``, ``wall_displacement_m.npy``), ``steps.npz``,
    ``run.json``, ``summary.json``, ``inflow.json``, ``comparison.json``,

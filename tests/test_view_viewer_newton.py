@@ -53,7 +53,7 @@ class _Strip(VisualizeBase):
         target.log_points(
             "dot",
             wp.array([[0.0, 0.0, 0.0]], dtype=wp.vec3),
-            0.3,
+            0.05,
             (0.0, 1.0, 0.0),
             hidden=self.hidden,
         )
@@ -91,6 +91,15 @@ def test_scalars_color_the_mesh_through_the_colormap(tmp_path: Path) -> None:
     right = image[height // 2, width // 2 + width // 8]
     assert left[2] > left[0]
     assert right[0] > right[2]
+
+
+def test_the_ends_of_the_colormap_are_not_blended(tmp_path: Path) -> None:
+    """Scalar 0 is the colormap's blue end, not a mix with its wrapped red end."""
+    strip = _Strip()
+    strip.scalars = wp.zeros(4, dtype=wp.float32)
+    image = _render(tmp_path, layer=strip).astype(int)
+    centre = image[image.shape[0] // 2, image.shape[1] // 2 - image.shape[1] // 8]
+    assert centre[2] > 1.5 * centre[0]
 
 
 def test_objects_shown_before_can_be_hidden(tmp_path: Path) -> None:
