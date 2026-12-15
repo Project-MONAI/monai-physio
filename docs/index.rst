@@ -150,6 +150,11 @@
        <h2>3D Blood Flow With a Moving Aortic Wall in the Tutorial 13 Aorta</h2>
        <p>Couple the 3D flow to an elastic aortic wall and measure its bulge, distensibility and pulse-wave speed.</p>
      </a>
+     <a class="mphysio-card" href="tutorials.html#tutorial-25-view-the-tutorial-1-usd-with-the-newton-viewer">
+       <span class="mphysio-card__number">25</span>
+       <h2>View the Tutorial 1 USD With the Newton Viewer</h2>
+       <p>Play the animated heart USD in a lightweight Newton window, or from the monai-physio-view command.</p>
+     </a>
    </section>
 
    <section class="mphysio-topic-section" aria-label="Documentation topics">

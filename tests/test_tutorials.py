@@ -1959,6 +1959,44 @@ class TestTutorial24CompareAortaFlowNSLBChest3DCT:
         _compare_screenshots(results["screenshots"], tt)
 
 
+@pytest.mark.requires_gpu
+@pytest.mark.tutorial
+@pytest.mark.slow
+class TestTutorial25ViewUSDSlicerHeart4DCT:
+    """End-to-end test for tutorial_25_view_usd_slicer_heart_4d_ct.py.
+
+    Requires the ``[view]`` extra (``monai-physio[view]``).
+    """
+
+    _class_name = "tutorial_25_view_usd_slicer_heart_4d_ct"
+
+    def test_run(self, test_directories: dict[str, Path]) -> None:
+        pytest.importorskip("newton")
+        _require_files(
+            _TUTORIAL_OUTPUT / "tutorial_01_convert_to_usd_slicer_heart_4d_ct",
+            "cardiac_model.all_painted.usd",
+            "Run tutorial_01_convert_to_usd_slicer_heart_4d_ct.py first.",
+        )
+        usd_file = (
+            _TUTORIAL_OUTPUT
+            / "tutorial_01_convert_to_usd_slicer_heart_4d_ct"
+            / "cardiac_model.all_painted.usd"
+        )
+        before = usd_file.read_bytes()
+
+        results = _run_tutorial_script("tutorial_25_view_usd_slicer_heart_4d_ct.py")
+        assert results["frames"] > 1
+        assert results["meshes"] > 1
+        assert len(results["screenshots"]) == 3
+        for path in results["screenshots"]:
+            assert Path(path).stat().st_size > 0, f"{path} should not be empty"
+        assert usd_file.read_bytes() == before, "The viewer must not change the USD"
+
+        out_dir = _TUTORIAL_OUTPUT / self._class_name
+        tt = _baseline_tools(self._class_name, out_dir, test_directories["baselines"])
+        _compare_screenshots(results["screenshots"], tt)
+
+
 def test_tutorial_24_compares_flows_sampled_alike() -> None:
     """Tutorial 24 matches LB step-mean flows to NS end-of-step flows.
 

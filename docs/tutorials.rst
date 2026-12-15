@@ -11,7 +11,7 @@ Tutorials
      <p class="mphysio-kicker">MONAI Physio tutorials</p>
      <h1>From a CT scan to an animated digital twin</h1>
      <p>
-       Twenty-one numbered stages across 40 Python scripts.
+       Twenty-two numbered stages across 41 Python scripts.
        Each one drives the real workflow classes end-to-end on downloadable
        data, shows what it produced, and ends with the handful of constants
        to change so it runs on your own scans. New to the toolkit? Tutorial 00
@@ -322,6 +322,7 @@ or physics-informed cardiac motion and stress end-to-end on their own.
     summary with Tutorials 21 and 22 when they have run.
 22. **Tutorial 24** - after Tutorials 20-23, run on the same GPU, whose
     outputs it compares.
+23. **Tutorial 25** - after Tutorial 1, whose animated USD it plays.
 
 Tutorial 00 (Lung Demo): Predict Lung Motion From a Single Chest CT
 ====================================================================
@@ -2285,8 +2286,7 @@ Adapt to your data
 
 
 Tutorial 22: 3D Rigid-Wall Lattice-Boltzmann Blood Flow in the Tutorial 13 Aorta
-=================================================================================
-
+==========================================================================
 Script
    ``tutorials/tutorial_22_simulate_aorta_flow_3d_lb_chest_3d_ct.py``
 
@@ -2497,6 +2497,29 @@ Outputs
 Adapt to your data
    Run Tutorials 20-23 on your data first. ``MATCH_TOLERANCES`` and
    ``LATTICE_LADDER_MM`` set the matched-agreement search.
+=======
+Tutorial 25: View the Tutorial 1 USD With the Newton Viewer
+===========================================================
+
+Script
+   ``tutorials/tutorial_25_view_usd_slicer_heart_4d_ct.py``
+
+Workflow
+   :class:`~monai_physio.view.VisualizeUSD` reads the time-sampled USD
+   Tutorial 1 wrote, and :class:`~monai_physio.view.viewer_newton.ViewerNewton`
+   draws it. The file is only read. The script renders three offscreen
+   frames; set ``show_window = True`` in the script, or run
+   ``monai-physio-view <file.usd>``, for the interactive window. It needs the
+   ``view`` extra; ``renderer = "rtx"`` needs ``view-rtx``.
+
+Outputs
+   Under ``tutorials/output/tutorial_25_view_usd_slicer_heart_4d_ct/``:
+   ``usd_view_start.png``, ``usd_view_middle.png`` and ``usd_view_end.png``.
+   The viewer draws each mesh in one flat color; see :doc:`viewing_usd` for
+   the materials an Omniverse Kit application shows.
+
+Adapt to your data
+   Point ``usd_file`` at any time-sampled USD the exporters wrote.
 
 
 Where to Go Next
