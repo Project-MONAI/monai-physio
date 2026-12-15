@@ -1858,3 +1858,56 @@ class TestTutorial22SimulateAortaFlow3DLBChest3DCT:
             test_directories["baselines"] / self._class_name / "summary.json",
             _FLOW_SCALED_KEYS,
         )
+
+
+@pytest.mark.requires_gpu
+@pytest.mark.tutorial
+@pytest.mark.slow
+class TestTutorial23SimulateAortaFlowFSILBChest3DCT:
+    """End-to-end test for tutorial_23_simulate_aorta_flow_fsi_lb_chest_3d_ct.py.
+
+    Requires the ``[aorta]`` extra (``monai-physio[aorta]``) for netgen, and
+    NVIDIA cuDSS.
+    """
+
+    _class_name = "tutorial_23_simulate_aorta_flow_fsi_lb_chest_3d_ct"
+
+    # The coupled run takes longer than the suite-wide 1200 s pytest-timeout
+    # backstop, which on Windows kills the whole run.
+    @pytest.mark.timeout(5400)
+    def test_run(self, test_directories: dict[str, Path]) -> None:
+        _require_netgen()
+        require_cudss()
+        tutorial_13_dir = (
+            _TUTORIAL_OUTPUT / "tutorial_13_combine_heart_and_lung_motion_chest_3d_ct"
+        )
+        for pattern in ("chest_ct_merged_labelmap.mha", "combined_labelmap_*.mha"):
+            _require_files(
+                tutorial_13_dir,
+                pattern,
+                "Run tutorial_13_combine_heart_and_lung_motion_chest_3d_ct.py first.",
+            )
+
+        results = _run_tutorial_script(
+            "tutorial_23_simulate_aorta_flow_fsi_lb_chest_3d_ct.py"
+        )
+        for path in results["files"].values():
+            assert Path(path).exists(), f"{path} should exist"
+        summary = results["summary"]
+        assert summary["root_diastolic_mmhg"] < summary["root_systolic_mmhg"]
+        assert summary["unconverged_coupling_steps"] == 0
+        # The mass residual, not the net port flow, checks conservation: the
+        # weakly compressible lattice stores blood as its pressure rises, by
+        # about 6% of the peak inflow in the full run.
+        assert summary["max_mach"] < 0.1
+        assert summary["max_mass_residual"] < 1e-3
+
+        out_dir = _TUTORIAL_OUTPUT / self._class_name
+        tt = _baseline_tools(self._class_name, out_dir, test_directories["baselines"])
+        _compare_screenshots(results["screenshots"], tt)
+        _compare_metrics(tt, ["summary.json"], _FSI_SCALED_KEYS)
+        _compare_scaled_metrics(
+            out_dir / "summary.json",
+            test_directories["baselines"] / self._class_name / "summary.json",
+            _FSI_SCALED_KEYS,
+        )

@@ -287,8 +287,22 @@ class AortaWorkflowSimulateFlow3DLB(AortaWorkflowSimulateFlow3DBase):
         flow_parameters = self._calibrate(
             *inflow, dt_s, calibrate_outlets, wall_compliance_m3_pa=compliance
         )
+        solver = self._lattice(
+            domain, geometry["ports"], outlets, flow_parameters, dt_s
+        )
+        return solver, flow_parameters, {"lattice_compliance_m3_pa": compliance}
+
+    def _lattice(
+        self,
+        domain: dict[str, Any],
+        ports: Mapping[str, Mapping[str, Any]],
+        outlets: Sequence[str],
+        flow_parameters: AortaFlowParameters,
+        dt_s: float,
+        margin_m: float = 0.0,
+    ) -> WarpFlowLB:
+        """Return the solver of the lumen surface and add the lattice to *domain*."""
         windkessels = self.flow_tools.windkessels(flow_parameters, outlets)
-        ports = geometry["ports"]
         solver = WarpFlowLB(
             domain["surface_points_mm"] * 1e-3,
             domain["surface_faces"],
@@ -303,11 +317,12 @@ class AortaWorkflowSimulateFlow3DLB(AortaWorkflowSimulateFlow3DBase):
             smagorinsky=self.smagorinsky,
             blunt_fraction=self.INLET_BLUNT_FRACTION,
             memory_limit_gb=self.memory_limit_gb,
+            margin=margin_m,
         )
         domain.update(
             spacing_m=solver.spacing, origin_m=solver.origin, nodes=solver.nodes
         )
-        return solver, flow_parameters, {"lattice_compliance_m3_pa": compliance}
+        return solver
 
     def _root_pressure_weights(
         self,

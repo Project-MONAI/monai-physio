@@ -145,7 +145,9 @@ class AortaWorkflowSimulateFlow3DNS(AortaWorkflowSimulateFlow3DBase):
               root), ``'root_flow_m3_s'`` (the flow the solution carries in
               through the root), ``'root_pressure_pa'`` (area-weighted mean
               over the root), ``'gmres_iterations'`` and ``'residual'`` (of
-              the linear solve) and ``'step_seconds'`` (wall time); and
+              the linear solve), ``'step_seconds'`` (wall time) and
+              ``'gpu_memory_gb'`` (device memory in use beyond that free
+              before the solver was built, GiB); and
               outlet name -> (T,) ``'outlet_flow_m3_s'`` (outward) and
               ``'outlet_pressure_pa'`` (Windkessel pressure).
             - ``'frames'`` - the saved last-beat frames: (F,) ``'times_s'``
@@ -154,7 +156,9 @@ class AortaWorkflowSimulateFlow3DNS(AortaWorkflowSimulateFlow3DBase):
               sorted unique tetrahedron edges,
               :meth:`ProcessVolumetricMesh.tetrahedron_edges`) and
               (F, points) ``'pressure_pa'`` at the mesh points.
-            - ``'run'`` - solver settings, sizes, device and timings.
+            - ``'run'`` - solver settings, sizes, device, timings
+              (``setup_seconds``, ``stepping_seconds``) and the largest
+              ``gpu_memory_gb``, ``peak_gpu_memory_gb``.
             - ``'summary'`` - the keys of
               :meth:`AortaWorkflowSimulateFlow3DBase._summarize`, with the 1D
               workflow's meanings for the shared ones, then the linear

@@ -50,13 +50,15 @@ class ParametersChest3DCT(ParametersBase):
         flow_3d_ns_dt_s: Tutorial 20's solver time step.
         fsi_ns_beats: Heart beats Tutorial 21 simulates.
         fsi_ns_dt_s: Tutorial 21's solver time step.
-        fsi_ns_spacing_mm: Grid spacing of Tutorial 21's prepared geometry,
-            which sets its mesh size.
-        element_size_mm: Lumen element size of Tutorials 20 and 21.
+        fsi_ns_spacing_mm: Grid spacing of the prepared geometry of
+            Tutorials 21 and 23, which sets their mesh size.
+        element_size_mm: Lumen element size of Tutorials 20, 21 and 23.
         flow_3d_lb_beats: Heart beats Tutorial 22 simulates.
         flow_3d_lb_dt_s: Tutorial 22's series and inflow sample interval.
-        lattice_spacing_mm: Lattice spacing of Tutorial 22.
-        frame_interval_s: Interval of the fields Tutorials 20-22 save.
+        lattice_spacing_mm: Lattice spacing of Tutorials 22 and 23.
+        fsi_lb_beats: Heart beats Tutorial 23 simulates.
+        fsi_lb_dt_s: Tutorial 23's coupling step and series interval.
+        frame_interval_s: Interval of the fields Tutorials 20-23 save.
     """
 
     segmenter_class: type[SegmentAnatomyBase] = SegmentNVSegmentCTMRI
@@ -95,6 +97,8 @@ class ParametersChest3DCT(ParametersBase):
     flow_3d_lb_beats: int = 3
     flow_3d_lb_dt_s: float = 0.001
     lattice_spacing_mm: float = 1.0
+    fsi_lb_beats: int = 3
+    fsi_lb_dt_s: float = 0.0025
     frame_interval_s: float = 0.03
 
     # ---- Segmentation -------------------------------------------------------

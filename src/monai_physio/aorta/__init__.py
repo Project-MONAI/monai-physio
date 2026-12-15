@@ -29,8 +29,12 @@ NS (``...NS``, ``*_ns.py``) for Navier-Stokes models, and LB (``...LB``,
 - :class:`AortaWorkflowSimulateFlow3DNS` - rigid-wall 3D flow (Tutorial 20).
 - :class:`AortaWorkflowSimulateFlow3DLB` - rigid-wall 3D lattice-Boltzmann
   flow (Tutorial 22).
+- :class:`AortaWorkflowSimulateFlowFSIBase` - the wall the 3D flow
+  workflows with a moving wall share.
 - :class:`AortaWorkflowSimulateFlowFSINS` - 3D flow with a moving wall
   (Tutorial 21).
+- :class:`AortaWorkflowSimulateFlowFSILB` - 3D lattice-Boltzmann flow with a
+  moving wall (Tutorial 23).
 - :class:`AortaVisualizeFlow` - pressure and flow plots, series and summary
   files of any workflow result.
 - :class:`AortaVisualizeFlowNS` - the files of the NS workflow results.
@@ -58,6 +62,8 @@ from .workflow_simulate_flow_3d_base import AortaWorkflowSimulateFlow3DBase
 from .workflow_simulate_flow_3d_lb import AortaWorkflowSimulateFlow3DLB
 from .workflow_simulate_flow_3d_ns import AortaWorkflowSimulateFlow3DNS
 from .workflow_simulate_flow_base import AortaWorkflowSimulateFlowBase
+from .workflow_simulate_flow_fsi_base import AortaWorkflowSimulateFlowFSIBase
+from .workflow_simulate_flow_fsi_lb import AortaWorkflowSimulateFlowFSILB
 from .workflow_simulate_flow_fsi_ns import AortaWorkflowSimulateFlowFSINS
 
 __all__ = [
@@ -72,5 +78,7 @@ __all__ = [
     "AortaWorkflowSimulateFlow3DLB",
     "AortaWorkflowSimulateFlow3DNS",
     "AortaWorkflowSimulateFlowBase",
+    "AortaWorkflowSimulateFlowFSIBase",
+    "AortaWorkflowSimulateFlowFSILB",
     "AortaWorkflowSimulateFlowFSINS",
 ]

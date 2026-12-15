@@ -79,6 +79,12 @@ imported from the subpackage, not from ``monai_physio``::
   coupled to a moving Neo-Hookean wall with :class:`WarpFluidStructureNS` in
   conforming netgen lumen and wall meshes, with the outlets calibrated to
   the input pressures behind the wall's own compliance (Tutorial 21).
+* :class:`~monai_physio.aorta.AortaWorkflowSimulateFlowFSILB` - the wall
+  of Tutorial 21 coupled to the lattice of Tutorial 22 with
+  :class:`WarpFluidStructureLB`, the lattice extended outside the lumen
+  surface for the wall to move into (Tutorial 23).
+* :class:`~monai_physio.aorta.AortaWorkflowSimulateFlowFSIBase` - the wall,
+  its compliance and the wall summary the two moving-wall workflows share.
 * :class:`~monai_physio.aorta.AortaVisualizeFlow` - the pressure and flow
   plot, series, run record and summary files of any workflow result, and
   :class:`~monai_physio.aorta.AortaVisualizeFlowNS` the 1D centerline files
@@ -182,7 +188,13 @@ Requires the ``[aorta]`` extra (``monai-physio[aorta]``).
 .. autoclass:: AortaWorkflowSimulateFlow3DLB
    :members:
 
+.. autoclass:: AortaWorkflowSimulateFlowFSIBase
+   :members:
+
 .. autoclass:: AortaWorkflowSimulateFlowFSINS
+   :members:
+
+.. autoclass:: AortaWorkflowSimulateFlowFSILB
    :members:
 
 .. autoclass:: AortaVisualizeFlow
