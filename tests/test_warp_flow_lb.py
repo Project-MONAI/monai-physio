@@ -166,6 +166,96 @@ def test_blood_draining_from_oblique_tube_stays_quiet() -> None:
     assert np.linalg.norm(solver.velocity(), axis=1).max() < 1e-3
 
 
+@pytest.mark.requires_gpu
+def test_windkessel_outlet_matches_lumped_model() -> None:
+    """Pulsatile flow into an oblique tube's RCR outlet matches the 0D model.
+
+    The 0D model is the Windkessel fed through the lattice's artificial
+    compliance ``V / (rho c^2)`` (3 % of the Windkessel's); the tube's
+    resistance is under 1 % of the proximal one. After four 0.5 s cycles the
+    outlet pressure is within 0.5 % (relative L2) and periodic within 0.1 %.
+    """
+    proximal, distal, compliance, period, steps = 1e9, 2e9, 1e-10, 0.5, 100
+    dt = period / steps
+
+    def inflow(time: float) -> float:
+        return float(5e-6 * (1 + 0.5 * np.sin(2 * np.pi * time / period)))
+
+    points, faces, regions = tube_surface()
+    solver = WarpFlowLB(
+        Rotation.from_rotvec([0.4, 0.3, 0.1]).apply(points),
+        faces,
+        regions,
+        inlet_region=1,
+        outlets={2: Windkessel(proximal, distal, compliance, 1e4)},
+        dt=dt,
+        spacing=RADIUS / 5,
+        sound_speed=10.0,
+    )
+    try:
+        results = [solver.step(inflow((k + 1) * dt)) for k in range(5 * steps)]
+    finally:
+        solver.close()
+    pressure = np.array([step["pressures_pa"][2] for step in results])
+    lattice = solver.n * solver.spacing**3 / (solver.density * solver.sound_speed**2)
+    # Forward Euler at dt / 200 of tube and capacitor pressures.
+    tube = capacitor = 1e4
+    expected = []
+    fine = dt / 200
+    for k in range(5 * steps):
+        for j in range(200):
+            outflow = (tube - capacitor) / proximal
+            tube += fine * (inflow(k * dt + (j + 1) * fine) - outflow) / lattice
+            capacitor += fine * (outflow - capacitor / distal) / compliance
+        expected.append(tube)
+    last = slice(-steps, None)
+    reference = np.asarray(expected[last])
+    error = np.linalg.norm(pressure[last] - reference) / np.linalg.norm(reference)
+    assert error < 0.005
+    drift = np.abs(pressure[last] - pressure[-2 * steps : -steps]).max()
+    assert drift < 1e-3 * pressure[last].mean()
+    assert max(step["residual"] for step in results) < 1e-4
+
+
+@pytest.mark.requires_gpu
+def test_oblique_tube_carries_the_prescribed_flow() -> None:
+    """A tilted inlet delivers its flow and the profile is Poiseuille's.
+
+    The outflow and the flow through the middle half of the tube equal the
+    inflow within 1e-3 and the profile there is within 1 %.
+    """
+    rotation = Rotation.from_rotvec([0.4, 0.3, 0.1])
+    points, faces, regions = tube_surface()
+    flow = 0.01 * np.pi * RADIUS**2
+    solver = WarpFlowLB(
+        rotation.apply(points),
+        faces,
+        regions,
+        inlet_region=1,
+        outlets={2: Windkessel(1e9, 0.0, 1.0, 0.0)},
+        dt=0.01,
+        spacing=RADIUS / 10,
+        sound_speed=3.0,
+        viscosity=VISCOSITY,
+        smagorinsky=0.0,
+    )
+    try:
+        for _ in range(60):
+            step = solver.step(flow)
+    finally:
+        solver.close()
+    axis = rotation.apply([0.0, 0.0, 1.0])
+    along = solver.node_points @ axis
+    middle = np.abs(along - LENGTH / 2) < LENGTH / 4
+    speed = solver.velocity()[middle] @ axis
+    through = speed.sum() * solver.spacing**3 / (LENGTH / 2)
+    radial = np.sum((solver.node_points - np.outer(along, axis))[middle] ** 2, axis=1)
+    expected = 2 * flow / (np.pi * RADIUS**2) * (1 - radial / RADIUS**2)
+    assert step["flows_m3_s"][2] == pytest.approx(flow, rel=1e-3)
+    assert through == pytest.approx(flow, rel=1e-3)
+    assert np.linalg.norm(speed - expected) / np.linalg.norm(expected) < 0.01
+
+
 def test_rejects_unknown_regions_and_memory() -> None:
     """Every region must be a port and the lattice must fit the memory limit."""
     points, faces, regions = tube_surface()
