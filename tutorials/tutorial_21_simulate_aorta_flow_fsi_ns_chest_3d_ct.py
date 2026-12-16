@@ -107,6 +107,8 @@ Under ``output/tutorial_21_simulate_aorta_flow_fsi_ns_chest_3d_ct/``, a
 
   * ``mesh.npz``, ``time.npz``, ``velocity_m_s.npy``, ``pressure_pa.npy``,
     ``displacement_m.npy`` - the lumen mesh and the last beat's fields
+  * ``aorta_flow.usd``     - the same fields at the mesh vertices, for
+    ``monai-physio-view``
   * ``steps.npz``          - root, outlet, wall and solver series of every
     step
   * ``run.json``           - solver settings, compliances and timings
@@ -270,6 +272,9 @@ if __name__ == "__main__":
     # The workflow writes no files; the visualize class writes its result.
     visualize = AortaVisualizeFlowNS(log_level=log_level)
     saved = visualize.save_results_3d(result, str(output_dir))
+    saved["flow_usd"] = visualize.save_flow_usd(
+        result, str(output_dir / "aorta_flow.usd")
+    )
     plot_file = visualize.save_plots(result, str(output_dir))
     with open(output_dir / "inflow.json", "w", encoding="utf-8") as file:
         json.dump(
