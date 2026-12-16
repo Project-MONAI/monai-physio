@@ -21,6 +21,7 @@ import warp as wp
 from numpy.typing import NDArray
 
 from .interactor import TrackballInteractor
+from .process_cutting_plane import CuttingTarget, ProcessCuttingPlane
 from .viewer_base import ViewerBase
 from .visualize_base import VisualizeBase
 
@@ -207,6 +208,8 @@ class ViewerNewton(ViewerBase):
         self._headless = headless
         self._interactor: Optional[TrackballInteractor] = None
         self._target = _NewtonTarget(self.viewer)
+        self.cutting_plane = ProcessCuttingPlane()
+        self._cut_target = CuttingTarget(self._target, self.cutting_plane)
         self._last_frame_s = time.perf_counter()
         if not headless and renderer == "gl":
             self.viewer.register_ui_callback(self._controls, "side")
@@ -233,7 +236,8 @@ class ViewerNewton(ViewerBase):
         self.step(now - self._last_frame_s)
         self._last_frame_s = now
         self.viewer.begin_frame(self.time_s)
-        self.draw(self._target)
+        self.draw(self._cut_target)
+        self._cut_target.draw_plane()
         self.viewer.end_frame()
 
     def run(self, frames: Optional[int] = None) -> None:
@@ -280,6 +284,28 @@ class ViewerNewton(ViewerBase):
         for name in self.cameras:
             if imgui.button(name):
                 self.pick_camera(name)
+        self._cutting_controls(imgui)
+
+    def _cutting_controls(self, imgui: Any) -> None:
+        """Enable the cutting plane and move, turn and flip it."""
+        plane = self.cutting_plane
+        imgui.separator()
+        _, plane.enabled = imgui.checkbox("cutting plane", plane.enabled)
+        if not plane.enabled:
+            return
+        for axis in ("x", "y", "z"):
+            if imgui.button(f"{axis.upper()}##cut"):
+                plane.set_axis(axis)
+            imgui.same_line()
+        imgui.new_line()
+        reach = plane.radius
+        _, plane.offset = imgui.slider_float("offset (m)", plane.offset, -reach, reach)
+        _, plane.azimuth = imgui.slider_float("azimuth", plane.azimuth, -180.0, 180.0)
+        _, plane.elevation = imgui.slider_float(
+            "elevation", plane.elevation, -90.0, 90.0
+        )
+        _, plane.flipped = imgui.checkbox("flip", plane.flipped)
+        _, plane.show_plane = imgui.checkbox("show plane", plane.show_plane)
 
 
 @contextmanager

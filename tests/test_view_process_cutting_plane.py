@@ -1,0 +1,181 @@
+"""Tests of the GPU cutting plane on small meshes with known areas."""
+
+from __future__ import annotations
+
+from typing import Any, Optional
+
+import numpy as np
+import pytest
+import warp as wp
+
+from monai_physio.view.process_cutting_plane import CuttingTarget, ProcessCuttingPlane
+
+pytestmark = pytest.mark.requires_gpu
+
+
+def _mesh(points: Any, triangles: Any) -> tuple[Any, Any]:
+    return (
+        wp.array(np.asarray(points, np.float32), dtype=wp.vec3),
+        wp.array(np.asarray(triangles, np.int32).ravel(), dtype=wp.int32),
+    )
+
+
+def _kept(points: Any, indices: Any) -> tuple[np.ndarray, np.ndarray]:
+    """Return vertex positions and the non-degenerate triangles of a clipped mesh."""
+    vertices = points.numpy()
+    triangles = indices.numpy().reshape(-1, 3)
+    return vertices, triangles[~np.all(triangles == 0, axis=1)]
+
+
+def _area(vertices: np.ndarray, triangles: np.ndarray) -> float:
+    a, b, c = (vertices[triangles[:, k]] for k in range(3))
+    return float(0.5 * np.linalg.norm(np.cross(b - a, c - a), axis=1).sum())
+
+
+@pytest.fixture
+def plane() -> ProcessCuttingPlane:
+    """A plane through the origin facing +X that removes x > 0."""
+    result = ProcessCuttingPlane()
+    result.enabled = True
+    return result
+
+
+def test_the_removed_side_is_cut_exactly(plane: ProcessCuttingPlane) -> None:
+    """A triangle of area 1 cut through its middle keeps area 0.5, inside x <= 0."""
+    points, indices = _mesh([[-1, 0, 0], [1, 0, 0], [0, 1, 0]], [[0, 1, 2]])
+    out_points, out_indices, _ = plane.clip("t", points, indices)
+    vertices, triangles = _kept(out_points, out_indices)
+    assert _area(vertices, triangles) == pytest.approx(0.5, abs=1e-6)
+    assert vertices[np.unique(triangles)][:, 0].max() <= 1e-6
+
+
+@pytest.mark.parametrize(
+    ("corners", "area"),
+    [
+        ([[-3, 0, 0], [-1, 0, 0], [-2, 1, 0]], 1.0),  # all behind: kept whole
+        ([[1, 0, 0], [3, 0, 0], [2, 1, 0]], 0.0),  # all in front: removed
+        ([[-1, 0, 0], [-1, 1, 0], [1, 0, 0]], 0.75),  # one corner in front: 1 - 0.25
+    ],
+)
+def test_triangles_wholly_on_one_side_or_with_one_corner_cut(
+    plane: ProcessCuttingPlane, corners: list[list[float]], area: float
+) -> None:
+    """Kept areas for a triangle behind, in front of, and cut by the plane."""
+    points, indices = _mesh(corners, [[0, 1, 2]])
+    vertices, triangles = _kept(*plane.clip("t", points, indices)[:2])
+    assert _area(vertices, triangles) == pytest.approx(area, abs=1e-6)
+
+
+def test_every_corner_pattern_keeps_the_winding(plane: ProcessCuttingPlane) -> None:
+    """Triangles cut in each of the six patterns still face the same way (+Z)."""
+    base = np.array([[-1.0, -1.0, 0.0], [1.0, -1.0, 0.0], [0.0, 1.0, 0.0]])
+    for shift in (0.0, 0.5, -0.5, 1.5, -1.5):
+        for roll in range(3):
+            corners = np.roll(base, roll, axis=0) + [shift, 0.0, 0.0]
+            points, indices = _mesh(corners, [[0, 1, 2]])
+            vertices, triangles = _kept(
+                *plane.clip(f"t{shift}{roll}", points, indices)[:2]
+            )
+            if not len(triangles):
+                continue
+            a, b, c = (vertices[triangles[:, k]] for k in range(3))
+            assert np.all(
+                np.cross(b - a, c - a)[:, 2] >= -1e-6
+            )  # zero-area when a corner is on the plane
+
+
+def test_scalars_are_interpolated_onto_the_cut(plane: ProcessCuttingPlane) -> None:
+    """With the scalar equal to x, every kept vertex still has scalar equal to x."""
+    pyvista = pytest.importorskip("pyvista")
+    sphere = pyvista.Sphere(
+        radius=1.0, theta_resolution=24, phi_resolution=24
+    ).triangulate()
+    vertices = np.asarray(sphere.points, np.float32)
+    points, indices = _mesh(vertices, np.asarray(sphere.faces).reshape(-1, 4)[:, 1:])
+    scalars = wp.array(vertices[:, 0].copy(), dtype=wp.float32)
+    plane.offset = 0.25
+    out_points, out_indices, out_scalars = plane.clip("s", points, indices, scalars)
+    assert out_scalars is not None
+    kept_vertices, triangles = _kept(out_points, out_indices)
+    used = np.unique(triangles)
+    np.testing.assert_allclose(
+        out_scalars.numpy()[used], kept_vertices[used][:, 0], atol=1e-5
+    )
+    assert kept_vertices[used][:, 0].max() <= plane.origin[0] + 1e-5
+
+
+def test_flip_keeps_the_other_side_and_sizes_stay_constant(
+    plane: ProcessCuttingPlane,
+) -> None:
+    """Flipping removes x < 0 instead; output sizes do not change as the plane moves."""
+    pyvista = pytest.importorskip("pyvista")
+    sphere = pyvista.Sphere(
+        radius=1.0, theta_resolution=24, phi_resolution=24
+    ).triangulate()
+    points, indices = _mesh(
+        sphere.points, np.asarray(sphere.faces).reshape(-1, 4)[:, 1:]
+    )
+    first = plane.clip("m", points, indices)
+    kept_behind = _area(*_kept(*first[:2]))
+    plane.flipped = True
+    plane.offset = 0.3
+    second = plane.clip("m", points, indices)
+    assert second[0].shape == first[0].shape and second[1].shape == first[1].shape
+    vertices, triangles = _kept(*second[:2])
+    assert vertices[np.unique(triangles)][:, 0].min() >= plane.origin[0] - 1e-5
+    # Half a sphere each way, less the 0.3 m the plane moved toward the removed side.
+    assert _area(vertices, triangles) < kept_behind
+
+
+def test_plane_geometry_and_axes() -> None:
+    """Axis presets give unit normals; flipping reverses them; bad axes raise."""
+    plane = ProcessCuttingPlane()
+    for axis, expected in (("x", [1, 0, 0]), ("y", [0, 1, 0]), ("z", [0, 0, 1])):
+        plane.set_axis(axis)
+        np.testing.assert_allclose(plane.normal, expected, atol=1e-12)
+    plane.flipped = True
+    np.testing.assert_allclose(plane.normal, [0, 0, -1], atol=1e-12)
+    with pytest.raises(ValueError, match="axis"):
+        plane.set_axis("w")
+    quad, triangles = plane.quad()
+    assert quad.shape == (4, 3) and triangles.tolist() == [0, 1, 2, 0, 2, 3]
+    np.testing.assert_allclose((quad - plane.origin) @ plane.direction, 0.0, atol=1e-5)
+
+
+class _Recorder:
+    def __init__(self) -> None:
+        self.meshes: dict[str, dict[str, Any]] = {}
+
+    def log_mesh(
+        self,
+        name: str,
+        points: Any,
+        indices: Any,
+        *,
+        scalars: Optional[Any] = None,
+        **options: Any,
+    ) -> None:
+        self.meshes[name] = {
+            "points": points,
+            "indices": indices,
+            "scalars": scalars,
+            **options,
+        }
+
+
+def test_target_passes_meshes_through_until_enabled() -> None:
+    """Disabled: the mesh is untouched and the plane square is hidden; enabled: clipped."""
+    recorder = _Recorder()
+    plane = ProcessCuttingPlane()
+    target = CuttingTarget(recorder, plane)
+    points, indices = _mesh([[-1, 0, 0], [1, 0, 0], [0, 1, 0]], [[0, 1, 2]])
+    target.log_mesh("t", points, indices, color=(1.0, 0.0, 0.0))
+    target.draw_plane()
+    assert recorder.meshes["t"]["points"] is points
+    assert recorder.meshes["cutting_plane"]["hidden"] is True
+    plane.enabled = True
+    target.log_mesh("t", points, indices, color=(1.0, 0.0, 0.0))
+    target.draw_plane()
+    assert recorder.meshes["t"]["points"] is not points
+    assert recorder.meshes["t"]["color"] == (1.0, 0.0, 0.0)
+    assert recorder.meshes["cutting_plane"]["hidden"] is False

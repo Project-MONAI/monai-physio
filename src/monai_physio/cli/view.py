@@ -37,6 +37,11 @@ def main() -> int:
         "--play", action="store_true", help="Start playing instead of paused"
     )
     parser.add_argument(
+        "--cut",
+        choices=["x", "y", "z"],
+        help="Start with a cutting plane facing this axis through the scene center",
+    )
+    parser.add_argument(
         "--screenshot",
         type=Path,
         help="Render one frame offscreen to this image and exit",
@@ -59,6 +64,9 @@ def main() -> int:
                 viewer.pick_camera(args.camera)
             if args.time is not None:
                 viewer.set_time(args.time)
+            if args.cut is not None:
+                viewer.cutting_plane.set_axis(args.cut)
+                viewer.cutting_plane.enabled = True
             viewer.set_playing(args.play)
             if screenshot is not None:
                 viewer.run(frames=2)

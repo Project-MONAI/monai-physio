@@ -66,6 +66,17 @@ in both renderers: left drag rotates about the center of the scene, middle drag
 (or Shift and left drag) pans, right drag and the wheel zoom. Camera roll is
 not offered.
 
+A cutting plane, like the section tool of an Omniverse Kit application, hides
+everything on one side of an adjustable plane. Tick *cutting plane* in the
+side panel (or start with ``--cut x``, ``--cut y`` or ``--cut z``), then use
+the X, Y and Z buttons to face the plane along an axis, the *offset*,
+*azimuth* and *elevation* sliders to move and turn it, *flip* to keep the
+other side, and *show plane* for the translucent square. Triangles the plane
+crosses are cut exactly on the GPU and the cut is open (not capped); points
+and lines are not cut. The side panel exists with the default OpenGL renderer
+only; with ``--renderer rtx`` use ``--cut`` for a fixed plane through the
+center of the scene.
+
 It draws each mesh in one flat color: the prim's ``displayColor`` if it has
 one, otherwise the base color of its bound material (the tissue color the
 workflows author on the OmniSurface, else the UsdPreviewSurface ``diffuseColor``),
