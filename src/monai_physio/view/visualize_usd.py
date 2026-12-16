@@ -15,8 +15,10 @@ displacement from a reference frame, speed, and the surface strains of
 :class:`~monai_physio.view.process_surface_fields.ProcessSurfaceFields`.
 Motion can also be shown directly: a translucent ghost of each moving surface
 at the reference frame, arrows from the ghost to the surface, and an
-amplification of the displacement. USD cameras are offered as named
-viewpoints, or a ``front`` view when the file has none.
+amplification of the displacement. :meth:`VisualizeUSD.pick` probes the
+surface point a ray hits, and :meth:`VisualizeUSD.probe_values` gives the
+field there over all frames. USD cameras are offered as named viewpoints, or a
+``front`` view when the file has none.
 """
 
 from __future__ import annotations
@@ -39,6 +41,8 @@ _GHOST_COLOR, _GHOST_OPACITY = (0.85, 0.85, 0.85), 0.25
 _ARROW_COLOR = (1.0, 1.0, 1.0)
 #: Arrow shaft radius as a fraction of the size of the scene.
 _ARROW_RADIUS = 0.001
+#: Color of the probe marker, and its radius as a fraction of the scene size.
+_PROBE_COLOR, _PROBE_RADIUS = (1.0, 0.0, 1.0), 0.01
 
 #: The field that shows every surface in its USD color.
 USD_COLOR = "usd color"
@@ -302,7 +306,14 @@ class VisualizeUSD(VisualizeBase):
         self._limits: dict[tuple[object, ...], tuple[float, float]] = {}
         self._add_cameras()
         lower, upper = self.bounds()
-        self._arrow_radius = _ARROW_RADIUS * float(np.linalg.norm(upper - lower))
+        self._size = float(np.linalg.norm(upper - lower))
+        #: The probed surface, its point and the triangle that was hit.
+        self.probe: Optional[tuple[str, int, int]] = None
+        self._probe_shown = False
+        self._probe_curve: tuple[tuple[object, ...], NDArray[np.float32]] = (
+            (),
+            np.empty(0, np.float32),
+        )
 
     def _to_world(self, vectors: NDArray[np.float64]) -> NDArray[np.float64]:
         """Convert stage vectors to metres, Z up."""
@@ -412,12 +423,101 @@ class VisualizeUSD(VisualizeBase):
             )
         return mesh.reference[1]
 
+    def _amplified(
+        self, mesh: _Mesh, positions: NDArray[np.float32]
+    ) -> NDArray[np.float32]:
+        """Points of a mesh as drawn: its displacement times the amplification."""
+        if not mesh.moving:
+            return positions
+        reference = self._reference_points(mesh).astype(np.float32)
+        return reference + np.float32(self.amplification) * (positions - reference)
+
+    def pick(
+        self,
+        origin: NDArray[np.float64],
+        direction: NDArray[np.float64],
+        start: float = 0.0,
+        reach: float = float(np.inf),
+    ) -> bool:
+        """Probe the surface point that a ray hits first, as drawn now.
+
+        Args:
+            origin: Start of the ray [m], Z up.
+            direction: Unit direction of the ray.
+            start: Distance [m] along the ray before which hits are ignored.
+            reach: Distance [m] along the ray after which hits are ignored.
+
+        Returns:
+            Whether a surface was hit. A hit sets ``probe`` to the surface,
+            the corner of the hit triangle nearest the hit, and the triangle;
+            a miss leaves it unchanged.
+        """
+        best = float(reach)
+        hit = None
+        for mesh in self.meshes:
+            points = self._amplified(
+                mesh, self._mesh_points(mesh, self.index).astype(np.float32)
+            ).astype(np.float64)
+            corners = points[mesh.triangles.reshape(-1, 3)]
+            # Moller-Trumbore intersection of the ray with every triangle.
+            edge1 = corners[:, 1] - corners[:, 0]
+            edge2 = corners[:, 2] - corners[:, 0]
+            across = np.cross(direction, edge2)
+            determinant = np.einsum("ij,ij->i", edge1, across)
+            with np.errstate(divide="ignore", invalid="ignore"):
+                offset = origin - corners[:, 0]
+                u = np.einsum("ij,ij->i", offset, across) / determinant
+                around = np.cross(offset, edge1)
+                v = np.einsum("j,ij->i", direction, around) / determinant
+                distance = np.einsum("ij,ij->i", edge2, around) / determinant
+            inside = (u >= 0) & (v >= 0) & (u + v <= 1) & (distance >= start)
+            inside &= distance < best
+            if inside.any():
+                triangle = int(np.argmin(np.where(inside, distance, np.inf)))
+                best = float(distance[triangle])
+                weights = (1 - u[triangle] - v[triangle], u[triangle], v[triangle])
+                corner = mesh.triangles[3 * triangle + int(np.argmax(weights))]
+                hit = (mesh.name, int(corner), triangle)
+        if hit is not None:
+            self.probe = hit
+        return hit is not None
+
+    def clear_probe(self) -> None:
+        """Remove the probe and its marker."""
+        self.probe = None
+
+    def probe_values(self) -> Optional[NDArray[np.float32]]:
+        """The current field at the probe for every frame, in the shown unit.
+
+        ``None`` without a probe, or when the probed surface does not carry
+        the field. A per-face field gives the value of the hit face.
+        """
+        if self.probe is None:
+            return None
+        name, point, triangle = self.probe
+        mesh = next(mesh for mesh in self.meshes if mesh.name == name)
+        if not mesh.has(self.field):
+            return None
+        key = (self.field, self.probe, self.reference_frame)
+        if self._probe_curve[0] != key:
+            field = mesh.fields.get(self.field)
+            where = point
+            if field is not None and field.per_face:
+                assert mesh.faces is not None
+                where = int(mesh.faces[triangle])
+            values = [
+                self._field_values(mesh, self.field, frame)[where]
+                for frame in range(self.frame_count)
+            ]
+            self._probe_curve = (key, np.asarray(values, dtype=np.float32))
+        return self._probe_curve[1]
+
     def _draw_motion(
         self, target: DrawTarget, mesh: _Mesh, positions: NDArray[np.float32]
     ) -> NDArray[np.float32]:
         """Draw the ghost and arrows of a moving mesh; return its amplified points."""
         reference = self._reference_points(mesh).astype(np.float32)
-        positions = reference + np.float32(self.amplification) * (positions - reference)
+        positions = self._amplified(mesh, positions)
         if self.ghost_visible or mesh.ghost_shown:
             mesh.ghost_shown = True
             target.log_mesh(
@@ -438,7 +538,7 @@ class VisualizeUSD(VisualizeBase):
                 wp.array(reference[picks], dtype=wp.vec3),
                 wp.array(positions[picks], dtype=wp.vec3),
                 _ARROW_COLOR,
-                width=self._arrow_radius,
+                width=_ARROW_RADIUS * self._size,
                 hidden=not self.arrows_visible,
             )
         return positions
@@ -614,10 +714,23 @@ class VisualizeUSD(VisualizeBase):
         colored = {mesh.name for mesh in self._colored(self.field)}
         low, high = self.display_limits() if colored else (0.0, 1.0)
         colormap = self.colormap_name() if colored else None
+        if self.probe is None and self._probe_shown:
+            target.log_points(
+                "probe", wp.zeros(1, dtype=wp.vec3), 0.0, _PROBE_COLOR, hidden=True
+            )
         for mesh in self.meshes:
             positions = points[mesh.name].astype(np.float32)
             if mesh.moving:
                 positions = self._draw_motion(target, mesh, positions)
+            if self.probe is not None and self.probe[0] == mesh.name:
+                self._probe_shown = True
+                marker = positions[self.probe[1] : self.probe[1] + 1]
+                target.log_points(
+                    "probe",
+                    wp.array(marker, dtype=wp.vec3),
+                    _PROBE_RADIUS * self._size,
+                    _PROBE_COLOR,
+                )
             scalars = None
             if mesh.name in colored:
                 values = self._field_values(mesh, self.field, self.index)

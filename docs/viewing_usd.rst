@@ -157,6 +157,13 @@ For a file with moving surfaces the panel also shows the motion itself:
   the reference frame). Only the drawing changes: the values and their ranges
   are always computed from the true points.
 
+**Value over time.** With a value chosen, hold Ctrl and click a colored
+surface. The viewer marks the point of the surface nearest the click (for a
+value stored per face, the clicked face) and the panel plots the value there
+over all frames, with the shown frame marked and its value printed. A part
+removed by the cutting plane cannot be clicked. The curve follows the chosen
+value and reference frame; *clear probe* removes it.
+
 The same choice can be made when starting the viewer, also for a screenshot::
 
     monai-physio-view beating_heart.usd --color-by DeformationMagnitude

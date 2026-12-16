@@ -20,7 +20,7 @@ import numpy as np
 import warp as wp
 from numpy.typing import NDArray
 
-from .interactor import TrackballInteractor
+from .interactor import TrackballInteractor, view_ray
 from .panels import motion_panel, scalar_bar
 from .process_cutting_plane import CuttingTarget, ProcessCuttingPlane
 from .viewer_base import ViewerBase
@@ -466,7 +466,11 @@ class ViewerNewton(ViewerBase):
             motion_panel(imgui, layer, f"Motion settings{suffix}")
 
     def _overlays(self, imgui: Any) -> None:
-        """The scalar bar of the first USD layer that colors a surface by a field."""
+        """Probe on Ctrl+click, and draw the scalar bar.
+
+        The bar is that of the first USD layer that colors a surface by a field.
+        """
+        self._probe_on_click(imgui)
         for layer in self.layers:
             if (
                 isinstance(layer, VisualizeUSD)
@@ -482,18 +486,50 @@ class ViewerNewton(ViewerBase):
                 )
                 return
 
+    def _probe_on_click(self, imgui: Any) -> None:
+        """Probe the surface under the mouse when it is clicked with Ctrl held.
+
+        The ray stops at the cutting plane, so a removed part cannot be hit.
+        """
+        io = imgui.get_io()
+        if not (io.key_ctrl and imgui.is_mouse_clicked(0)):
+            return
+        left, top, width, height = viewport = self._viewport(imgui)
+        x, y = float(io.mouse_pos.x), float(io.mouse_pos.y)
+        docked = getattr(self.viewer.gui, "workspace", None) is not None
+        if not (left <= x <= left + width and top <= y <= top + height):
+            return
+        # A docked view is itself an ImGui window; otherwise ImGui owns the
+        # mouse only over a panel.
+        if not docked and io.want_capture_mouse:
+            return
+        origin, direction = view_ray(self.viewer.camera, viewport, x, y)
+        span = self.cutting_plane.kept_span(origin, direction)
+        if span is None:
+            return
+        for layer in self.layers:
+            if isinstance(layer, VisualizeUSD) and layer.pick(origin, direction, *span):
+                return
+
     def _viewport(self, imgui: Any) -> tuple[float, float, float, float]:
         """Left, top, width and height [pixels] of the 3D view in the window.
 
         Newton docks the view between its side panels and keeps that
-        rectangle on its workspace; without one the view fills the window.
+        rectangle on its workspace. Otherwise the view is the largest
+        rectangle of the camera's aspect ratio centered in the window, which
+        is the whole window unless a fixed-size RTX image is letterboxed in a
+        resized window.
         """
         workspace = getattr(getattr(self.viewer, "gui", None), "workspace", None)
         rect = getattr(workspace, "rect", None)
         if rect is not None:
             return (float(rect[0]), float(rect[1]), float(rect[2]), float(rect[3]))
         size = imgui.get_io().display_size
-        return (0.0, 0.0, float(size.x), float(size.y))
+        camera = self.viewer.camera
+        aspect = float(camera.width) / max(float(camera.height), 1.0)
+        width = min(float(size.x), float(size.y) * aspect)
+        height = width / aspect
+        return ((size.x - width) / 2.0, (size.y - height) / 2.0, width, height)
 
     def _cutting_controls(self, imgui: Any) -> None:
         """Enable the cutting plane and move, turn and flip it."""

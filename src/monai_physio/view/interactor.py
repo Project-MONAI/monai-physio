@@ -21,11 +21,41 @@ import inspect
 import math
 from typing import Any, Optional
 
+import numpy as np
+from numpy.typing import NDArray
+
 #: VTK's MotionFactor: a drag across the window turns the view by 200 degrees.
 _MOTION_FACTOR = 10.0
 #: VTK zooms by 1.1 ** (MotionFactor * drag / half window height) per drag, and
 #: by 1.1 ** (MotionFactor * 0.2) per wheel notch.
 _ZOOM_BASE = 1.1
+
+
+def view_ray(
+    camera: Any, viewport: tuple[float, float, float, float], x: float, y: float
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Return the world ray through a position in the window.
+
+    Args:
+        camera: A Newton camera: its position, vertical field of view and axes.
+        viewport: Left, top, width and height of the 3D view in the window.
+        x: Horizontal window position, in the units of ``viewport``.
+        y: Vertical window position, measured down from the top.
+
+    Returns:
+        The ray's origin [m] (the camera position) and its unit direction.
+    """
+    left, top, width, height = viewport
+    across = 2.0 * (x - left) / width - 1.0
+    upward = 1.0 - 2.0 * (y - top) / height
+    half = math.tan(math.radians(camera.fov) / 2.0)
+    front, right, up = (
+        np.array(tuple(axis), dtype=np.float64)
+        for axis in (camera.get_front(), camera.get_right(), camera.get_up())
+    )
+    direction = front + right * (across * half * width / height) + up * (upward * half)
+    origin = np.array(tuple(camera.pos), dtype=np.float64)
+    return origin, direction / np.linalg.norm(direction)
 
 
 class TrackballInteractor:

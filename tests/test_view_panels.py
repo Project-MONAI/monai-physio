@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 from pxr import Sdf, Usd, UsdGeom
 
@@ -29,6 +30,7 @@ class _Imgui:
         self.labels: list[str] = []
         self.rectangles = 0
         self.texts: list[str] = []
+        self.plots: list[tuple[Any, str]] = []
 
     def collapsing_header(self, title: str) -> bool:
         return True
@@ -62,6 +64,23 @@ class _Imgui:
 
     def separator(self) -> None: ...
 
+    def plot_lines(self, label: str, values: Any, **options: Any) -> None:
+        self.plots.append((values, options["overlay_text"]))
+
+    def get_item_rect_min(self) -> Any:
+        return self._Vector(0.0, 0.0)
+
+    def get_item_rect_max(self) -> Any:
+        return self._Vector(100.0, 90.0)
+
+    def get_window_draw_list(self) -> _Imgui:
+        return self
+
+    def add_line(self, start: Any, end: Any, color: int) -> None: ...
+
+    def button(self, label: str) -> bool:
+        return bool(self.picks.pop(label, False))
+
     def input_float(self, label: str, value: float) -> tuple[bool, float]:
         return self._widget(label, value)
 
@@ -93,6 +112,7 @@ def layer(tmp_path: Path) -> VisualizeUSD:
     """Two triangles; ``Strain`` is [-1, 0, 3] on the first and [0, 1, 2] on the second."""
     path = tmp_path / "panel.usda"
     stage = Usd.Stage.CreateNew(str(path))
+    UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
     for name, values in (("a", [-1.0, 0.0, 3.0]), ("b", [0.0, 1.0, 2.0])):
         mesh = UsdGeom.Mesh.Define(stage, f"/World/{name}")
         mesh.GetFaceVertexCountsAttr().Set([3])
@@ -196,3 +216,22 @@ def test_a_static_layer_has_no_motion_controls(layer: VisualizeUSD) -> None:
     imgui = _Imgui()
     motion_panel(imgui, layer)
     assert "reference frame" not in imgui.labels
+
+
+def test_the_probe_curve_is_plotted_with_the_shown_frame_marked(
+    layer: VisualizeUSD,
+) -> None:
+    """Without a probe the panel says how to set one; with one it plots the field."""
+    layer.set_field("Strain")
+    imgui = _Imgui()
+    motion_panel(imgui, layer)
+    assert any("Ctrl+click" in text for text in imgui.texts)
+    assert imgui.plots == []
+    assert layer.pick(np.array([0.001, 0.001, 1.0]), np.array([0.0, 0.0, -1.0]))
+    expected = layer.probe_values()
+    imgui = _Imgui(**{"clear probe": True})
+    motion_panel(imgui, layer)
+    ((values, overlay),) = imgui.plots
+    np.testing.assert_allclose(values, expected)
+    assert overlay == f"{values[0]:.4g}"
+    assert layer.probe is None  # The button cleared it.

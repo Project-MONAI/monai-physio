@@ -13,7 +13,7 @@ pytest.importorskip("pyglet")
 from newton._src.viewer.camera import Camera
 from pyglet.window import key, mouse
 
-from monai_physio.view.interactor import TrackballInteractor
+from monai_physio.view.interactor import TrackballInteractor, view_ray
 
 _WIDTH, _HEIGHT = 1000.0, 500.0
 
@@ -162,3 +162,23 @@ def test_unsupported_names_what_newton_changed(
     reason = TrackballInteractor.unsupported(other_press)
     assert reason is not None and "handle_mouse_press" in reason
     assert TrackballInteractor.unsupported(object()) is not None
+
+
+def test_view_ray_passes_through_the_window_position() -> None:
+    """The middle of the view looks along the camera; its top edge is half the
+    field of view above, and its right edge wider by the aspect ratio."""
+    camera = Camera(fov=60.0, pos=(1.0, 2.0, 3.0))
+    camera.yaw, camera.pitch = 90.0, 0.0
+    viewport = (100.0, 50.0, 400.0, 200.0)
+    front = np.array(tuple(camera.get_front()))
+    origin, direction = view_ray(camera, viewport, 300.0, 150.0)
+    np.testing.assert_allclose(origin, [1.0, 2.0, 3.0])
+    np.testing.assert_allclose(direction, front, atol=1e-6)
+    _, top = view_ray(camera, viewport, 300.0, 50.0)
+    assert np.degrees(np.arccos(top @ front)) == pytest.approx(30.0, abs=1e-4)
+    assert top @ np.array(tuple(camera.get_up())) > 0.0
+    _, right = view_ray(camera, viewport, 500.0, 150.0)
+    assert np.tan(np.arccos(right @ front)) == pytest.approx(
+        2.0 * np.tan(np.radians(30.0)), abs=1e-5
+    )
+    assert right @ np.array(tuple(camera.get_right())) > 0.0

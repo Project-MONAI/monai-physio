@@ -117,6 +117,34 @@ def _color_controls(imgui: Any, layer: VisualizeUSD) -> None:
             layer.set_range("manual", new_low, new_high)
     else:
         imgui.text(f"{low:.4g} to {high:.4g}")
+    _probe_curve(imgui, layer, (low, high))
+
+
+def _probe_curve(imgui: Any, layer: VisualizeUSD, limits: tuple[float, float]) -> None:
+    """Plot the field at the probed point over all frames, marking the shown one."""
+    values = layer.probe_values()
+    if values is None:
+        imgui.text("Ctrl+click a colored surface to plot its value over time")
+        return
+    imgui.text(f"{layer.probe[0]} point {layer.probe[1]}")  # type: ignore[index]
+    imgui.plot_lines(
+        "##probe",
+        np.ascontiguousarray(values),
+        overlay_text=f"{values[layer.index]:.4g}",
+        scale_min=min(limits[0], float(values.min())),
+        scale_max=max(limits[1], float(values.max())),
+        graph_size=imgui.ImVec2(0.0, 90.0),
+    )
+    if len(values) > 1:
+        lower, upper = imgui.get_item_rect_min(), imgui.get_item_rect_max()
+        x = lower.x + (upper.x - lower.x) * layer.index / (len(values) - 1)
+        imgui.get_window_draw_list().add_line(
+            imgui.ImVec2(x, lower.y),
+            imgui.ImVec2(x, upper.y),
+            imgui.color_convert_float4_to_u32(imgui.ImVec4(1.0, 0.0, 1.0, 1.0)),
+        )
+    if imgui.button("clear probe"):
+        layer.clear_probe()
 
 
 def scalar_bar(

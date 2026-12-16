@@ -181,3 +181,19 @@ def test_target_passes_meshes_through_until_enabled() -> None:
     assert recorder.meshes["t"]["backface_culling"] is False
     assert recorder.meshes["t"]["color"] == (1.0, 0.0, 0.0)
     assert recorder.meshes["cutting_plane"]["hidden"] is False
+
+
+def test_kept_span_is_the_part_of_a_ray_the_plane_does_not_remove() -> None:
+    """A plane facing +x through the origin removes x > 0."""
+    plane = ProcessCuttingPlane()
+    along = np.array([1.0, 0.0, 0.0])
+    left, right = np.array([-2.0, 0.0, 0.0]), np.array([3.0, 0.0, 0.0])
+    assert plane.kept_span(right, along) == (0.0, np.inf)  # Disabled: all kept.
+    plane.set_axis("x")
+    plane.enabled = True
+    assert plane.kept_span(left, along) == pytest.approx((0.0, 2.0))
+    assert plane.kept_span(right, -along) == pytest.approx((3.0, np.inf))
+    assert plane.kept_span(right, along) is None
+    upward = np.array([0.0, 0.0, 1.0])
+    assert plane.kept_span(left, upward) == (0.0, np.inf)
+    assert plane.kept_span(right, upward) is None

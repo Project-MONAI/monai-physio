@@ -58,6 +58,17 @@ class _Recorder:
     def __init__(self) -> None:
         self.meshes: dict[str, dict[str, Any]] = {}
         self.arrows: dict[str, dict[str, Any]] = {}
+        self.points: dict[str, dict[str, Any]] = {}
+
+    def log_points(
+        self,
+        name: str,
+        points: Any,
+        radii: Any = None,
+        colors: Any = None,
+        hidden: bool = False,
+    ) -> None:
+        self.points[name] = {"points": points.numpy(), "hidden": hidden}
 
     def log_mesh(
         self,
@@ -532,3 +543,61 @@ def test_displacement_arrows_run_from_the_reference_to_the_drawn_points(
     assert recorder.arrows["/World/square/arrows"]["hidden"]
     with pytest.raises(ValueError, match="count"):
         visualize.set_displacement_arrows(True, count=0)
+
+
+def test_a_ray_probes_the_nearest_corner_of_the_triangle_it_hits(
+    field_path: Path,
+) -> None:
+    """Straight down at (0.9, 0.1) hits triangle 0 of the pair nearest point 1."""
+    visualize = VisualizeUSD(field_path)
+    down = np.array([0.0, 0.0, -1.0])
+    assert visualize.probe_values() is None
+    assert not visualize.pick(np.array([5.0, 5.0, 3.0]), down)
+    assert visualize.probe is None
+    assert visualize.pick(np.array([0.9, 0.1, 3.0]), down)
+    assert visualize.probe == ("/World/pair", 1, 0)
+    # Hits outside the allowed part of the ray are ignored and keep the probe.
+    assert not visualize.pick(np.array([0.1, 0.9, 3.0]), down, start=3.5)
+    assert not visualize.pick(np.array([0.1, 0.9, 3.0]), down, reach=2.5)
+    assert visualize.probe == ("/World/pair", 1, 0)
+    assert visualize.pick(np.array([0.1, 0.9, 3.0]), down)
+    assert visualize.probe == ("/World/pair", 3, 1)
+    # The tetrahedron is hit on its nearest face, not the far one.
+    assert visualize.pick(np.array([2.1, 0.1, 3.0]), down)
+    assert visualize.probe is not None and visualize.probe[0] == "/World/tet"
+
+
+def test_probe_values_are_the_field_at_the_probe_over_all_frames(
+    field_path: Path,
+) -> None:
+    """Stretch at point 1 is the frame number; Label is that of the hit face."""
+    visualize = VisualizeUSD(field_path)
+    down = np.array([0.0, 0.0, -1.0])
+    visualize.pick(np.array([0.9, 0.1, 3.0]), down)
+    assert visualize.probe_values() is None  # USD color has no values.
+    visualize.set_field("Stretch")
+    np.testing.assert_allclose(visualize.probe_values(), [0.0, 1.0, 2.0])
+    visualize.set_field("Label")
+    np.testing.assert_allclose(visualize.probe_values(), [1.0, 1.0, 1.0])
+    visualize.pick(np.array([0.1, 0.9, 3.0]), down)
+    np.testing.assert_allclose(visualize.probe_values(), [5.0, 5.0, 5.0])
+    recorder = _Recorder()
+    visualize.draw(recorder)  # type: ignore[arg-type]
+    np.testing.assert_allclose(recorder.points["probe"]["points"], [[0.0, 1.0, 0.0]])
+    visualize.clear_probe()
+    visualize.draw(recorder)  # type: ignore[arg-type]
+    assert recorder.points["probe"]["hidden"]
+    assert visualize.probe_values() is None
+
+
+def test_the_probe_follows_the_amplified_surface(moving_path: Path) -> None:
+    """With the motion doubled, the far edge of the square is where a ray finds it."""
+    visualize = VisualizeUSD(moving_path)
+    visualize.set_time(2)
+    visualize.set_amplification(2.0)
+    down = np.array([0.0, 0.0, -1.0])
+    # True far edge at frame 2: y = 1.2 cm; drawn at 1.4 cm.
+    assert visualize.pick(np.array([0.006, 0.0135, 1.0]), down)
+    visualize.set_amplification(1.0)
+    visualize.clear_probe()
+    assert not visualize.pick(np.array([0.006, 0.0135, 1.0]), down)

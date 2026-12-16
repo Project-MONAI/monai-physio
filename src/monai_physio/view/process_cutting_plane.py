@@ -204,6 +204,32 @@ class ProcessCuttingPlane(MONAIPhysioBase):
         """A point [m] on the plane."""
         return self.center + self.offset * self.direction
 
+    def kept_span(
+        self, origin: NDArray[np.float64], direction: NDArray[np.float64]
+    ) -> Optional[tuple[float, float]]:
+        """The part of a ray that lies on the side the plane keeps.
+
+        Args:
+            origin: Start of the ray [m].
+            direction: Unit direction of the ray.
+
+        Returns:
+            Distances [m] along the ray where the kept part starts and ends
+            (the end may be infinite), or ``None`` if the plane removes the
+            whole ray. A disabled plane keeps all of it.
+        """
+        if not self.enabled:
+            return 0.0, float(np.inf)
+        height = float(np.dot(self.normal, origin - self.origin))
+        slope = float(np.dot(self.normal, direction))
+        if slope == 0.0:
+            return (0.0, float(np.inf)) if height <= 0.0 else None
+        crossing = -height / slope
+        if slope > 0.0:
+            # Heading into the removed side: kept up to the crossing.
+            return (0.0, crossing) if crossing >= 0.0 else None
+        return max(crossing, 0.0), float(np.inf)
+
     def set_axis(self, axis: str) -> None:
         """Face the plane along ``"x"``, ``"y"`` or ``"z"`` through the center."""
         if axis not in _AXES:
