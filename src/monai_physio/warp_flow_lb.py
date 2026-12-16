@@ -661,7 +661,10 @@ class WarpFlowLB(WarpFlowBase):
                 wall: lattice nodes outside the surface within this distance
                 of its wall triangles are kept as solid nodes, which become
                 fluid when the wall moves past them.
-            memory_limit_gb: Largest GPU memory the lattice may take.
+            memory_limit_gb: Largest GPU memory the lattice may take, as
+                estimated from its grid and node tables (the wall band, the
+                collision flags and the outlet link lists, under 2% more,
+                are not counted).
 
         Raises:
             ValueError: If a region is neither the wall, the inlet nor an
@@ -694,7 +697,8 @@ class WarpFlowLB(WarpFlowBase):
             np.mean([model.pressure for model in outlets.values()])
         )
 
-        points = np.asarray(surface_points, dtype=np.float64)
+        # A copy: :meth:`move` measures the motion from it.
+        points = np.array(surface_points, dtype=np.float64)
         faces = np.asarray(surface_faces, dtype=np.int32)
         self.surface_points, self.surface_faces = points, faces
         self.margin = float(margin)
@@ -786,6 +790,7 @@ class WarpFlowLB(WarpFlowBase):
             dtype=wp.int32,
         )
         self._link(wp.array(np.arange(self.n, dtype=np.int32), dtype=wp.int32))
+        self.port_links = self._port_links()
         self.wall_start = wp.zeros(len(faces), dtype=wp.vec3)
         self.wall_velocity = wp.zeros(len(faces), dtype=wp.vec3)
         self.wall_moving = False
@@ -919,6 +924,11 @@ class WarpFlowLB(WarpFlowBase):
         return np.asarray(
             (self.neighbor.numpy() < 0) & self.fluid_flag.numpy().astype(bool)
         )
+
+    def _port_links(self) -> np.ndarray:
+        """Return the (19, nodes) flags of fluid links that cross a port."""
+        slots = self.face_slot.numpy()[self.face.numpy()]
+        return np.asarray(self._crossing() & (slots >= 0))
 
     def _outlet_links(self, face_slots: np.ndarray) -> None:
         """List the outlet links and each outlet's density gain.
@@ -1193,8 +1203,10 @@ class WarpFlowLB(WarpFlowBase):
         equilibrium at the mean density and velocity of its fluid
         neighbors, and a node that becomes solid drops out; the mass that
         this adds or removes is counted in the :meth:`step` balance. The
-        links of the nodes near the wall are then rebuilt. Set the wall
-        velocity with :meth:`set_wall_velocity`.
+        links of the nodes near the wall are then rebuilt. The links through
+        the ports must stay those of construction, which the inlet profile
+        and the outlet Windkessels are built on: keep the wall still near
+        the ports. Set the wall velocity with :meth:`set_wall_velocity`.
 
         Args:
             surface_points: Vertex positions in m of the surface given at
@@ -1202,7 +1214,8 @@ class WarpFlowLB(WarpFlowBase):
 
         Raises:
             ValueError: If the lattice has no margin, if a vertex moves
-                farther than the margin, or if a port vertex moves.
+                farther than the margin, if a port vertex moves, or if the
+                move changes the links through a port.
         """
         points = np.asarray(surface_points, dtype=np.float64)
         motion = np.linalg.norm(points - self.surface_points, axis=1)
@@ -1241,6 +1254,11 @@ class WarpFlowLB(WarpFlowBase):
         wp.copy(self.fluid_flag, self.next_fluid_flag)
         self._link(self.band)
         self.mass += float(change.numpy()[0])
+        if not np.array_equal(self._port_links(), self.port_links):
+            raise ValueError(
+                "The wall move changed the lattice links through a port; "
+                "keep the wall still near the ports"
+            )
 
     def set_wall_velocity(self, face_velocity: np.ndarray) -> None:
         """Set the velocity in m/s of every surface triangle (zero on ports).

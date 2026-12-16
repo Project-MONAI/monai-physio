@@ -95,6 +95,16 @@ def test_overlay_plot_matches_the_baseline(tmp_path: Path) -> None:
     )
 
 
+def test_overlay_plot_rejects_more_results_than_line_styles(tmp_path: Path) -> None:
+    """Four line styles tell at most four results apart."""
+    series = synthetic_result(wall=False)["series"]
+    results = {f"run {index}": series for index in range(5)}
+    with pytest.raises(ValueError, match="At most 4 results"):
+        AortaVisualizeFlow().save_overlay_plot(
+            results, 1.0, str(tmp_path / "overlay.png")
+        )
+
+
 def test_int32_mesh_above_46340_vertices_reopens_in_the_viewer(tmp_path: Path) -> None:
     """Edge keys of a large int32 mesh do not overflow when saved and reopened."""
     rng = np.random.default_rng(0)

@@ -20,6 +20,9 @@ from .visualize_flow import AortaVisualizeFlow
 class AortaVisualizeFlowLB(AortaVisualizeFlow):
     """Write the 3D results of the lattice-Boltzmann aorta flow workflows."""
 
+    # Frames of the moving-wall workflow only; removed when absent.
+    MOVING_WALL_FIELDS = ("fluid_nodes", "wall_displacement_m")
+
     def save_results_3d(
         self, result: Mapping[str, Any], output_directory: str
     ) -> dict[str, str]:
@@ -33,7 +36,9 @@ class AortaVisualizeFlowLB(AortaVisualizeFlow):
         - ``time.npz`` - the frames' ``frame_times_s`` and
           ``frame_inlet_flow_m3_s``.
         - ``<field>.npy`` - every other array of ``result["frames"]``:
-          ``velocity_m_s.npy`` and ``pressure_pa.npy`` at the fluid nodes.
+          ``velocity_m_s.npy`` and ``pressure_pa.npy`` at the fluid nodes,
+          and for a moving wall ``fluid_nodes.npy`` and
+          ``wall_displacement_m.npy`` (removed when the result has none).
         - ``steps.npz``, ``run.json`` and ``summary.json`` of
           :meth:`save_series`.
 
@@ -71,5 +76,10 @@ class AortaVisualizeFlowLB(AortaVisualizeFlow):
         )
         for key in fields:
             np.save(paths[key], np.asarray(frames[key]))
+        # A rigid result must not inherit a moving-wall result's fields.
+        for key in self.MOVING_WALL_FIELDS:
+            stale = os.path.join(output_directory, f"{key}.npy")
+            if key not in fields and os.path.exists(stale):
+                os.remove(stale)
         paths.update(self.save_series(result, output_directory))
         return paths

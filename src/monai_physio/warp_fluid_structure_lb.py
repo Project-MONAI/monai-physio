@@ -105,10 +105,12 @@ class WarpFluidStructureLB(MONAIPhysioBase):
             max_iterations: Coupling iteration limit per step, after which
                 the best iterate is solved once more and kept.
             neighbors: Lattice nodes sampled for each wall triangle's
-                pressure.
+                pressure. Too few may all be solid next to the wall.
 
         Raises:
-            ValueError: If a surface wall vertex is not a wall point.
+            ValueError: If *neighbors* is not between 1 and the lattice's
+                node count, if a surface wall vertex is not a wall point, or
+                if one on a port's rim is not clamped.
         """
         super().__init__(class_name=self.__class__.__name__)
         self.fluid, self.wall = fluid, wall
@@ -116,6 +118,10 @@ class WarpFluidStructureLB(MONAIPhysioBase):
         self.reuse, self.filter_tolerance = int(reuse), float(filter_tolerance)
         self.absolute_tolerance = float(absolute_tolerance)
         self.max_iterations, self.neighbors = int(max_iterations), int(neighbors)
+        if not 1 <= self.neighbors <= fluid.n:
+            raise ValueError(
+                f"neighbors must be between 1 and {fluid.n}, got {neighbors}"
+            )
         self.columns: list[tuple[torch.Tensor, torch.Tensor, int]] = []
         self.step_count = 0
         self.device = wp.device_to_torch(wp.get_device())
@@ -133,6 +139,10 @@ class WarpFluidStructureLB(MONAIPhysioBase):
         self.triangle_nodes = ProcessVolumetricMesh.triangle_nodes(
             self.wall_triangles, wall.edges, len(wall.points)
         )
+        # The lattice holds the port rims still, so the wall must too.
+        rims = to_wall_point[np.intersect1d(vertices, fluid.port_vertices)]
+        if not np.all(wall.clamped[rims]):
+            raise ValueError("Wall points on a port's rim must be clamped")
         # The interface: surface wall vertices off the port rims.
         self.vertices = np.setdiff1d(vertices, fluid.port_vertices)
         self.interface = to_wall_point[self.vertices]
@@ -157,7 +167,10 @@ class WarpFluidStructureLB(MONAIPhysioBase):
         """
         corners = self.surface[self.wall_faces]
         area = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
-        distance, nodes = self.tree.query(corners.mean(axis=1), k=self.neighbors)
+        # A list of ranks keeps the neighbor axis when there is only one.
+        distance, nodes = self.tree.query(
+            corners.mean(axis=1), k=list(range(1, self.neighbors + 1))
+        )
         pressure = self.fluid.pressure()[nodes]
         weights = np.where(np.isfinite(pressure), 1.0 / (distance + 1e-12), 0.0)
         if np.any(weights.sum(axis=1) == 0):
@@ -183,6 +196,10 @@ class WarpFluidStructureLB(MONAIPhysioBase):
             in m^3/s, and the wall-clock seconds of the blood
             (``lattice_seconds``: moving the wall, restoring and stepping the
             lattice) and of the wall (``wall_seconds``: its load and solves).
+
+        Raises:
+            RuntimeError: If the step diverges.
+            ValueError: If the wall moves farther than the lattice margin.
         """
         fluid, wall, dt = self.fluid, self.wall, self.fluid.dt
         tic = time.perf_counter()
@@ -242,8 +259,14 @@ class WarpFluidStructureLB(MONAIPhysioBase):
             guess = guess + update.cpu().numpy().reshape(guess.shape)
         if not np.all(np.isfinite(residual)):
             raise RuntimeError("Coupled step diverged")
-        self.previous = current
         magnitude = np.linalg.norm(response, axis=1)
+        # The next move would refuse it; the last step must too.
+        if magnitude.max() > fluid.margin:
+            raise ValueError(
+                f"The wall moved {magnitude.max() * 1e3:.3g} mm, farther than "
+                f"the {fluid.margin * 1e3:.3g} mm margin"
+            )
+        self.previous = current
         volume = ProcessVolumetricMesh.enclosed_volume(
             self.surface_points(response), fluid.surface_faces
         )

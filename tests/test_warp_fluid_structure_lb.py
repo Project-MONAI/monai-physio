@@ -9,14 +9,17 @@ from monai_physio.process_flow_boundaries import Windkessel
 from monai_physio.process_volumetric_mesh import ProcessVolumetricMesh
 from monai_physio.warp_flow_lb import OPPOSITE, VELOCITIES, WEIGHTS, WarpFlowLB
 from monai_physio.warp_fluid_structure_lb import WarpFluidStructureLB
+from monai_physio.warp_hyperelastic_wall import WarpHyperelasticWall
 
 from .test_warp_flow_ns import outer_faces, require_cudss
 from .test_warp_fluid_structure_ns import expected_wave_speed
 from .test_warp_hyperelastic_wall import (
     DENSITY,
     LENGTH,
+    POISSON,
     RADIUS,
     VISCOSITY,
+    YOUNG,
     compact,
     lame_compliance,
     tube_mesh,
@@ -238,3 +241,49 @@ def test_move_checks_the_margin_and_ports() -> None:
     moved[solver.port_vertices[:1], 0] += 1e-4
     with pytest.raises(ValueError, match="Port vertices"):
         solver.move(moved)
+    # Narrowing the wall next to the still rims closes links through a port.
+    moved = points.copy()
+    moved[wall] -= 0.9e-3 * radial(points[wall])
+    with pytest.raises(ValueError, match="through a port"):
+        solver.move(moved)
+
+
+@pytest.mark.requires_gpu
+def test_coupling_checks_neighbors_and_rims() -> None:
+    """The coupling needs 1 or more sampled nodes and clamped port rims."""
+    require_cudss()
+    points, solid_tets, surface, faces, regions = tube_lumen()
+    fluid = WarpFlowLB(
+        surface,
+        faces,
+        regions,
+        inlet_region=1,
+        outlets={2: Windkessel(1e7, 0.0, 1.0, 0.0)},
+        dt=0.002,
+        spacing=1e-3,
+        margin=1e-3,
+    )
+    with pytest.raises(ValueError, match="neighbors"):
+        WarpFluidStructureLB(
+            fluid, tube_wall(points, solid_tets), reference_pressure=0.0, neighbors=0
+        )
+    ids, local = compact(solid_tets)
+    free = WarpHyperelasticWall(
+        points[ids],
+        local,
+        points[ids, 2] < 1e-12,
+        young_modulus=YOUNG,
+        poisson_ratio=POISSON,
+    )
+    with pytest.raises(ValueError, match="rim must be clamped"):
+        WarpFluidStructureLB(fluid, free, reference_pressure=0.0)
+    coupled = WarpFluidStructureLB(
+        fluid, tube_wall(points, solid_tets), reference_pressure=0.0, neighbors=1
+    )
+    # One node keeps the neighbor axis; the one nearest a wall triangle is
+    # often solid, which the load reports rather than an indexing error.
+    try:
+        with pytest.raises(RuntimeError, match="no fluid node nearby"):
+            coupled.wall_load()
+    finally:
+        coupled.close()

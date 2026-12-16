@@ -112,13 +112,25 @@ class AortaVisualizeFlow(MONAIPhysioBase):
 
         Returns:
             *path*.
+
+        Raises:
+            ValueError: If there are more than four results.
         """
         from matplotlib.figure import Figure
 
+        styles = ("-", "--", ":", "-.")
+        if len(series) > len(styles):
+            raise ValueError(f"At most {len(styles)} results, got {len(series)}")
+        outlets = list(
+            dict.fromkeys(
+                name
+                for values in series.values()
+                for name in values["outlet_flow_m3_s"]
+            )
+        )
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         fig = Figure(figsize=(9.0, 7.0))
         top, bottom = fig.subplots(2, 1, sharex=True)
-        styles = ("-", "--", ":", "-.")
         for (label, values), style in zip(series.items(), styles):
             times = np.asarray(values["times_s"])
             shown = AortaWorkflowSimulateFlowBase._last_beat(times, beat_s)
@@ -135,11 +147,11 @@ class AortaVisualizeFlow(MONAIPhysioBase):
                     linestyle=style,
                     label=f"{label} {name}",
                 )
-            for k, (name, flow) in enumerate(values["outlet_flow_m3_s"].items()):
+            for name, flow in values["outlet_flow_m3_s"].items():
                 bottom.plot(
                     times[shown],
                     np.asarray(flow)[shown] * 1e6,
-                    color=f"C{k}",
+                    color=f"C{outlets.index(name)}",
                     linestyle=style,
                     label=f"{label} {name}",
                 )

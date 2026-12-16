@@ -192,11 +192,13 @@ def compare_series(
 ) -> dict[str, float]:
     """Return the last beat's LB - NS pressure and flow differences.
 
-    The LB series are interpolated to the NS times.  Pressures are in mmHg
-    (``_relative``: over the NS pulse range), flows over the peak inflow.
+    The LB series are interpolated to the NS times, shifted so that the two
+    last beats line up when the runs have different beat counts.  Pressures
+    are in mmHg (``_relative``: over the NS pulse range), flows over the
+    peak inflow.
     """
-    times = ns["times_s"]
-    last = last_beat(times, beat_s)
+    last = last_beat(ns["times_s"], beat_s)
+    times = ns["times_s"] + (lb["times_s"][-1] - ns["times_s"][-1])
     peak_inflow = float(ns["inlet_flow_m3_s"][last].max())
     traces = {"root_pressure": (ns["root_pressure_pa"], lb["root_pressure_pa"])}
     traces.update(
