@@ -7,10 +7,14 @@ space and metres, to a viewer.
 
 By default a surface has its USD color: the first ``displayColor`` value, else
 the base color of the bound material; opacity is the first ``displayOpacity``
-value. :meth:`VisualizeUSD.set_field` colors surfaces by a numeric primvar of
-the file instead, through a colormap over a range chosen with
-:meth:`VisualizeUSD.set_range`. USD cameras are offered as named viewpoints,
-or a ``front`` view when the file has none.
+value. :meth:`VisualizeUSD.set_field` colors surfaces by a value instead,
+through a colormap over a range chosen with :meth:`VisualizeUSD.set_range`.
+The values are the numeric primvars of the file and, derived from the points
+of the surfaces alone: mean curvature and, for surfaces that move,
+displacement from a reference frame, speed, and the surface strains of
+:class:`~monai_physio.view.process_surface_fields.ProcessSurfaceFields`. USD
+cameras are offered as named viewpoints, or a ``front`` view when the file has
+none.
 """
 
 from __future__ import annotations
@@ -24,12 +28,28 @@ from matplotlib import colormaps
 from numpy.typing import NDArray
 from pxr import Gf, Usd, UsdGeom, UsdShade
 
+from .process_surface_fields import ProcessSurfaceFields
 from .visualize_base import Camera, DrawTarget, VisualizeBase
 
 _DEFAULT_COLOR = (0.7, 0.7, 0.7)
 
 #: The field that shows every surface in its USD color.
 USD_COLOR = "usd color"
+
+#: Values derived from the points of a surface: name -> (label, factor from
+#: metres and seconds to the shown unit). All but the curvature need motion.
+_DERIVED = {
+    "displacement": ("displacement (mm)", 1e3),
+    "speed": ("speed (mm/s)", 1e3),
+    **{name: (name, 1.0) for name in ProcessSurfaceFields.STRAINS},
+    "mean curvature": ("mean curvature (1/mm)", 1e-3),
+}
+_CURVATURE = "mean curvature"
+#: Derived values whose extremes come from a few badly shaped triangles; their
+#: default range is a percentile one, or those triangles flatten the colors.
+_ROBUST = (*ProcessSurfaceFields.STRAINS, _CURVATURE)
+#: Derived values measured from the reference frame.
+_REFERENCED = ("displacement", *ProcessSurfaceFields.STRAINS)
 
 #: Prefixes the VTK-to-USD exporter adds to point and cell array names.
 _PREFIXES = ("vtk_point_", "vtk_cell_")
@@ -96,8 +116,22 @@ class _Mesh:
             float(opacities[0]) if opacities is not None and len(opacities) else None
         )
         self.fields = self._find_fields()
+        #: Whether the points change over time, which strain and motion need.
+        self.moving = len(self.points.GetTimeSamples()) > 1
+        self.surface_fields: Optional[ProcessSurfaceFields] = None
+        #: The derived values last computed, and the frames they belong to.
+        self.derived: tuple[tuple[object, ...], dict[str, NDArray[np.float32]]] = (
+            (),
+            {},
+        )
         #: Per-face drawing arrays last sent, to hide that object again.
         self.face_arrays: Optional[tuple[wp.array, wp.array]] = None
+
+    def has(self, field: str) -> bool:
+        """Whether the mesh carries a field, in the file or derived."""
+        return field in self.fields or (
+            field in _DERIVED and (self.moving or field == _CURVATURE)
+        )
 
     def _find_fields(self) -> dict[str, _Field]:
         """Numeric per-point and per-face primvars, by name without the VTK prefix.
@@ -237,7 +271,12 @@ class VisualizeUSD(VisualizeBase):
         for mesh in self.meshes:
             for name in mesh.fields:
                 self.fields.setdefault(name, (name, ""))
+        for name, (label, _) in _DERIVED.items():
+            if any(mesh.has(name) for mesh in self.meshes):
+                self.fields.setdefault(name, (label, ""))
         self.field = USD_COLOR
+        #: Frame that displacement and strain are measured from.
+        self.reference_frame = 0
         #: The one surface colored by the field; ``None`` colors every surface
         #: that carries it.
         self.surface: Optional[str] = None
@@ -288,25 +327,84 @@ class VisualizeUSD(VisualizeBase):
         stacked = np.concatenate(list(points.values()))
         return stacked.min(axis=0), stacked.max(axis=0)
 
+    def _mesh_points(
+        self, mesh: _Mesh, index: int, cache: Optional[UsdGeom.XformCache] = None
+    ) -> NDArray[np.float64]:
+        """World points [m], Z up, of one mesh at a frame."""
+        time = Usd.TimeCode(self.timecodes[index])
+        points = np.asarray(mesh.points.Get(time), dtype=np.float64)
+        cache = cache or UsdGeom.XformCache(time)
+        matrix = np.array(cache.GetLocalToWorldTransform(mesh.prim))
+        if not np.allclose(matrix, np.array(Gf.Matrix4d(1.0))):
+            points = points @ matrix[:3, :3] + matrix[3, :3]
+        return self._to_world(points)
+
     def _frame_points(self, index: int) -> dict[str, NDArray[np.float64]]:
         """World points [m], Z up, of every mesh at a frame."""
-        time = Usd.TimeCode(self.timecodes[index])
-        cache = UsdGeom.XformCache(time)
-        result = {}
-        for mesh in self.meshes:
-            points = np.asarray(mesh.points.Get(time), dtype=np.float64)
-            matrix = np.array(cache.GetLocalToWorldTransform(mesh.prim))
-            if not np.allclose(matrix, np.array(Gf.Matrix4d(1.0))):
-                points = points @ matrix[:3, :3] + matrix[3, :3]
-            result[mesh.name] = self._to_world(points)
-        return result
+        cache = UsdGeom.XformCache(Usd.TimeCode(self.timecodes[index]))
+        return {
+            mesh.name: self._mesh_points(mesh, index, cache) for mesh in self.meshes
+        }
 
     def surfaces(self, field: str) -> list[str]:
         """Names (prim paths) of the surfaces that carry a field."""
-        return [mesh.name for mesh in self.meshes if field in mesh.fields]
+        return [mesh.name for mesh in self.meshes if mesh.has(field)]
+
+    def set_reference_frame(self, index: int) -> None:
+        """Measure displacement and strain from this frame (the first by default)."""
+        if not 0 <= index < self.frame_count:
+            raise ValueError(f"reference frame must be in 0..{self.frame_count - 1}")
+        self.reference_frame = int(index)
+
+    def uses_reference_frame(self) -> bool:
+        """Whether the current field is measured from the reference frame."""
+        return self.field in _REFERENCED and any(
+            self.field not in mesh.fields for mesh in self._colored(self.field)
+        )
+
+    def _field_values(self, mesh: _Mesh, field: str, index: int) -> NDArray[np.float32]:
+        """Values of a field on a mesh at a frame, in the shown unit."""
+        if field in mesh.fields:
+            return mesh.fields[field].values(Usd.TimeCode(self.timecodes[index]))
+        key = (index, self.reference_frame)
+        if mesh.derived[0] != key:
+            mesh.derived = (key, {})
+        values = mesh.derived[1]
+        if field not in values:
+            values.update(self._derive(mesh, field, index))
+        return values[field] * np.float32(_DERIVED[field][1])
+
+    def _derive(
+        self, mesh: _Mesh, field: str, index: int
+    ) -> dict[str, NDArray[np.float32]]:
+        """Compute a derived field (and those that come with it), in metres and seconds."""
+        points = self._mesh_points(mesh, index)
+        if field == "displacement":
+            reference = self._mesh_points(mesh, self.reference_frame)
+            moved = np.linalg.norm(points - reference, axis=1)
+            return {field: moved.astype(np.float32)}
+        if field == "speed":
+            # Central difference of the neighboring frames; one-sided at the ends.
+            before = max(index - 1, 0)
+            after = min(index + 1, self.frame_count - 1)
+            travel = self._mesh_points(mesh, after) - self._mesh_points(mesh, before)
+            elapsed = self.times[after] - self.times[before]
+            speed = np.linalg.norm(travel, axis=1) / elapsed
+            return {field: speed.astype(np.float32)}
+        if mesh.surface_fields is None:
+            mesh.surface_fields = ProcessSurfaceFields(mesh.triangles)
+        if field == _CURVATURE:
+            return {field: mesh.surface_fields.mean_curvature(points)}
+        return mesh.surface_fields.strains(
+            self._mesh_points(mesh, self.reference_frame), points
+        )
 
     def set_field(self, field: str, surface: Optional[str] = None) -> None:
         """Color surfaces by a field, or by their USD color with ``USD_COLOR``.
+
+        Changing the field also resets the range mode to the field's default:
+        ``"percentile"`` for the derived strains and curvature, whose extremes
+        come from a few badly shaped triangles, and ``"all frames"`` otherwise.
 
         Args:
             field: A name in ``fields``.
@@ -314,10 +412,15 @@ class VisualizeUSD(VisualizeBase):
                 that carries the field when omitted. The others keep their
                 USD color.
         """
+        changed = field != self.field
         super().set_field(field)
         if surface is not None and surface not in self.surfaces(field):
             raise ValueError(f"Surface {surface} has no field {field}")
         self.surface = surface
+        if changed:
+            derived = any(field not in mesh.fields for mesh in self._colored(field))
+            robust = field in _ROBUST and derived
+            self.range_mode = "percentile" if robust else "all frames"
 
     def set_colormap(self, colormap: Optional[str]) -> None:
         """Pick a matplotlib colormap, or ``None`` for the default of the range."""
@@ -362,14 +465,14 @@ class VisualizeUSD(VisualizeBase):
         return [
             mesh
             for mesh in self.meshes
-            if field in mesh.fields and self.surface in (None, mesh.name)
+            if mesh.has(field) and self.surface in (None, mesh.name)
         ]
 
     def _values(self, field: str, frames: NDArray[np.int64]) -> NDArray[np.float32]:
         """Every value of a field on the colored surfaces over some frames."""
         return np.concatenate(
             [
-                mesh.fields[field].values(Usd.TimeCode(self.timecodes[frame]))
+                self._field_values(mesh, field, int(frame))
                 for frame in frames
                 for mesh in self._colored(field)
             ]
@@ -391,7 +494,12 @@ class VisualizeUSD(VisualizeBase):
         if self.range_mode == "manual":
             return self.manual_limits
         frames = np.arange(self.frame_count)
-        key: tuple[object, ...] = (self.field, self.surface, self.range_mode)
+        key: tuple[object, ...] = (
+            self.field,
+            self.surface,
+            self.range_mode,
+            self.reference_frame,
+        )
         if self.range_mode == "current frame":
             low, high = self.field_limits(self.field, np.array([self.index]))
         elif self.range_mode == "percentile":
@@ -425,18 +533,17 @@ class VisualizeUSD(VisualizeBase):
     def draw(self, target: DrawTarget) -> None:
         """Send every mesh at the current frame, colored by the field if it has it."""
         points = self._frame_points(self.index)
-        time = Usd.TimeCode(self.timecodes[self.index])
         colored = {mesh.name for mesh in self._colored(self.field)}
         low, high = self.display_limits() if colored else (0.0, 1.0)
         colormap = self.colormap_name() if colored else None
         for mesh in self.meshes:
             positions = points[mesh.name].astype(np.float32)
-            field = mesh.fields[self.field] if mesh.name in colored else None
             scalars = None
-            if field is not None:
-                values = (field.values(time) - low) / (high - low)
-                scalars = np.clip(values, 0.0, 1.0).astype(np.float32)
-            per_face = field is not None and field.per_face
+            if mesh.name in colored:
+                values = self._field_values(mesh, self.field, self.index)
+                scalars = np.clip((values - low) / (high - low), 0.0, 1.0)
+            field = mesh.fields.get(self.field)
+            per_face = scalars is not None and field is not None and field.per_face
             if per_face:
                 assert mesh.faces is not None and scalars is not None
                 # One value per face: give every triangle its own three points.

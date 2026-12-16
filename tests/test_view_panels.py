@@ -52,6 +52,11 @@ class _Imgui:
     ) -> tuple[bool, float]:
         return self._widget(label, value)
 
+    def slider_int(
+        self, label: str, value: int, low: int, high: int
+    ) -> tuple[bool, int]:
+        return self._widget(label, value)
+
     def input_float(self, label: str, value: float) -> tuple[bool, float]:
         return self._widget(label, value)
 
@@ -142,3 +147,27 @@ def test_the_scalar_bar_shows_the_label_and_the_limits_inside_the_view() -> None
     assert [text for _, text in positions] == ["A long label", "6", "2", "-2"]
     assert positions[0][0] + 8.0 * len("A long label") <= 600.0
     assert all(100.0 <= x <= 600.0 for x, _ in positions)
+
+
+def test_derived_motion_fields_offer_the_reference_frame(tmp_path: Path) -> None:
+    """Displacement is measured from a frame the panel can change; curvature is not."""
+    path = tmp_path / "moving.usda"
+    stage = Usd.Stage.CreateNew(str(path))
+    mesh = UsdGeom.Mesh.Define(stage, "/World/a")
+    mesh.GetFaceVertexCountsAttr().Set([3])
+    mesh.GetFaceVertexIndicesAttr().Set([0, 1, 2])
+    for frame in range(3):
+        mesh.GetPointsAttr().Set(
+            [(frame, 0, 0), (frame + 1, 0, 0), (frame, 1, 0)], Usd.TimeCode(frame)
+        )
+    stage.GetRootLayer().Save()
+    layer = VisualizeUSD(path)
+    layer.set_field("displacement")
+    imgui = _Imgui(**{"reference frame": 2})
+    motion_panel(imgui, layer)
+    assert "reference frame" in imgui.labels
+    assert layer.reference_frame == 2
+    layer.set_field("mean curvature")
+    imgui = _Imgui()
+    motion_panel(imgui, layer)
+    assert "reference frame" not in imgui.labels

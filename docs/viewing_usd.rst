@@ -102,6 +102,28 @@ Per-face values are drawn per face, not blended across shared points. Surfaces
 that do not carry the chosen value keep their USD color, and *surface* limits
 the coloring to one surface.
 
+The viewer also derives values from the points of each surface, so a file
+needs to carry nothing but the moving surface:
+
+- ``displacement`` (mm): distance of each point from where it was in the
+  *reference frame* (the first frame unless changed in the panel);
+- ``speed`` (mm/s): central difference of the neighboring frames;
+- ``area strain``: relative change of surface area since the reference frame,
+  ``sqrt(det C) - 1``, where ``C`` is the in-plane right Cauchy-Green tensor of
+  each triangle;
+- ``max principal strain`` and ``min principal strain``: the eigenvalues of the
+  Green-Lagrange strain ``E = (C - I) / 2`` of the surface, that is its largest
+  and smallest stretch;
+- ``mean curvature`` (1/mm): from the cotangent Laplacian with mixed Voronoi
+  point areas, positive where the surface bulges outward.
+
+Strain and curvature are computed on the GPU and averaged from the triangles to
+the points by area. They are surface (membrane) strains relative to the
+reference frame: they do not describe strain through the thickness of a wall,
+and stress cannot be derived from geometry, so stress is offered only when the
+file carries it. Displacement, speed and strain need a surface whose points are
+time-sampled with unchanging triangles; a static surface offers curvature only.
+
 *colormap* picks a matplotlib colormap; ``default`` is ``viridis``, or
 ``coolwarm`` when the range spans zero. *range* sets what the ends of the
 colormap mean:
@@ -112,6 +134,10 @@ colormap mean:
 - ``percentile``: the lower to the upper percentile over every frame, which
   keeps a few extreme values from flattening the rest;
 - ``manual``: the two values you enter.
+
+Choosing a value resets the range to ``all frames``, except for the derived
+strains and curvature, which start with ``percentile`` (99): a few badly shaped
+triangles otherwise give extreme values that flatten the colors of the rest.
 
 Except with ``manual``, a range that spans zero is made symmetric about zero,
 so the middle color of a diverging colormap marks zero. A scalar bar at the

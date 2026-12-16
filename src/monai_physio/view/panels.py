@@ -65,6 +65,12 @@ def _motion_controls(imgui: Any, layer: VisualizeUSD) -> None:
         changed, picked = imgui.combo("surface", current, ["all surfaces", *surfaces])
         if changed:
             layer.set_field(layer.field, surfaces[picked - 1] if picked else None)
+    if layer.uses_reference_frame():
+        changed, frame = imgui.slider_int(
+            "reference frame", layer.reference_frame, 0, layer.frame_count - 1
+        )
+        if changed:
+            layer.set_reference_frame(frame)
     maps = ["default", *COLORMAPS]
     if layer.colormap is not None and layer.colormap not in maps:
         maps.append(layer.colormap)

@@ -258,7 +258,17 @@ def test_fields_are_the_numeric_primvars_and_usd_color_is_the_default(
         "Signed",
         "Stretch",
         "Label",
+        "displacement",
+        "speed",
+        "area strain",
+        "max principal strain",
+        "min principal strain",
+        "mean curvature",
     ]
+    assert visualize.fields["displacement"][0] == "displacement (mm)"
+    # The tetrahedron does not move, so it offers curvature but no strain.
+    assert visualize.surfaces("area strain") == ["/World/pair"]
+    assert visualize.surfaces("mean curvature") == ["/World/pair", "/World/tet"]
     assert visualize.field == USD_COLOR
     assert visualize.surfaces("Stretch") == ["/World/pair", "/World/tet"]
     assert visualize.surfaces("Label") == ["/World/pair"]
@@ -369,3 +379,77 @@ def test_a_per_face_field_is_drawn_with_unshared_points(field_path: Path) -> Non
     meshes = _draw(visualize)
     assert meshes["/World/pair/faces"]["hidden"]
     assert not meshes["/World/pair"]["hidden"]
+
+
+@pytest.fixture
+def moving_path(tmp_path: Path) -> Path:
+    """A 1 cm square that, per frame, moves 1 mm along x and stretches 10% along y.
+
+    Three frames at one per second, in centimetres with Z up.
+    """
+    path = tmp_path / "moving.usda"
+    stage = Usd.Stage.CreateNew(str(path))
+    stage.SetTimeCodesPerSecond(1.0)
+    UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
+    UsdGeom.SetStageMetersPerUnit(stage, 0.01)
+    mesh = UsdGeom.Mesh.Define(stage, "/World/square")
+    mesh.GetFaceVertexCountsAttr().Set([3, 3])
+    mesh.GetFaceVertexIndicesAttr().Set([0, 1, 2, 0, 2, 3])
+    corners = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], float)
+    for frame in range(3):
+        moved = corners * [1.0, 1.0 + 0.1 * frame, 1.0] + [0.1 * frame, 0.0, 0.0]
+        mesh.GetPointsAttr().Set(
+            Vt.Vec3fArray.FromNumpy(moved.astype(np.float32)), Usd.TimeCode(frame)
+        )
+    stage.GetRootLayer().Save()
+    return path
+
+
+def _shown(visualize: VisualizeUSD) -> Any:
+    """Values of the current field on the square, undoing the color normalization."""
+    low, high = visualize.display_limits()
+    return low + _draw(visualize)["/World/square"]["scalars"] * (high - low)
+
+
+def test_displacement_and_speed_come_from_the_moving_points(moving_path: Path) -> None:
+    """At frame 2 the lower corners moved 2 mm; the upper ones also rose 2 mm."""
+    visualize = VisualizeUSD(moving_path)
+    visualize.set_time(2)
+    visualize.set_field("displacement")
+    upper = float(np.hypot(2.0, 2.0))
+    np.testing.assert_allclose(_shown(visualize), [2, 2, upper, upper], atol=1e-4)
+    assert visualize.display_limits() == pytest.approx((0.0, upper), abs=1e-4)
+    visualize.set_reference_frame(1)
+    np.testing.assert_allclose(
+        _shown(visualize), [1, 1, np.sqrt(2), np.sqrt(2)], atol=1e-4
+    )
+    visualize.set_field("speed")
+    visualize.set_time(1)
+    np.testing.assert_allclose(
+        _shown(visualize), [1, 1, np.sqrt(2), np.sqrt(2)], atol=1e-4
+    )
+    with pytest.raises(ValueError, match="reference frame"):
+        visualize.set_reference_frame(3)
+
+
+def test_strain_is_measured_from_the_reference_frame(moving_path: Path) -> None:
+    """Stretching y by 1.2 at frame 2: E_yy = (1.44 - 1) / 2 and 20% more area."""
+    visualize = VisualizeUSD(moving_path)
+    visualize.set_time(2)
+    visualize.set_field("max principal strain")
+    assert visualize.uses_reference_frame()
+    # Strains default to a percentile range, which a few bad triangles cannot stretch.
+    assert visualize.range_mode == "percentile"
+    visualize.set_range("current frame")
+    assert visualize.display_limits() == pytest.approx((0.22, 0.22), abs=1e-4)
+    visualize.set_field("min principal strain")
+    visualize.set_range("current frame")
+    assert visualize.display_limits() == pytest.approx((0.0, 0.0), abs=1e-4)
+    visualize.set_field("area strain")
+    visualize.set_range("current frame")
+    assert visualize.display_limits() == pytest.approx((0.2, 0.2), abs=1e-4)
+    visualize.set_reference_frame(2)
+    assert visualize.display_limits() == pytest.approx((0.0, 0.0), abs=1e-4)
+    visualize.set_field("speed")
+    assert not visualize.uses_reference_frame()
+    assert visualize.range_mode == "all frames"
