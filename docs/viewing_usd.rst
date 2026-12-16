@@ -34,8 +34,8 @@ slider, play and loop controls, and a button for each camera in the file. The
 file is only read. It renders with the ray-traced RTX renderer by default;
 ``--opengl`` uses the faster OpenGL renderer, which needs only the ``view``
 extra and no RTX-capable GPU. ``--camera NAME``, ``--time SECONDS``, ``--play`` and ``--no-loop``
-set the starting view, and ``--screenshot out.png`` renders one frame
-offscreen. The viewer runs as its own process, so it can be started from
+set the starting view, ``--color-by`` and ``--flow`` what is shown (see below),
+and ``--screenshot out.png`` renders one frame offscreen. The viewer runs as its own process, so it can be started from
 another program, such as 3D Slicer, with ``subprocess.Popen`` and the Python
 environment that has the extra installed.
 
@@ -171,6 +171,80 @@ The same choice can be made when starting the viewer, also for a screenshot::
         --colormap turbo --range 0 20 --screenshot heart.png
 
 An unknown ``--color-by`` name prints the names the file offers.
+
+Showing a flow field
+--------------------
+
+A tetrahedral mesh that carries a per-point vector whose name starts with
+``velocity`` gets a *Flow settings* panel. Tutorials 20 and 21 write such a
+file, ``aorta_flow.usd``, with
+:meth:`~monai_physio.aorta.AortaVisualizeFlowNS.save_flow_usd`: the lumen of
+the aorta with the blood velocity (``velocity_m_s``, metres per second, in the
+axes of the file) and pressure (``pressure_pa``) at its points for every saved
+frame. The pressure, and the speed, can color the lumen surface through the
+*Motion settings* panel.
+
+*show* chooses how the velocity of the shown frame is drawn:
+
+- *streamlines*: curves tangent to the velocity, traced from *lines* seed
+  points over *length* in steps of half a grid spacing;
+- *arrows*: an arrow at each of *arrows* seed points, along the velocity and
+  as long as the speed times *length (mm per m/s)*;
+- *particles*: *particles* points that the velocity carries *step* of time
+  per drawn frame, with a fading *trail* of their last positions (0 for none)
+  and a *size*. A particle that leaves the lumen, and now and then any
+  particle, starts again at a seed point.
+
+*seeds* places the seed points over the *whole lumen* or on its cross-section
+with the *cutting plane* (when that is enabled), so moving the plane moves the
+seeds. Everything is colored by speed through *colormap* over the range from
+zero to *max speed*, shown on a second scalar bar; the default maximum is the
+99th percentile of the speeds at the mesh points over all frames.
+
+What to know when reading these pictures:
+
+- The velocity is sampled on the GPU onto a regular grid with 192 points
+  along the longest side of the mesh (about 1.4 mm for the Tutorial 21
+  aorta), from the linear interpolant of the point values in each tetrahedron.
+  Detail finer than the grid is not shown, and the quadratic part of the
+  solver's velocity (its mid-edge values) is not in the file.
+- Streamlines, particles and trails follow the velocity of the frame that is
+  shown, also while the time is paused. They are not pathlines of the
+  time-varying flow: a particle does not experience the change of the flow
+  over the heartbeat.
+- While a flow is shown, the surfaces of the file are drawn translucent so
+  the flow inside is visible (*opacity* in *Motion settings* changes that).
+
+The ray-traced renderer differs in three ways, because it takes seconds to
+recolor line segments but milliseconds to draw colored points (measured with
+2000 segments: 5 to 8 s per frame against about 30 ms in one color, and
+100 000 colored points in 26 to 57 ms). With it, streamlines and trails are
+drawn as a sphere at each step instead of a line; arrows are drawn in one
+color with a sphere in the color of the speed at their start; and the surfaces
+are hidden while a flow is shown, since what lies inside a translucent surface
+is too dark to read. Enable the cutting plane and raise *opacity* to see the
+wall cut open around the flow. ``--opengl`` draws colored lines and a
+translucent wall, at about 4 ms per frame for the Tutorial 21 aorta.
+
+Start with a flow shown, also for a screenshot::
+
+    monai-physio-view aorta_flow.usd --flow streamlines
+    monai-physio-view aorta_flow.usd --flow particles --color-by pressure_pa
+    monai-physio-view aorta_flow.usd --flow arrows --cut y --opengl
+
+From Python, a flow is one more layer of the viewer::
+
+    from monai_physio.view import VisualizeFlowUSD
+    from monai_physio.view.viewer_newton import ViewerNewton
+    from monai_physio.view.visualize_usd import VisualizeUSD
+
+    flow = VisualizeFlowUSD("aorta_flow.usd")
+    flow.set_mode("streamlines")
+    ViewerNewton([VisualizeUSD("aorta_flow.usd"), flow], renderer="gl").run()
+
+With ovrtx 0.7, a ray-traced viewer created after an OpenGL viewer in the
+same Python process never returns; create it in a process that has not opened
+an OpenGL viewer.
 
 Omniverse Kit applications
 ==========================

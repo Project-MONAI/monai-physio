@@ -2178,7 +2178,10 @@ Outputs
    ``run.json``, ``summary.json``, ``inflow.json``, ``comparison_1d.json``,
    ``pressure_flow.png``, ``peak_systole_pressure.png``,
    ``peak_systole_speed.png``, ``pressure_last_beat.mp4`` and
-   ``velocity_last_beat.mp4``.
+   ``velocity_last_beat.mp4``; and ``aorta_flow.usd``, the velocity and
+   pressure at the mesh points as OpenUSD. View it with
+   ``monai-physio-view aorta_flow.usd --flow streamlines``
+   (:doc:`viewing_usd`).
 
 Adapt to your data
    As for Tutorial 19: any labelmap with an aorta label, optional branch
@@ -2275,7 +2278,10 @@ Outputs
    ``inflow.json``, ``comparison.json``, ``pressure_flow.png``,
    ``peak_systole_pressure.png``, ``peak_systole_speed.png``,
    ``peak_systole_displacement.png``, ``pressure_last_beat.mp4``,
-   ``velocity_last_beat.mp4`` and ``displacement_last_beat.mp4``.
+   ``velocity_last_beat.mp4`` and ``displacement_last_beat.mp4``; and
+   ``aorta_flow.usd``, the velocity and pressure at the points of the moving
+   mesh as OpenUSD, for ``monai-physio-view aorta_flow.usd --flow particles``
+   (:doc:`viewing_usd`).
 
 Adapt to your data
    As for Tutorial 19, plus the wall fields of

@@ -306,3 +306,27 @@ def test_the_viewer_draws_each_flow_mode_inside_the_surface(
         assert surface.opacity == (0.2 if renderer == "gl" else 0.0)
         assert (flow.seed_plane is not None) == (mode == "arrows")
         assert np.abs(pixels - plain).max(axis=2).astype(bool).mean() > 0.01, mode
+
+
+def test_the_command_shows_a_flow_or_says_that_the_file_has_none(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    pytest.importorskip("newton")
+    from monai_physio.cli import view
+
+    path = write_flow_stage(tmp_path / "flow.usda")
+    image = tmp_path / "flow.png"
+    arguments = ["--flow", "streamlines", "--opengl", "--screenshot", str(image)]
+    monkeypatch.setattr("sys.argv", ["monai-physio-view", str(path), *arguments])
+    assert view.main() == 0
+    assert image.is_file()
+
+    stage = Usd.Stage.Open(str(path))
+    stage.GetPrimAtPath(PRIM).RemoveProperty("primvars:vtk_point_velocity_m_s")
+    plain = tmp_path / "plain.usda"
+    stage.GetRootLayer().Export(str(plain))
+    monkeypatch.setattr("sys.argv", ["monai-physio-view", str(plain), *arguments])
+    assert view.main() == 1
+    assert "--flow needs a tetrahedral mesh with a velocity" in capsys.readouterr().err

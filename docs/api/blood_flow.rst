@@ -87,8 +87,11 @@ imported from the subpackage, not from ``monai_physio``::
 * :class:`~monai_physio.aorta.AortaVisualizeFlow` - the pressure and flow
   plot, series, run record and summary files of any workflow result, and
   :class:`~monai_physio.aorta.AortaVisualizeFlowNS` the 1D centerline files
-  and the 3D fields :class:`~monai_physio.view.VisualizeFlowFieldsNS` reads,
-  and :class:`~monai_physio.aorta.AortaVisualizeFlowLB` the lattice fields
+  and the 3D fields :class:`~monai_physio.view.VisualizeFlowFieldsNS` reads. Its
+  :meth:`~monai_physio.aorta.AortaVisualizeFlowNS.save_flow_usd` writes the 3D
+  velocity and pressure as one OpenUSD file, which ``monai-physio-view`` shows
+  as streamlines, arrows or particles (:doc:`../viewing_usd`).
+  :class:`~monai_physio.aorta.AortaVisualizeFlowLB` writes the lattice fields
   :class:`~monai_physio.view.VisualizeFlowFieldsLB` reads. The workflows
   write no files.
 

@@ -95,6 +95,16 @@ tests also need the NVIDIA cuDSS library, which
 :doc:`installation`). Without it they skip even with ``--run-gpu`` or
 ``--run-tutorials``; add ``-rs`` to list the skip reasons.
 
+The viewer tests (``tests/test_view_*.py``) need the ``view`` extra, and
+those of the ray-traced renderer the ``view-rtx`` extra, ``--run-gpu`` and
+``--run-slow``. With ovrtx 0.7 a Newton ``ViewerRTX`` created after an OpenGL
+viewer in the same process never returns, so the RTX tests skip themselves once
+an OpenGL viewer has been opened. Run them in a process of their own:
+
+.. code-block:: bash
+
+   pytest tests/ -v -k rtx --run-gpu --run-slow
+
 Optional Python Backends
 ========================
 

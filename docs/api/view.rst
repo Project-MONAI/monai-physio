@@ -26,6 +26,10 @@ or make a picture or movie without a window with
 :meth:`VisualizeFlowFieldsBase.screenshot` and
 :meth:`VisualizeFlowFieldsBase.record_movie`.
 
+:class:`~monai_physio.view.visualize_usd.VisualizeUSD` plays the surfaces of a
+USD file and :class:`VisualizeFlowUSD` the velocity field of a tetrahedral
+mesh in it, as ``monai-physio-view`` does; see :doc:`../viewing_usd`.
+
 .. autoclass:: Camera
    :members:
 
@@ -46,3 +50,40 @@ or make a picture or movie without a window with
 
 .. autoclass:: VisualizeFlowFields1DNS
    :members:
+
+.. autoclass:: VisualizeFlowUSD
+   :members:
+
+.. autoclass:: monai_physio.view.visualize_usd.VisualizeUSD
+   :members:
+
+.. autoclass:: monai_physio.view.viewer_base.ViewerBase
+   :members:
+
+``monai_physio.view.viewer_newton.ViewerNewton`` is the :class:`~monai_physio.view.viewer_base.ViewerBase`
+that draws its layers in a Newton window or offscreen. Its module needs Newton
+when it is imported, which this documentation is built without, so it is
+described by its docstrings: ``ViewerNewton(layers, renderer="gl", headless=False,
+width=1280, height=720, loop=True)``, with ``run``, ``frame``, ``pick_camera``,
+``screenshot``, ``pixels``, ``close`` and the ``cutting_plane`` it applies to
+every surface.
+
+Processing on the GPU
+=====================
+
+.. autoclass:: monai_physio.view.process_flow_tracers.ProcessFlowTracers
+   :members:
+
+.. autoclass:: monai_physio.view.process_surface_fields.ProcessSurfaceFields
+   :members:
+
+.. autoclass:: monai_physio.view.process_cutting_plane.ProcessCuttingPlane
+   :members:
+
+Window panels
+=============
+
+.. automodule:: monai_physio.view.panels
+   :members: motion_panel, flow_panel, scalar_bar
+
+.. autofunction:: monai_physio.view.interactor.view_ray
