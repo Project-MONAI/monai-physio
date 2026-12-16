@@ -61,8 +61,16 @@ returns exit code 1 with an ``Error:`` line on stderr for a missing file, an
 unreadable scene or a missing install, which the host can show. Add
 ``--renderer rtx`` to use the ray-traced renderer.
 
-It draws each mesh in one flat color: the OmniSurface materials the workflows
-assign are not shown. Use an Omniverse Kit application, below, to see them.
+Mouse controls follow the VTK trackball-camera style of 3D Slicer's 3D view,
+in both renderers: left drag rotates about the center of the scene, middle drag
+(or Shift and left drag) pans, right drag and the wheel zoom. Camera roll is
+not offered.
+
+It draws each mesh in one flat color: the prim's ``displayColor`` if it has
+one, otherwise the base color of its bound material (the tissue color the
+workflows author on the OmniSurface, else the UsdPreviewSurface ``diffuseColor``),
+otherwise grey. The rest of the OmniSurface material, such as subsurface
+scattering, is not shown. Use an Omniverse Kit application, below, to see it.
 
 Omniverse Kit applications
 ==========================

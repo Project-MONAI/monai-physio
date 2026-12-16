@@ -20,6 +20,7 @@ import numpy as np
 import warp as wp
 from numpy.typing import NDArray
 
+from .interactor import TrackballInteractor
 from .viewer_base import ViewerBase
 from .visualize_base import VisualizeBase
 
@@ -203,6 +204,8 @@ class ViewerNewton(ViewerBase):
         if line_width is not None and renderer == "gl":
             self.viewer.renderer.line_width = float(line_width)
         self.camera_name: Optional[str] = None
+        self._headless = headless
+        self._interactor: Optional[TrackballInteractor] = None
         self._target = _NewtonTarget(self.viewer)
         self._last_frame_s = time.perf_counter()
         if not headless and renderer == "gl":
@@ -217,9 +220,15 @@ class ViewerNewton(ViewerBase):
             raise ValueError(f"Unknown camera: {name}")
         self.camera_name = name
         self.viewer.set_camera(wp.vec3(*camera.position), camera.pitch, camera.yaw)
+        if camera.target is not None:
+            self.viewer.camera.set_pivot(camera.target)
+        else:
+            self.viewer.camera.sync_pivot_to_view()
 
     def frame(self) -> None:
         """Advance the clock by the real time since the last call and draw."""
+        if self._interactor is None and not self._headless:
+            self._install_interactor()
         now = time.perf_counter()
         self.step(now - self._last_frame_s)
         self._last_frame_s = now
@@ -233,6 +242,15 @@ class ViewerNewton(ViewerBase):
         while self.viewer.is_running() and (frames is None or count < frames):
             self.frame()
             count += 1
+
+    def _install_interactor(self) -> None:
+        """Steer with the mouse like VTK's trackball camera, once the gui exists.
+
+        ViewerGL creates its gui with the window; ViewerRTX creates it when it
+        opens the window at the first frame, so this runs from :meth:`frame`.
+        """
+        if getattr(self.viewer, "gui", None) is not None:
+            self._interactor = TrackballInteractor(self.viewer)
 
     def pixels(self) -> NDArray[np.uint8]:
         """Return the last drawn frame as an image array."""

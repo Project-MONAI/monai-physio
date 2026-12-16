@@ -283,6 +283,8 @@ module = [
   "netgen.*",
   "newton",
   "newton.*",
+  "pyglet",
+  "pyglet.*",
   "imgui_bundle",
   "imgui_bundle.*",
   "nibabel",
