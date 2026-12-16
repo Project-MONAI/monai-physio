@@ -287,3 +287,44 @@ def test_coupling_checks_neighbors_and_rims() -> None:
             coupled.wall_load()
     finally:
         coupled.close()
+
+
+@pytest.mark.requires_gpu
+def test_step_converges_only_with_the_wall_in_equilibrium(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A wall solve stopped above its tolerance leaves the step unconverged.
+
+    With no Newton iterations allowed the wall never meets its tolerance,
+    so the step runs to the iteration cap, however well the interface
+    agrees, and reports the wall's residual.
+    """
+    require_cudss()
+    points, solid_tets, surface, faces, regions = tube_lumen()
+    fluid = WarpFlowLB(
+        surface,
+        faces,
+        regions,
+        inlet_region=1,
+        outlets={2: Windkessel(1e7, 0.0, 1.0, 0.0)},
+        dt=0.002,
+        spacing=1e-3,
+        margin=1e-3,
+    )
+    coupled = WarpFluidStructureLB(
+        fluid,
+        tube_wall(points, solid_tets),
+        reference_pressure=0.0,
+        max_iterations=2,
+        absolute_tolerance=1.0,
+    )
+    solve = coupled.wall.solve
+    monkeypatch.setattr(
+        coupled.wall, "solve", lambda load: solve(load, max_iterations=0)
+    )
+    try:
+        result = coupled.step(1e-6)
+    finally:
+        coupled.close()
+    assert result["coupling_iterations"] == 3 and not result["converged"]
+    assert result["wall_residual"] > 1e-6

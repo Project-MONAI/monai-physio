@@ -95,6 +95,7 @@ class AortaWorkflowSimulateFlowFSIBase(AortaWorkflowSimulateFlow3DBase):
             for key in (
                 "coupling_residual",
                 "coupling_residual_m",
+                "wall_residual",
                 "max_displacement_m",
                 "mean_displacement_m",
                 "volume_m3",
@@ -261,8 +262,11 @@ class AortaWorkflowSimulateFlowFSIBase(AortaWorkflowSimulateFlow3DBase):
         diameter strain in percent, the lumen's compliance fitted to the root
         pressure, the distensibility and the Bramwell-Hill pulse-wave speed.
         The coupling statistics are of the whole run:
-        ``max_coupling_residual`` is relative to the step's interface motion
-        and ``max_coupling_residual_m`` the RMS residual in metres.
+        ``max_coupling_residual`` is relative to the step's interface motion,
+        ``max_coupling_residual_m`` the RMS residual in metres and
+        ``max_wall_residual`` the largest relative residual of a step's last
+        wall solve. ``unconverged_coupling_steps`` counts the steps whose
+        interface or last wall solve did not converge.
         """
         flow_parameters = result["flow_parameters"]
         series = result["series"]
@@ -329,4 +333,5 @@ class AortaWorkflowSimulateFlowFSIBase(AortaWorkflowSimulateFlow3DBase):
             "max_coupling_residual_m": float(
                 np.max(np.asarray(series["coupling_residual_m"]))
             ),
+            "max_wall_residual": float(np.max(np.asarray(series["wall_residual"]))),
         }

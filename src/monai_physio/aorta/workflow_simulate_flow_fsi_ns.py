@@ -181,7 +181,8 @@ class AortaWorkflowSimulateFlowFSINS(
             - ``'series'`` - (T,) ``'total_gmres_iterations'``,
               ``'coupling_iterations'``, ``'converged'``,
               ``'coupling_residual'``, ``'coupling_residual_m'``,
-              ``'wall_iterations'`` and ``'wall_tangent_updates'``, the
+              ``'wall_iterations'``, ``'wall_residual'`` and
+              ``'wall_tangent_updates'``, the
               coupling statistics of every step
               (:meth:`WarpFluidStructureNS.step`);
               ``'max_displacement_m'`` and ``'mean_displacement_m'``, the
@@ -199,7 +200,8 @@ class AortaWorkflowSimulateFlowFSINS(
               and the Bramwell-Hill pulse-wave speed) and the coupling
               statistics of the whole run (``max_coupling_residual`` relative
               to the step's interface motion, ``max_coupling_residual_m`` the
-              RMS residual in metres).  ``max_net_port_flow_relative``
+              RMS residual in metres, ``max_wall_residual`` the largest
+              relative residual of a step's last wall solve).  ``max_net_port_flow_relative``
               counts the lumen volume change as outflow.
 
         Raises:

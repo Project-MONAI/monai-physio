@@ -188,9 +188,11 @@ class WarpFluidStructureLB(MONAIPhysioBase):
             The last blood step result (:meth:`WarpFlowLB.step`) plus coupling
             iterations (blood and wall solves; ``max_iterations + 1`` for a
             capped step, whose re-solve can still meet the criterion),
-            whether the interface converged, the relative and the RMS (m)
-            residual of the kept iterate, the summed wall Newton iterations,
-            the wall tangent refactorizations, the interface displacement
+            whether the step converged (the interface criterion met and the
+            last wall solve within its tolerance), the relative and the RMS
+            (m) residual of the kept iterate, the summed wall Newton
+            iterations, the last wall solve's relative residual, the wall
+            tangent refactorizations, the interface displacement
             extremes in m, the lumen volume in m^3 that the wall encloses
             at the end of the step and its rate of change
             in m^3/s, and the wall-clock seconds of the blood
@@ -235,7 +237,10 @@ class WarpFluidStructureLB(MONAIPhysioBase):
             size = np.sqrt(np.mean(residual**2))
             change = np.sqrt(np.mean((guess - current) ** 2))
             relative = float(size / max(change, 1e-300))
-            converged = size <= self.tolerance * change + self.absolute_tolerance
+            # The interface must agree and the wall must be in equilibrium.
+            converged = bool(solid["converged"]) and bool(
+                size <= self.tolerance * change + self.absolute_tolerance
+            )
             if (
                 converged
                 or iteration > self.max_iterations
@@ -279,6 +284,7 @@ class WarpFluidStructureLB(MONAIPhysioBase):
             "coupling_residual": relative,
             "coupling_residual_m": float(size),
             "wall_iterations": newton,
+            "wall_residual": float(solid["residual"]),
             "wall_tangent_updates": updates,
             "max_displacement_m": float(magnitude.max()),
             "mean_displacement_m": float(magnitude.mean()),

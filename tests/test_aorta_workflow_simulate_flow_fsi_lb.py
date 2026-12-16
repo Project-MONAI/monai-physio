@@ -67,6 +67,7 @@ def test_coupling_converges_and_conserves_volume(fsi_result: dict[str, Any]) -> 
     series = fsi_result["series"]
     assert summary["unconverged_coupling_steps"] == 0
     assert np.all(series["converged"])
+    assert summary["max_wall_residual"] <= 1e-6
     assert summary["max_coupling_iterations"] <= 10
     assert summary["max_net_port_flow_relative"] < 2e-2
     assert summary["max_mass_residual"] < 1e-3
@@ -106,6 +107,7 @@ def test_summary_reports_compliance_and_wall(fsi_result: dict[str, Any]) -> None
         "unconverged_coupling_steps",
         "max_coupling_residual",
         "max_coupling_residual_m",
+        "max_wall_residual",
     }
     lattice_keys = {"max_mach", "max_mass_residual"}
     assert wall_keys | lattice_keys <= set(summary)

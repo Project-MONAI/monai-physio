@@ -88,6 +88,7 @@ _METRIC_IGNORE_KEYS = [
     "mean_coupling_iterations",
     "max_coupling_residual",
     "max_coupling_residual_m",
+    "max_wall_residual",
     "max_net_port_flow_relative",
 ]
 # Summary metrics of Tutorials 19-21 far below _METRIC_ABS_TOL, compared
