@@ -172,10 +172,12 @@ def test_target_passes_meshes_through_until_enabled() -> None:
     target.log_mesh("t", points, indices, color=(1.0, 0.0, 0.0))
     target.draw_plane()
     assert recorder.meshes["t"]["points"] is points
+    assert "backface_culling" not in recorder.meshes["t"]
     assert recorder.meshes["cutting_plane"]["hidden"] is True
     plane.enabled = True
     target.log_mesh("t", points, indices, color=(1.0, 0.0, 0.0))
     target.draw_plane()
     assert recorder.meshes["t"]["points"] is not points
+    assert recorder.meshes["t"]["backface_culling"] is False
     assert recorder.meshes["t"]["color"] == (1.0, 0.0, 0.0)
     assert recorder.meshes["cutting_plane"]["hidden"] is False

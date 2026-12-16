@@ -316,11 +316,16 @@ class CuttingTarget:
         scalars: Optional[Any] = None,
         **options: Any,
     ) -> None:
-        """Draw a mesh, cut by the plane when it is enabled."""
+        """Draw a mesh, cut by the plane when it is enabled.
+
+        The cut opens the surface, so the inside is seen through it: both sides
+        of every triangle are drawn while the plane is enabled.
+        """
         self._device = points.device
         self.plane.observe(name, points)
         if self.plane.enabled:
             points, indices, scalars = self.plane.clip(name, points, indices, scalars)
+            options["backface_culling"] = False
         if scalars is None:
             self.inner.log_mesh(name, points, indices, **options)
         else:
