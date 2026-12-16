@@ -44,7 +44,12 @@ class TrackballInteractor:
         self.gui.handle_mouse_scroll = self.scroll
 
     def press(
-        self, x: float, y: float, button: int, to_framebuffer_coords: Any = None
+        self,
+        x: float,
+        y: float,
+        button: int,
+        to_framebuffer_coords: Any = None,
+        modifiers: int = 0,
     ) -> None:
         """Run Newton's press handling, and also let a right press over the scene steer.
 
@@ -53,12 +58,19 @@ class TrackballInteractor:
         """
         from pyglet.window import mouse
 
-        self._press(x, y, button, to_framebuffer_coords)
+        self._press(x, y, button, to_framebuffer_coords, modifiers)
         if button == mouse.RIGHT and not self.gui.should_ignore_mouse_input():
             self.gui._camera_drag_buttons |= button
 
     def _window_size(self) -> tuple[float, float]:
-        """Return the window size [pixels] the mouse deltas are measured in."""
+        """Return the size [pixels] the mouse deltas are measured in.
+
+        Newton's imgui path reports positions in the imgui display size, the
+        plain pyglet path in window coordinates.
+        """
+        if self.gui.is_available:
+            size = self.gui.ui.io.display_size
+            return float(max(size.x, 1.0)), float(max(size.y, 1.0))
         window = getattr(self.viewer, "_window", None)
         if window is None:
             window = self.viewer.renderer.window

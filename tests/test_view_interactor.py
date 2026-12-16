@@ -30,10 +30,16 @@ class _Gui:
         self._camera_drag_buttons = 0
         self.ignore = False
         self.pressed: list[int] = []
+        self.is_available = False
         self.handle_mouse_press = self._newton_press
 
     def _newton_press(
-        self, x: float, y: float, button: int, convert: Any = None
+        self,
+        x: float,
+        y: float,
+        button: int,
+        convert: Any,
+        modifiers: int = 0,
     ) -> None:
         self.pressed.append(button)
         if button in (mouse.LEFT, mouse.MIDDLE):
@@ -72,7 +78,8 @@ def _drag(
     dy: float,
     modifiers: int = 0,
 ) -> None:
-    interactor.press(0.0, 0.0, button)
+    # Newton's imgui path passes the modifiers to the press as a fifth argument.
+    interactor.gui.handle_mouse_press(0.0, 0.0, button, None, modifiers)
     interactor.gui.handle_mouse_drag(0.0, 0.0, dx, dy, button, None, modifiers)
 
 
