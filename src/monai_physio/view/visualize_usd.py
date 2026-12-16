@@ -2,19 +2,21 @@
 
 :class:`VisualizeUSD` reads a stage with usd-core and never writes to it. Its
 time axis is the union of the time samples of the meshes' points; each frame
-sends the meshes, in world space and metres, to a viewer. Display color and
-opacity are the first value of the prim's primvars. USD cameras are offered as
-named viewpoints.
+sends the meshes, in world space and metres, to a viewer. Color is the first
+``displayColor`` value, else the base color of the bound material; opacity is
+the first ``displayOpacity`` value. USD cameras are offered as named
+viewpoints, or a ``front`` view when the file has none.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Optional
 
 import numpy as np
 import warp as wp
 from numpy.typing import NDArray
-from pxr import Gf, Usd, UsdGeom
+from pxr import Gf, Usd, UsdGeom, UsdShade
 
 from .visualize_base import Camera, DrawTarget, VisualizeBase
 
@@ -37,12 +39,37 @@ class _Mesh:
         self.color = (
             (float(colors[0][0]), float(colors[0][1]), float(colors[0][2]))
             if colors is not None and len(colors)
-            else _DEFAULT_COLOR
+            else _material_color(prim) or _DEFAULT_COLOR
         )
         opacities = mesh.GetDisplayOpacityAttr().Get()
         self.opacity = (
             float(opacities[0]) if opacities is not None and len(opacities) else None
         )
+
+
+#: Shader inputs holding a base color, most specific first: OmniSurface, then
+#: UsdPreviewSurface. The exporters author the real tissue color on OmniSurface
+#: and leave the UsdPreviewSurface fallback grey.
+_COLOR_INPUTS = ("diffuse_reflection_color", "diffuse_color_constant", "diffuseColor")
+
+
+def _material_color(prim: Usd.Prim) -> Optional[tuple[float, float, float]]:
+    """Return the base color of the material bound to a prim, or ``None``."""
+    material = UsdShade.MaterialBindingAPI(prim).ComputeBoundMaterial()[0]
+    if not material:
+        return None
+    shaders = [
+        UsdShade.Shader(child)
+        for child in Usd.PrimRange(material.GetPrim())
+        if child.IsA(UsdShade.Shader)
+    ]
+    for name in _COLOR_INPUTS:
+        for shader in shaders:
+            attribute = shader.GetInput(name)
+            value = attribute.Get() if attribute else None
+            if value is not None:
+                return (float(value[0]), float(value[1]), float(value[2]))
+    return None
 
 
 def _triangulate(
@@ -102,7 +129,14 @@ class VisualizeUSD(VisualizeBase):
         return scaled
 
     def _add_cameras(self) -> None:
-        """Offer every USD camera, as placed at the first frame."""
+        """Offer every USD camera, as placed at the first frame.
+
+        A file without cameras gets a ``front`` view framing the meshes. The
+        mouse rotates about the center of the meshes.
+        """
+        lower, upper = self.bounds()
+        center = (lower + upper) / 2.0
+        target = (float(center[0]), float(center[1]), float(center[2]))
         cache = UsdGeom.XformCache(Usd.TimeCode(self.timecodes[0]))
         for prim in self.stage.Traverse():
             if not prim.IsA(UsdGeom.Camera):
@@ -115,7 +149,10 @@ class VisualizeUSD(VisualizeBase):
                 position=(float(position[0]), float(position[1]), float(position[2])),
                 yaw=float(np.degrees(np.arctan2(forward[1], forward[0]))),
                 pitch=float(np.degrees(np.arcsin(np.clip(forward[2], -1.0, 1.0)))),
+                target=target,
             )
+        if not self.cameras:
+            self.cameras["front"] = Camera.framing(lower, upper)
 
     def bounds(self) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
         """Lower and upper corners [m] of the meshes at the first frame."""

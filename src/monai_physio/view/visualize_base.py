@@ -35,12 +35,15 @@ class Camera:
     """A viewpoint in the viewer's world frame (Z up).
 
     ``yaw`` and ``pitch`` are degrees; the view direction is
-    ``(cos(yaw) cos(pitch), sin(yaw) cos(pitch), sin(pitch))``.
+    ``(cos(yaw) cos(pitch), sin(yaw) cos(pitch), sin(pitch))``. ``target`` is
+    the point the mouse rotates and zooms about; the viewer picks one along the
+    view direction when it is ``None``.
     """
 
     position: tuple[float, float, float]
     yaw: float
     pitch: float
+    target: Optional[tuple[float, float, float]] = None
 
     @classmethod
     def framing(
@@ -67,6 +70,7 @@ class Camera:
             (float(position[0]), float(position[1]), float(position[2])),
             float(np.degrees(yaw)),
             float(np.degrees(pitch)),
+            (float(center[0]), float(center[1]), float(center[2])),
         )
 
 

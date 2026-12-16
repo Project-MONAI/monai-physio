@@ -8,7 +8,7 @@ from typing import Any, Optional
 
 import numpy as np
 import pytest
-from pxr import Gf, Usd, UsdGeom, Vt
+from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade, Vt
 
 from monai_physio.view.visualize_usd import VisualizeUSD
 
@@ -110,6 +110,60 @@ def test_camera_becomes_a_named_viewpoint(stage_path: Path) -> None:
     assert camera.position == pytest.approx((1.0, -0.5, 0.0), abs=1e-6)
     assert camera.yaw == pytest.approx(90.0, abs=1e-4)
     assert camera.pitch == pytest.approx(0.0, abs=1e-4)
+
+
+def test_camera_target_is_the_center_of_the_meshes(stage_path: Path) -> None:
+    """The mouse rotates about the middle of the meshes' box at the first frame."""
+    visualize = VisualizeUSD(stage_path)
+    lower, upper = visualize.bounds()
+    assert visualize.cameras["Camera"].target == pytest.approx(
+        tuple((lower + upper) / 2.0)
+    )
+
+
+def _write_painted_stage(path: Path, *, with_camera: bool) -> None:
+    """One mesh bound to a material with a grey UsdPreviewSurface and a red OmniSurface."""
+    stage = Usd.Stage.CreateNew(str(path))
+    mesh = UsdGeom.Mesh.Define(stage, "/World/organ")
+    mesh.GetFaceVertexCountsAttr().Set([3])
+    mesh.GetFaceVertexIndicesAttr().Set([0, 1, 2])
+    mesh.GetPointsAttr().Set([(0, 0, 0), (1, 0, 0), (0, 1, 0)])
+    material = UsdShade.Material.Define(stage, "/World/Looks/organ")
+    preview = UsdShade.Shader.Define(stage, "/World/Looks/organ/PreviewSurface")
+    preview.CreateIdAttr("UsdPreviewSurface")
+    preview.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).Set(
+        Gf.Vec3f(0.8, 0.8, 0.8)
+    )
+    omni = UsdShade.Shader.Define(stage, "/World/Looks/organ/Shader")
+    omni.CreateInput("diffuse_reflection_color", Sdf.ValueTypeNames.Color3f).Set(
+        Gf.Vec3f(0.34, 0.0, 0.0)
+    )
+    UsdShade.MaterialBindingAPI.Apply(mesh.GetPrim()).Bind(material)
+    if with_camera:
+        UsdGeom.Camera.Define(stage, "/World/Camera")
+    stage.GetRootLayer().Save()
+
+
+def test_color_comes_from_the_bound_material_without_display_color(
+    tmp_path: Path,
+) -> None:
+    """The exporters paint through materials: OmniSurface color wins over grey preview."""
+    path = tmp_path / "painted.usda"
+    _write_painted_stage(path, with_camera=False)
+    recorder = _Recorder()
+    VisualizeUSD(path).draw(recorder)  # type: ignore[arg-type]
+    assert recorder.meshes["/World/organ"]["color"] == pytest.approx((0.34, 0.0, 0.0))
+
+
+def test_a_file_without_cameras_gets_a_front_view(tmp_path: Path) -> None:
+    """A synthesized front camera looks along +y at the center of the meshes."""
+    path = tmp_path / "painted.usda"
+    _write_painted_stage(path, with_camera=False)
+    visualize = VisualizeUSD(path)
+    assert list(visualize.cameras) == ["front"]
+    front = visualize.cameras["front"]
+    assert front.yaw == pytest.approx(90.0)
+    assert front.target is not None
 
 
 def test_reading_leaves_the_file_unchanged(stage_path: Path) -> None:
