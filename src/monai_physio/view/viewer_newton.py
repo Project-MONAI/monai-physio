@@ -213,6 +213,8 @@ class ViewerNewton(ViewerBase):
                 width=width, height=height, headless=headless
             )
         self.renderer = renderer
+        # Nothing here is a Newton simulation, so its wind panel would do nothing.
+        self.viewer.wind = None
         if line_width is not None and renderer == "gl":
             self.viewer.renderer.line_width = float(line_width)
         self.camera_name: Optional[str] = None

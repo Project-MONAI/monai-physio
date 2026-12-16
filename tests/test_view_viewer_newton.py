@@ -129,6 +129,31 @@ def test_camera_names_and_renderer_are_validated(tmp_path: Path) -> None:
         viewer.close()
 
 
+@pytest.mark.parametrize(
+    "renderer",
+    [
+        "gl",
+        pytest.param(
+            "rtx",
+            marks=[
+                pytest.mark.slow,
+                pytest.mark.skipif(
+                    find_spec("ovrtx") is None, reason="needs the view-rtx extra"
+                ),
+            ],
+        ),
+    ],
+)
+def test_newtons_wind_panel_is_hidden(renderer: str) -> None:
+    viewer = ViewerNewton([_Strip()], renderer=renderer, headless=True)
+    try:
+        viewer.run(frames=2)
+        # Newton's gui draws its "Wind" header only for a viewer with wind.
+        assert viewer.viewer.wind is None
+    finally:
+        viewer.close()
+
+
 @pytest.mark.slow
 @pytest.mark.skipif(find_spec("ovrtx") is None, reason="needs the view-rtx extra")
 def test_rtx_renderer_draws_the_same_scene(tmp_path: Path) -> None:
