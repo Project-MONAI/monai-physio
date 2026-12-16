@@ -144,6 +144,19 @@ so the middle color of a diverging colormap marks zero. A scalar bar at the
 right of the view shows the name and the range. Values are shown in the units
 the file stores; the viewer does not convert them.
 
+For a file with moving surfaces the panel also shows the motion itself:
+
+- *reference frame*: the frame that displacement, strain, the ghost and the
+  arrows are measured from;
+- *reference ghost*: each moving surface drawn again, translucent, where it
+  was in the reference frame;
+- *displacement arrows*: arrows from the reference position to the current
+  one, at up to *arrows* points per surface spread through its point list;
+- *amplification*: draws the displacement from the reference frame multiplied
+  by this factor, to make small motion visible (1 is the true motion, 0 holds
+  the reference frame). Only the drawing changes: the values and their ranges
+  are always computed from the true points.
+
 The same choice can be made when starting the viewer, also for a screenshot::
 
     monai-physio-view beating_heart.usd --color-by DeformationMagnitude

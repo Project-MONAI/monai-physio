@@ -57,6 +57,11 @@ class _Imgui:
     ) -> tuple[bool, int]:
         return self._widget(label, value)
 
+    def checkbox(self, label: str, value: bool) -> tuple[bool, bool]:
+        return self._widget(label, value)
+
+    def separator(self) -> None: ...
+
     def input_float(self, label: str, value: float) -> tuple[bool, float]:
         return self._widget(label, value)
 
@@ -149,8 +154,8 @@ def test_the_scalar_bar_shows_the_label_and_the_limits_inside_the_view() -> None
     assert all(100.0 <= x <= 600.0 for x, _ in positions)
 
 
-def test_derived_motion_fields_offer_the_reference_frame(tmp_path: Path) -> None:
-    """Displacement is measured from a frame the panel can change; curvature is not."""
+def test_a_moving_layer_offers_the_motion_controls(tmp_path: Path) -> None:
+    """Reference frame, ghost, arrows and amplification, each through its setter."""
     path = tmp_path / "moving.usda"
     stage = Usd.Stage.CreateNew(str(path))
     mesh = UsdGeom.Mesh.Define(stage, "/World/a")
@@ -162,12 +167,32 @@ def test_derived_motion_fields_offer_the_reference_frame(tmp_path: Path) -> None
         )
     stage.GetRootLayer().Save()
     layer = VisualizeUSD(path)
-    layer.set_field("displacement")
-    imgui = _Imgui(**{"reference frame": 2})
+    picks = {
+        "reference frame": 2,
+        "reference ghost": True,
+        "displacement arrows": True,
+        "amplification": 3.0,
+    }
+    imgui = _Imgui(**picks)
     motion_panel(imgui, layer)
-    assert "reference frame" in imgui.labels
+    # The arrow count appears once the arrows are on.
+    assert imgui.labels == [
+        "color by",
+        "reference frame",
+        "reference ghost",
+        "displacement arrows",
+        "arrows",
+        "amplification",
+    ]
     assert layer.reference_frame == 2
-    layer.set_field("mean curvature")
+    assert layer.ghost_visible and layer.arrows_visible
+    assert layer.amplification == 3.0
+    imgui = _Imgui(arrows=50)
+    motion_panel(imgui, layer)
+    assert layer.arrow_count == 50
+
+
+def test_a_static_layer_has_no_motion_controls(layer: VisualizeUSD) -> None:
     imgui = _Imgui()
     motion_panel(imgui, layer)
     assert "reference frame" not in imgui.labels

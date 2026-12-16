@@ -122,6 +122,21 @@ class DrawTarget(Protocol):
         hidden: bool = False,
     ) -> None: ...
 
+    def log_arrows(
+        self,
+        name: str,
+        starts: wp.array[wp.vec3],
+        ends: wp.array[wp.vec3],
+        colors: wp.array[wp.vec3] | tuple[float, float, float] | None,
+        width: float = 0.01,
+        hidden: bool = False,
+    ) -> None:
+        """Draw arrows from ``starts`` to their tips at ``ends``.
+
+        ``width`` is the shaft radius [m] where the renderer draws arrows in
+        world space (ViewerRTX); ViewerGL sizes them in screen pixels.
+        """
+
 
 class VisualizeBase(MONAIPhysioBase):
     """Frame clock and named fields shared by every visualizer.

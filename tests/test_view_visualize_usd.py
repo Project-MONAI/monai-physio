@@ -57,6 +57,7 @@ class _Recorder:
 
     def __init__(self) -> None:
         self.meshes: dict[str, dict[str, Any]] = {}
+        self.arrows: dict[str, dict[str, Any]] = {}
 
     def log_mesh(
         self,
@@ -79,6 +80,21 @@ class _Recorder:
             "opacity": opacity,
             "scalars": None if scalars is None else scalars.numpy(),
             "colormap": colormap,
+            "hidden": hidden,
+        }
+
+    def log_arrows(
+        self,
+        name: str,
+        starts: Any,
+        ends: Any,
+        colors: Any,
+        width: float = 0.01,
+        hidden: bool = False,
+    ) -> None:
+        self.arrows[name] = {
+            "starts": starts.numpy(),
+            "ends": ends.numpy(),
             "hidden": hidden,
         }
 
@@ -437,7 +453,6 @@ def test_strain_is_measured_from_the_reference_frame(moving_path: Path) -> None:
     visualize = VisualizeUSD(moving_path)
     visualize.set_time(2)
     visualize.set_field("max principal strain")
-    assert visualize.uses_reference_frame()
     # Strains default to a percentile range, which a few bad triangles cannot stretch.
     assert visualize.range_mode == "percentile"
     visualize.set_range("current frame")
@@ -451,5 +466,69 @@ def test_strain_is_measured_from_the_reference_frame(moving_path: Path) -> None:
     visualize.set_reference_frame(2)
     assert visualize.display_limits() == pytest.approx((0.0, 0.0), abs=1e-4)
     visualize.set_field("speed")
-    assert not visualize.uses_reference_frame()
     assert visualize.range_mode == "all frames"
+
+
+def test_the_ghost_stays_at_the_reference_frame_and_can_be_hidden(
+    moving_path: Path,
+) -> None:
+    """The ghost is the square of frame 0 in metres; switching it off hides it."""
+    visualize = VisualizeUSD(moving_path)
+    assert visualize.moves()
+    visualize.set_time(2)
+    assert "/World/square/ghost" not in _draw(visualize)
+    visualize.set_ghost(True)
+    ghost = _draw(visualize)["/World/square/ghost"]
+    expected = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]]) * 0.01
+    np.testing.assert_allclose(ghost["points"], expected, atol=1e-7)
+    assert ghost["opacity"] == pytest.approx(0.25)
+    assert not ghost["hidden"]
+    visualize.set_reference_frame(1)
+    np.testing.assert_allclose(
+        _draw(visualize)["/World/square/ghost"]["points"][2], [0.011, 0.011, 0.0]
+    )
+    visualize.set_ghost(False)
+    assert _draw(visualize)["/World/square/ghost"]["hidden"]
+
+
+def test_amplification_scales_the_drawn_displacement_only(moving_path: Path) -> None:
+    """Twice the motion from frame 0 to 2 is drawn; the displacement field is unchanged."""
+    visualize = VisualizeUSD(moving_path)
+    visualize.set_time(2)
+    true_points = _draw(visualize)["/World/square"]["points"]
+    visualize.set_amplification(2.0)
+    reference = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]]) * 0.01
+    np.testing.assert_allclose(
+        _draw(visualize)["/World/square"]["points"],
+        reference + 2.0 * (true_points - reference),
+        atol=1e-7,
+    )
+    visualize.set_field("displacement")
+    assert visualize.display_limits()[1] == pytest.approx(np.hypot(2.0, 2.0), abs=1e-4)
+    visualize.set_amplification(0.0)
+    np.testing.assert_allclose(
+        _draw(visualize)["/World/square"]["points"], reference, atol=1e-7
+    )
+    with pytest.raises(ValueError, match="amplification"):
+        visualize.set_amplification(-1.0)
+
+
+def test_displacement_arrows_run_from_the_reference_to_the_drawn_points(
+    moving_path: Path,
+) -> None:
+    """Up to ``count`` arrows per surface, following the amplification."""
+    visualize = VisualizeUSD(moving_path)
+    visualize.set_time(2)
+    visualize.set_displacement_arrows(True, count=2)
+    recorder = _Recorder()
+    visualize.draw(recorder)  # type: ignore[arg-type]
+    arrows = recorder.arrows["/World/square/arrows"]
+    points = recorder.meshes["/World/square"]["points"]
+    reference = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]]) * 0.01
+    np.testing.assert_allclose(arrows["starts"], reference[[0, 3]], atol=1e-7)
+    np.testing.assert_allclose(arrows["ends"], points[[0, 3]], atol=1e-7)
+    visualize.set_displacement_arrows(False)
+    visualize.draw(recorder)  # type: ignore[arg-type]
+    assert recorder.arrows["/World/square/arrows"]["hidden"]
+    with pytest.raises(ValueError, match="count"):
+        visualize.set_displacement_arrows(True, count=0)

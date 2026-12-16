@@ -339,6 +339,10 @@ class CuttingTarget:
         """Draw lines, unclipped."""
         self.inner.log_lines(*args, **kwargs)
 
+    def log_arrows(self, *args: Any, **kwargs: Any) -> None:
+        """Draw arrows, unclipped."""
+        self.inner.log_arrows(*args, **kwargs)
+
     def draw_plane(self) -> None:
         """Draw the plane's square, hidden unless enabled and shown."""
         points, indices = self.plane.quad()

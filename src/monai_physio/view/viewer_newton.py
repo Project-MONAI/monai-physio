@@ -204,6 +204,18 @@ class _NewtonTarget:
         """Draw line segments."""
         self.viewer.log_lines(name, starts, ends, colors, width=width, hidden=hidden)
 
+    def log_arrows(
+        self,
+        name: str,
+        starts: Any,
+        ends: Any,
+        colors: Any,
+        width: float = 0.01,
+        hidden: bool = False,
+    ) -> None:
+        """Draw arrows."""
+        self.viewer.log_arrows(name, starts, ends, colors, width=width, hidden=hidden)
+
 
 class ViewerNewton(ViewerBase):
     """Draw visualizer layers in a Newton window, or offscreen."""

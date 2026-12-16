@@ -12,9 +12,11 @@ through a colormap over a range chosen with :meth:`VisualizeUSD.set_range`.
 The values are the numeric primvars of the file and, derived from the points
 of the surfaces alone: mean curvature and, for surfaces that move,
 displacement from a reference frame, speed, and the surface strains of
-:class:`~monai_physio.view.process_surface_fields.ProcessSurfaceFields`. USD
-cameras are offered as named viewpoints, or a ``front`` view when the file has
-none.
+:class:`~monai_physio.view.process_surface_fields.ProcessSurfaceFields`.
+Motion can also be shown directly: a translucent ghost of each moving surface
+at the reference frame, arrows from the ghost to the surface, and an
+amplification of the displacement. USD cameras are offered as named
+viewpoints, or a ``front`` view when the file has none.
 """
 
 from __future__ import annotations
@@ -32,6 +34,11 @@ from .process_surface_fields import ProcessSurfaceFields
 from .visualize_base import Camera, DrawTarget, VisualizeBase
 
 _DEFAULT_COLOR = (0.7, 0.7, 0.7)
+#: Color and opacity of the ghost of the reference frame, and the arrow color.
+_GHOST_COLOR, _GHOST_OPACITY = (0.85, 0.85, 0.85), 0.25
+_ARROW_COLOR = (1.0, 1.0, 1.0)
+#: Arrow shaft radius as a fraction of the size of the scene.
+_ARROW_RADIUS = 0.001
 
 #: The field that shows every surface in its USD color.
 USD_COLOR = "usd color"
@@ -48,8 +55,6 @@ _CURVATURE = "mean curvature"
 #: Derived values whose extremes come from a few badly shaped triangles; their
 #: default range is a percentile one, or those triangles flatten the colors.
 _ROBUST = (*ProcessSurfaceFields.STRAINS, _CURVATURE)
-#: Derived values measured from the reference frame.
-_REFERENCED = ("displacement", *ProcessSurfaceFields.STRAINS)
 
 #: Prefixes the VTK-to-USD exporter adds to point and cell array names.
 _PREFIXES = ("vtk_point_", "vtk_cell_")
@@ -119,6 +124,11 @@ class _Mesh:
         #: Whether the points change over time, which strain and motion need.
         self.moving = len(self.points.GetTimeSamples()) > 1
         self.surface_fields: Optional[ProcessSurfaceFields] = None
+        #: The reference frame last read, and its world points.
+        self.reference: tuple[int, NDArray[np.float64]] = (-1, np.empty((0, 3)))
+        #: Whether the ghost and the arrows were drawn, so they can be hidden.
+        self.ghost_shown = False
+        self.arrows_shown = False
         #: The derived values last computed, and the frames they belong to.
         self.derived: tuple[tuple[object, ...], dict[str, NDArray[np.float32]]] = (
             (),
@@ -277,6 +287,10 @@ class VisualizeUSD(VisualizeBase):
         self.field = USD_COLOR
         #: Frame that displacement and strain are measured from.
         self.reference_frame = 0
+        self.ghost_visible = False
+        self.arrows_visible = False
+        self.arrow_count = 500
+        self.amplification = 1.0
         #: The one surface colored by the field; ``None`` colors every surface
         #: that carries it.
         self.surface: Optional[str] = None
@@ -287,6 +301,8 @@ class VisualizeUSD(VisualizeBase):
         self.manual_limits = (0.0, 1.0)
         self._limits: dict[tuple[object, ...], tuple[float, float]] = {}
         self._add_cameras()
+        lower, upper = self.bounds()
+        self._arrow_radius = _ARROW_RADIUS * float(np.linalg.norm(upper - lower))
 
     def _to_world(self, vectors: NDArray[np.float64]) -> NDArray[np.float64]:
         """Convert stage vectors to metres, Z up."""
@@ -356,11 +372,76 @@ class VisualizeUSD(VisualizeBase):
             raise ValueError(f"reference frame must be in 0..{self.frame_count - 1}")
         self.reference_frame = int(index)
 
-    def uses_reference_frame(self) -> bool:
-        """Whether the current field is measured from the reference frame."""
-        return self.field in _REFERENCED and any(
-            self.field not in mesh.fields for mesh in self._colored(self.field)
-        )
+    def moves(self) -> bool:
+        """Whether any surface has time-sampled points."""
+        return any(mesh.moving for mesh in self.meshes)
+
+    def set_ghost(self, visible: bool) -> None:
+        """Show each moving surface also at the reference frame, translucent."""
+        self.ghost_visible = bool(visible)
+
+    def set_displacement_arrows(self, visible: bool, count: int = 500) -> None:
+        """Show arrows from the reference frame to the current position.
+
+        Args:
+            visible: Show the arrows.
+            count: Most arrows per surface, at points spread evenly through
+                its point list.
+        """
+        if count < 1:
+            raise ValueError("count must be positive")
+        self.arrows_visible = bool(visible)
+        self.arrow_count = int(count)
+
+    def set_amplification(self, factor: float) -> None:
+        """Draw the displacement from the reference frame times ``factor``.
+
+        1 shows the true motion and 0 freezes the reference frame. Only the
+        drawing changes; fields are always computed from the true points.
+        """
+        if factor < 0:
+            raise ValueError("amplification must not be negative")
+        self.amplification = float(factor)
+
+    def _reference_points(self, mesh: _Mesh) -> NDArray[np.float64]:
+        """World points [m] of a mesh at the reference frame."""
+        if mesh.reference[0] != self.reference_frame:
+            mesh.reference = (
+                self.reference_frame,
+                self._mesh_points(mesh, self.reference_frame),
+            )
+        return mesh.reference[1]
+
+    def _draw_motion(
+        self, target: DrawTarget, mesh: _Mesh, positions: NDArray[np.float32]
+    ) -> NDArray[np.float32]:
+        """Draw the ghost and arrows of a moving mesh; return its amplified points."""
+        reference = self._reference_points(mesh).astype(np.float32)
+        positions = reference + np.float32(self.amplification) * (positions - reference)
+        if self.ghost_visible or mesh.ghost_shown:
+            mesh.ghost_shown = True
+            target.log_mesh(
+                f"{mesh.name}/ghost",
+                wp.array(reference, dtype=wp.vec3),
+                mesh.indices,
+                color=_GHOST_COLOR,
+                opacity=_GHOST_OPACITY,
+                dynamic=True,
+                hidden=not self.ghost_visible,
+            )
+        if self.arrows_visible or mesh.arrows_shown:
+            mesh.arrows_shown = True
+            count = min(self.arrow_count, len(reference))
+            picks = np.linspace(0, len(reference) - 1, count).astype(int)
+            target.log_arrows(
+                f"{mesh.name}/arrows",
+                wp.array(reference[picks], dtype=wp.vec3),
+                wp.array(positions[picks], dtype=wp.vec3),
+                _ARROW_COLOR,
+                width=self._arrow_radius,
+                hidden=not self.arrows_visible,
+            )
+        return positions
 
     def _field_values(self, mesh: _Mesh, field: str, index: int) -> NDArray[np.float32]:
         """Values of a field on a mesh at a frame, in the shown unit."""
@@ -380,8 +461,7 @@ class VisualizeUSD(VisualizeBase):
         """Compute a derived field (and those that come with it), in metres and seconds."""
         points = self._mesh_points(mesh, index)
         if field == "displacement":
-            reference = self._mesh_points(mesh, self.reference_frame)
-            moved = np.linalg.norm(points - reference, axis=1)
+            moved = np.linalg.norm(points - self._reference_points(mesh), axis=1)
             return {field: moved.astype(np.float32)}
         if field == "speed":
             # Central difference of the neighboring frames; one-sided at the ends.
@@ -395,9 +475,7 @@ class VisualizeUSD(VisualizeBase):
             mesh.surface_fields = ProcessSurfaceFields(mesh.triangles)
         if field == _CURVATURE:
             return {field: mesh.surface_fields.mean_curvature(points)}
-        return mesh.surface_fields.strains(
-            self._mesh_points(mesh, self.reference_frame), points
-        )
+        return mesh.surface_fields.strains(self._reference_points(mesh), points)
 
     def set_field(self, field: str, surface: Optional[str] = None) -> None:
         """Color surfaces by a field, or by their USD color with ``USD_COLOR``.
@@ -538,6 +616,8 @@ class VisualizeUSD(VisualizeBase):
         colormap = self.colormap_name() if colored else None
         for mesh in self.meshes:
             positions = points[mesh.name].astype(np.float32)
+            if mesh.moving:
+                positions = self._draw_motion(target, mesh, positions)
             scalars = None
             if mesh.name in colored:
                 values = self._field_values(mesh, self.field, self.index)

@@ -36,21 +36,47 @@ _BAR_STEPS, _BAR_WIDTH, _BAR_HEIGHT, _BAR_MARGIN = 64, 18.0, 240.0, 90.0
 def motion_panel(
     imgui: Any, layer: VisualizeUSD, title: str = "Motion settings"
 ) -> None:
-    """Choose what colors the surfaces of a USD layer.
+    """Choose what colors the surfaces of a USD layer, and how motion is shown.
 
     Offers the layer's fields (its USD color first), and for a field the
-    surface to color, the colormap and the range mode with its values.
+    surface to color, the colormap and the range mode with its values. For a
+    layer with moving surfaces it also offers the ghost of the reference
+    frame, displacement arrows and the amplification of the motion.
     """
     if not imgui.collapsing_header(title):
         return
     imgui.push_id(title)
     try:
-        _motion_controls(imgui, layer)
+        _color_controls(imgui, layer)
+        if layer.moves():
+            _motion_controls(imgui, layer)
     finally:
         imgui.pop_id()
 
 
 def _motion_controls(imgui: Any, layer: VisualizeUSD) -> None:
+    imgui.separator()
+    changed, frame = imgui.slider_int(
+        "reference frame", layer.reference_frame, 0, layer.frame_count - 1
+    )
+    if changed:
+        layer.set_reference_frame(frame)
+    changed, visible = imgui.checkbox("reference ghost", layer.ghost_visible)
+    if changed:
+        layer.set_ghost(visible)
+    changed, visible = imgui.checkbox("displacement arrows", layer.arrows_visible)
+    if changed:
+        layer.set_displacement_arrows(visible, layer.arrow_count)
+    if layer.arrows_visible:
+        changed, count = imgui.slider_int("arrows", layer.arrow_count, 10, 5000)
+        if changed:
+            layer.set_displacement_arrows(True, count)
+    changed, factor = imgui.slider_float("amplification", layer.amplification, 0.0, 5.0)
+    if changed:
+        layer.set_amplification(factor)
+
+
+def _color_controls(imgui: Any, layer: VisualizeUSD) -> None:
     names = list(layer.fields)
     changed, picked = imgui.combo(
         "color by", names.index(layer.field), [layer.fields[name][0] for name in names]
@@ -65,12 +91,6 @@ def _motion_controls(imgui: Any, layer: VisualizeUSD) -> None:
         changed, picked = imgui.combo("surface", current, ["all surfaces", *surfaces])
         if changed:
             layer.set_field(layer.field, surfaces[picked - 1] if picked else None)
-    if layer.uses_reference_frame():
-        changed, frame = imgui.slider_int(
-            "reference frame", layer.reference_frame, 0, layer.frame_count - 1
-        )
-        if changed:
-            layer.set_reference_frame(frame)
     maps = ["default", *COLORMAPS]
     if layer.colormap is not None and layer.colormap not in maps:
         maps.append(layer.colormap)
