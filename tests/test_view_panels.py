@@ -1,0 +1,144 @@
+"""Tests of the viewer's settings panels, driven by a scripted stand-in for ImGui."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+from pxr import Sdf, Usd, UsdGeom
+
+from monai_physio.view.panels import COLORMAPS, motion_panel, scalar_bar
+from monai_physio.view.visualize_usd import USD_COLOR, VisualizeUSD
+
+pytestmark = pytest.mark.requires_gpu
+
+
+class _Imgui:
+    """Returns scripted widget results by label and records what was drawn."""
+
+    class _Vector:
+        def __init__(self, *values: float) -> None:
+            self.values = values
+            self.x, self.y = values[0], values[1]
+
+    ImVec2 = ImVec4 = _Vector
+
+    def __init__(self, **picks: Any) -> None:
+        self.picks = picks
+        self.labels: list[str] = []
+        self.rectangles = 0
+        self.texts: list[str] = []
+
+    def collapsing_header(self, title: str) -> bool:
+        return True
+
+    def push_id(self, name: str) -> None: ...
+
+    def pop_id(self) -> None: ...
+
+    def _widget(self, label: str, current: Any) -> tuple[bool, Any]:
+        self.labels.append(label)
+        if label in self.picks:
+            return True, self.picks.pop(label)
+        return False, current
+
+    def combo(self, label: str, current: int, items: list[str]) -> tuple[bool, int]:
+        changed, value = self._widget(label, current)
+        return changed, items.index(value) if changed else current
+
+    def slider_float(
+        self, label: str, value: float, low: float, high: float
+    ) -> tuple[bool, float]:
+        return self._widget(label, value)
+
+    def input_float(self, label: str, value: float) -> tuple[bool, float]:
+        return self._widget(label, value)
+
+    def text(self, text: str) -> None:
+        self.texts.append(text)
+
+    # Scalar bar drawing.
+    def get_foreground_draw_list(self) -> _Imgui:
+        return self
+
+    def calc_text_size(self, text: str) -> Any:
+        return self._Vector(8.0 * len(text), 16.0)
+
+    def get_text_line_height(self) -> float:
+        return 16.0
+
+    def color_convert_float4_to_u32(self, color: Any) -> int:
+        return 0
+
+    def add_rect_filled(self, lower: Any, upper: Any, color: int) -> None:
+        self.rectangles += 1
+
+    def add_text(self, position: Any, color: int, text: str) -> None:
+        self.texts.append(text)
+
+
+@pytest.fixture
+def layer(tmp_path: Path) -> VisualizeUSD:
+    """Two triangles; ``Strain`` is [-1, 0, 3] on the first and [0, 1, 2] on the second."""
+    path = tmp_path / "panel.usda"
+    stage = Usd.Stage.CreateNew(str(path))
+    for name, values in (("a", [-1.0, 0.0, 3.0]), ("b", [0.0, 1.0, 2.0])):
+        mesh = UsdGeom.Mesh.Define(stage, f"/World/{name}")
+        mesh.GetFaceVertexCountsAttr().Set([3])
+        mesh.GetFaceVertexIndicesAttr().Set([0, 1, 2])
+        mesh.GetPointsAttr().Set([(0, 0, 0), (1, 0, 0), (0, 1, 0)])
+        UsdGeom.PrimvarsAPI(mesh).CreatePrimvar(
+            "Strain", Sdf.ValueTypeNames.FloatArray, UsdGeom.Tokens.vertex
+        ).Set(values)
+    stage.GetRootLayer().Save()
+    return VisualizeUSD(path)
+
+
+def test_usd_color_offers_only_the_field_choice(layer: VisualizeUSD) -> None:
+    imgui = _Imgui()
+    motion_panel(imgui, layer)
+    assert imgui.labels == ["color by"]
+    assert layer.field == USD_COLOR
+
+
+def test_the_panel_sets_field_surface_colormap_and_range(layer: VisualizeUSD) -> None:
+    """Each choice goes through the layer's setters; the range starts from the shown one."""
+    motion_panel(_Imgui(**{"color by": "Strain"}), layer)
+    assert layer.field == "Strain"
+    imgui = _Imgui(surface="/World/b", colormap="turbo")
+    motion_panel(imgui, layer)
+    assert imgui.labels == ["color by", "surface", "colormap", "range"]
+    assert layer.surface == "/World/b"
+    assert layer.colormap == "turbo"
+    assert "turbo" in COLORMAPS
+    motion_panel(_Imgui(range="manual"), layer)
+    assert layer.range_mode == "manual"
+    assert layer.manual_limits == pytest.approx((0.0, 2.0))
+    imgui = _Imgui(high=5.0)
+    motion_panel(imgui, layer)
+    assert imgui.labels[-2:] == ["low", "high"]
+    assert layer.manual_limits == pytest.approx((0.0, 5.0))
+    motion_panel(_Imgui(low=9.0), layer)  # Not below the upper limit: ignored.
+    assert layer.manual_limits == pytest.approx((0.0, 5.0))
+    motion_panel(_Imgui(range="percentile"), layer)
+    motion_panel(_Imgui(percentile=95.0), layer)
+    assert layer.range_percentile == 95.0
+    motion_panel(_Imgui(surface="all surfaces", colormap="default"), layer)
+    assert (layer.surface, layer.colormap) == (None, None)
+
+
+def test_the_scalar_bar_shows_the_label_and_the_limits_inside_the_view() -> None:
+    """A label wider than the bar's margin is moved left to end inside the view."""
+    imgui = _Imgui()
+    positions = []
+    imgui.add_text = lambda position, color, text: positions.append(  # type: ignore[method-assign]
+        (position.x, text)
+    )
+    scalar_bar(
+        imgui, "A long label", "viridis", (-2.0, 6.0), (100.0, 0.0, 500.0, 400.0)
+    )
+    assert imgui.rectangles == 64
+    assert [text for _, text in positions] == ["A long label", "6", "2", "-2"]
+    assert positions[0][0] + 8.0 * len("A long label") <= 600.0
+    assert all(100.0 <= x <= 600.0 for x, _ in positions)

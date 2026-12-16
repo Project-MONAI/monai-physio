@@ -129,21 +129,60 @@ def test_camera_names_and_renderer_are_validated(tmp_path: Path) -> None:
         viewer.close()
 
 
-@pytest.mark.parametrize(
-    "renderer",
-    [
-        "gl",
-        pytest.param(
-            "rtx",
-            marks=[
-                pytest.mark.slow,
-                pytest.mark.skipif(
-                    find_spec("ovrtx") is None, reason="needs the view-rtx extra"
-                ),
-            ],
-        ),
-    ],
-)
+_RENDERERS = [
+    "gl",
+    pytest.param(
+        "rtx",
+        marks=[
+            pytest.mark.slow,
+            pytest.mark.skipif(
+                find_spec("ovrtx") is None, reason="needs the view-rtx extra"
+            ),
+        ],
+    ),
+]
+
+
+@pytest.mark.parametrize("renderer", _RENDERERS)
+def test_a_mesh_changes_between_a_fixed_color_and_changing_scalars(
+    renderer: str,
+) -> None:
+    """Green, then the red end of coolwarm, then its blue end, then green again."""
+    strip = _Strip()
+    values: list[Optional[float]] = [None, 1.0, 0.0, None]
+    seen: list[NDArray[np.int64]] = []
+
+    def draw(target: DrawTarget) -> None:
+        value = values[len(seen)]
+        target.log_mesh(
+            "strip",
+            strip.points,
+            strip.indices,
+            scalars=None if value is None else wp.full(4, value, dtype=wp.float32),
+            colormap=None if value is None else "coolwarm",
+            color=(0.0, 1.0, 0.0),
+            dynamic=True,
+            backface_culling=False,
+        )
+
+    strip.draw = draw  # type: ignore[method-assign]
+    viewer = ViewerNewton(
+        [strip], renderer=renderer, headless=True, width=64, height=64
+    )
+    try:
+        for _ in values:
+            viewer.run(frames=4)
+            seen.append(viewer.pixels()[32, 32, :3].astype(int))
+    finally:
+        viewer.close()
+    green, red, blue, green_again = seen
+    assert green[1] > 2 * max(green[0], green[2])
+    assert red[0] > 2 * max(red[1], red[2])
+    assert blue[2] > 2 * max(blue[0], blue[1])
+    np.testing.assert_array_equal(green_again, green)
+
+
+@pytest.mark.parametrize("renderer", _RENDERERS)
 def test_newtons_wind_panel_is_hidden(renderer: str) -> None:
     viewer = ViewerNewton([_Strip()], renderer=renderer, headless=True)
     try:

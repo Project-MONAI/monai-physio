@@ -2,19 +2,25 @@
 
 :class:`VisualizeUSD` reads a stage with usd-core and never writes to it. Its
 time axis is the union of the time samples of the meshes' points; each frame
-sends the meshes, in world space and metres, to a viewer. Color is the first
-``displayColor`` value, else the base color of the bound material; opacity is
-the first ``displayOpacity`` value. USD cameras are offered as named
-viewpoints, or a ``front`` view when the file has none.
+sends the surface meshes and the surfaces of the tetrahedral meshes, in world
+space and metres, to a viewer.
+
+By default a surface has its USD color: the first ``displayColor`` value, else
+the base color of the bound material; opacity is the first ``displayOpacity``
+value. :meth:`VisualizeUSD.set_field` colors surfaces by a numeric primvar of
+the file instead, through a colormap over a range chosen with
+:meth:`VisualizeUSD.set_range`. USD cameras are offered as named viewpoints,
+or a ``front`` view when the file has none.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 import numpy as np
 import warp as wp
+from matplotlib import colormaps
 from numpy.typing import NDArray
 from pxr import Gf, Usd, UsdGeom, UsdShade
 
@@ -22,29 +28,119 @@ from .visualize_base import Camera, DrawTarget, VisualizeBase
 
 _DEFAULT_COLOR = (0.7, 0.7, 0.7)
 
+#: The field that shows every surface in its USD color.
+USD_COLOR = "usd color"
+
+#: Prefixes the VTK-to-USD exporter adds to point and cell array names.
+_PREFIXES = ("vtk_point_", "vtk_cell_")
+#: Primvars that are appearance or VTK bookkeeping, not values to show.
+_SKIPPED = ("displayColor", "displayOpacity", "st", "vtkOriginal")
+
+
+class _Field:
+    """One numeric primvar of a mesh, or one component of a vector primvar."""
+
+    def __init__(
+        self, primvar: UsdGeom.Primvar, component: Optional[int], per_face: bool
+    ) -> None:
+        self.primvar = primvar
+        #: Column of a vector primvar; ``None`` is the scalar, or the magnitude.
+        self.component = component
+        #: One value per face instead of per point.
+        self.per_face = per_face
+
+    def values(self, time: Usd.TimeCode) -> NDArray[np.float32]:
+        """Values at a time, one per point or per face."""
+        array = np.asarray(self.primvar.ComputeFlattened(time), dtype=np.float32)
+        if array.ndim == 2:
+            array = (
+                np.linalg.norm(array, axis=1)
+                if self.component is None
+                else array[:, self.component]
+            )
+        return np.nan_to_num(array)
+
 
 class _Mesh:
-    """One triangulated mesh prim and what is constant over time."""
+    """One mesh or tetrahedral mesh prim and what is constant over time."""
 
     def __init__(self, prim: Usd.Prim) -> None:
-        mesh = UsdGeom.Mesh(prim)
-        counts = np.asarray(mesh.GetFaceVertexCountsAttr().Get(), dtype=np.int64)
-        indices = np.asarray(mesh.GetFaceVertexIndicesAttr().Get(), dtype=np.int32)
         self.prim = prim
         self.name = str(prim.GetPath())
-        self.points = mesh.GetPointsAttr()
-        self.triangles: NDArray[np.int32] = _triangulate(counts, indices)
+        gprim = UsdGeom.PointBased(prim)
+        self.points = gprim.GetPointsAttr()
+        #: Flat triangle indices, and the face each triangle came from
+        #: (``None`` for the surface of tetrahedra, which has no face values).
+        self.triangles: NDArray[np.int32]
+        self.faces: Optional[NDArray[np.int64]] = None
+        self.face_count = 0
+        if prim.IsA(UsdGeom.TetMesh):
+            self.triangles = _tetrahedra_surface(UsdGeom.TetMesh(prim))
+        else:
+            mesh = UsdGeom.Mesh(prim)
+            counts = np.asarray(mesh.GetFaceVertexCountsAttr().Get(), dtype=np.int64)
+            self.face_count = len(counts)
+            self.triangles, self.faces = _triangulate(
+                counts,
+                np.asarray(mesh.GetFaceVertexIndicesAttr().Get(), dtype=np.int32),
+            )
         self.indices = wp.array(self.triangles, dtype=wp.int32)
-        colors = mesh.GetDisplayColorAttr().Get()
+        colors = gprim.GetDisplayColorAttr().Get()
         self.color = (
             (float(colors[0][0]), float(colors[0][1]), float(colors[0][2]))
             if colors is not None and len(colors)
             else _material_color(prim) or _DEFAULT_COLOR
         )
-        opacities = mesh.GetDisplayOpacityAttr().Get()
+        opacities = gprim.GetDisplayOpacityAttr().Get()
         self.opacity = (
             float(opacities[0]) if opacities is not None and len(opacities) else None
         )
+        self.fields = self._find_fields()
+        #: Per-face drawing arrays last sent, to hide that object again.
+        self.face_arrays: Optional[tuple[wp.array, wp.array]] = None
+
+    def _find_fields(self) -> dict[str, _Field]:
+        """Numeric per-point and per-face primvars, by name without the VTK prefix.
+
+        A vector primvar gives its magnitude under its name and, with three
+        components, ``name x``, ``name y`` and ``name z``. A per-point primvar
+        wins over a per-face one of the same name. Tetrahedral meshes offer
+        per-point primvars only.
+        """
+        samples = self.points.GetTimeSamples()
+        time = Usd.TimeCode(samples[0]) if samples else Usd.TimeCode.Default()
+        point_count = len(self.points.Get(time))
+        counts = {
+            UsdGeom.Tokens.vertex: point_count,
+            UsdGeom.Tokens.varying: point_count,
+            UsdGeom.Tokens.uniform: self.face_count,
+        }
+        fields: dict[str, _Field] = {}
+        primvars = UsdGeom.PrimvarsAPI(self.prim).GetPrimvars()
+        # Per-point first, so they win a name shared with a per-face primvar.
+        primvars.sort(key=lambda p: p.GetInterpolation() == UsdGeom.Tokens.uniform)
+        for primvar in primvars:
+            name = primvar.GetPrimvarName()
+            count = counts.get(primvar.GetInterpolation(), 0)
+            if not count or any(skipped in name for skipped in _SKIPPED):
+                continue
+            samples = primvar.GetAttr().GetTimeSamples()
+            value = primvar.ComputeFlattened(
+                Usd.TimeCode(samples[0]) if samples else time
+            )
+            array: NDArray[Any] = np.asarray([] if value is None else value)
+            if array.dtype.kind not in "fiu" or array.ndim > 2 or len(array) != count:
+                continue
+            for prefix in _PREFIXES:
+                name = name.removeprefix(prefix)
+            per_face = primvar.GetInterpolation() == UsdGeom.Tokens.uniform
+            fields.setdefault(name, _Field(primvar, None, per_face))
+            if array.ndim == 2 and array.shape[1] == 3:
+                for column, axis in enumerate("xyz"):
+                    fields.setdefault(
+                        f"{name} {axis}", _Field(primvar, column, per_face)
+                    )
+        return fields
 
 
 #: Shader inputs holding a base color, most specific first: OmniSurface, then
@@ -74,25 +170,43 @@ def _material_color(prim: Usd.Prim) -> Optional[tuple[float, float, float]]:
 
 def _triangulate(
     counts: NDArray[np.int64], indices: NDArray[np.int32]
-) -> NDArray[np.int32]:
-    """Fan-triangulate polygons; triangles pass through unchanged."""
+) -> tuple[NDArray[np.int32], NDArray[np.int64]]:
+    """Fan-triangulate polygons; triangles pass through unchanged.
+
+    Returns:
+        The flat triangle indices, and for each triangle the index of the
+        polygon it came from.
+    """
     if np.all(counts == 3):
-        return indices
+        return indices, np.arange(len(counts), dtype=np.int64)
     starts = np.concatenate([[0], np.cumsum(counts)[:-1]])
     triangles: list[int] = []
-    for start, count in zip(starts, counts):
+    faces: list[int] = []
+    for face, (start, count) in enumerate(zip(starts, counts)):
         for k in range(1, count - 1):
             triangles.extend(
                 (indices[start], indices[start + k], indices[start + k + 1])
             )
-    return np.asarray(triangles, dtype=np.int32)
+            faces.append(face)
+    return np.asarray(triangles, dtype=np.int32), np.asarray(faces, dtype=np.int64)
+
+
+def _tetrahedra_surface(mesh: UsdGeom.TetMesh) -> NDArray[np.int32]:
+    """Flat triangle indices of the boundary of a tetrahedral mesh."""
+    faces = mesh.GetSurfaceFaceVertexIndicesAttr().Get()
+    if faces is None or not len(faces):
+        faces = UsdGeom.TetMesh.ComputeSurfaceFaces(mesh, Usd.TimeCode.Default())
+    return np.asarray(faces, dtype=np.int32).reshape(-1)
 
 
 class VisualizeUSD(VisualizeBase):
     """Play the meshes and cameras of a time-sampled USD stage."""
 
+    #: How the color range of a field is chosen; see :meth:`set_range`.
+    RANGE_MODES = ("all frames", "current frame", "percentile", "manual")
+
     def __init__(self, path: Path, *, loop: bool = True) -> None:
-        """Open the stage and index its meshes, cameras and time samples.
+        """Open the stage and index its meshes, fields, cameras and time samples.
 
         Args:
             path: A ``.usd``, ``.usda`` or ``.usdc`` file.
@@ -106,7 +220,7 @@ class VisualizeUSD(VisualizeBase):
         self.meshes = [
             _Mesh(prim)
             for prim in self.stage.Traverse()
-            if prim.IsA(UsdGeom.Mesh)
+            if (prim.IsA(UsdGeom.Mesh) or prim.IsA(UsdGeom.TetMesh))
             and UsdGeom.Imageable(prim).ComputePurpose() == UsdGeom.Tokens.default_
         ]
         if not self.meshes:
@@ -119,6 +233,20 @@ class VisualizeUSD(VisualizeBase):
         super().__init__(np.asarray(self.timecodes, dtype=np.float64) / rate, loop=loop)
         self.up_axis = UsdGeom.GetStageUpAxis(self.stage)
         self.scale = UsdGeom.GetStageMetersPerUnit(self.stage) or 1.0
+        self.fields = {USD_COLOR: ("USD color", "")}
+        for mesh in self.meshes:
+            for name in mesh.fields:
+                self.fields.setdefault(name, (name, ""))
+        self.field = USD_COLOR
+        #: The one surface colored by the field; ``None`` colors every surface
+        #: that carries it.
+        self.surface: Optional[str] = None
+        #: Colormap name; ``None`` picks one from the range, see :meth:`colormap_name`.
+        self.colormap: Optional[str] = None
+        self.range_mode = self.RANGE_MODES[0]
+        self.range_percentile = 99.0
+        self.manual_limits = (0.0, 1.0)
+        self._limits: dict[tuple[object, ...], tuple[float, float]] = {}
         self._add_cameras()
 
     def _to_world(self, vectors: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -173,15 +301,171 @@ class VisualizeUSD(VisualizeBase):
             result[mesh.name] = self._to_world(points)
         return result
 
+    def surfaces(self, field: str) -> list[str]:
+        """Names (prim paths) of the surfaces that carry a field."""
+        return [mesh.name for mesh in self.meshes if field in mesh.fields]
+
+    def set_field(self, field: str, surface: Optional[str] = None) -> None:
+        """Color surfaces by a field, or by their USD color with ``USD_COLOR``.
+
+        Args:
+            field: A name in ``fields``.
+            surface: Prim path of the one surface to color; every surface
+                that carries the field when omitted. The others keep their
+                USD color.
+        """
+        super().set_field(field)
+        if surface is not None and surface not in self.surfaces(field):
+            raise ValueError(f"Surface {surface} has no field {field}")
+        self.surface = surface
+
+    def set_colormap(self, colormap: Optional[str]) -> None:
+        """Pick a matplotlib colormap, or ``None`` for the default of the range."""
+        if colormap is not None and colormap not in colormaps:
+            raise ValueError(f"Unknown colormap: {colormap}")
+        self.colormap = colormap
+
+    def set_range(
+        self,
+        mode: str,
+        low: Optional[float] = None,
+        high: Optional[float] = None,
+        percentile: Optional[float] = None,
+    ) -> None:
+        """Choose how the color range of the field is set.
+
+        Args:
+            mode: ``"all frames"`` spans the values of every frame, so colors
+                mean the same throughout playback; ``"current frame"`` spans
+                the shown frame; ``"percentile"`` spans the lower to the upper
+                percentile of every frame, which ignores outliers;
+                ``"manual"`` uses ``low`` and ``high``.
+            low: Lower limit for ``"manual"``.
+            high: Upper limit for ``"manual"``; above ``low``.
+            percentile: Upper percentile (above 50, at most 100) for
+                ``"percentile"``; the lower one mirrors it.
+        """
+        if mode not in self.RANGE_MODES:
+            raise ValueError(f"Unknown range mode: {mode}")
+        if mode == "manual":
+            if low is None or high is None or not low < high:
+                raise ValueError("manual range needs low < high")
+            self.manual_limits = (float(low), float(high))
+        if percentile is not None:
+            if not 50.0 < percentile <= 100.0:
+                raise ValueError("percentile must be above 50 and at most 100")
+            self.range_percentile = float(percentile)
+        self.range_mode = mode
+
+    def _colored(self, field: str) -> list[_Mesh]:
+        """Meshes colored by a field, given the chosen surface."""
+        return [
+            mesh
+            for mesh in self.meshes
+            if field in mesh.fields and self.surface in (None, mesh.name)
+        ]
+
+    def _values(self, field: str, frames: NDArray[np.int64]) -> NDArray[np.float32]:
+        """Every value of a field on the colored surfaces over some frames."""
+        return np.concatenate(
+            [
+                mesh.fields[field].values(Usd.TimeCode(self.timecodes[frame]))
+                for frame in frames
+                for mesh in self._colored(field)
+            ]
+        )
+
+    def field_limits(
+        self, field: str, frames: NDArray[np.int64]
+    ) -> tuple[float, float]:
+        """Smallest and largest value of a field over the given frames."""
+        values = self._values(field, frames)
+        return float(values.min()), float(values.max())
+
+    def display_limits(self) -> tuple[float, float]:
+        """Color range of the current field under the chosen range mode.
+
+        Except with ``"manual"``, a range that spans zero is made symmetric
+        about it, so a diverging colormap has its middle color at zero.
+        """
+        if self.range_mode == "manual":
+            return self.manual_limits
+        frames = np.arange(self.frame_count)
+        key: tuple[object, ...] = (self.field, self.surface, self.range_mode)
+        if self.range_mode == "current frame":
+            low, high = self.field_limits(self.field, np.array([self.index]))
+        elif self.range_mode == "percentile":
+            key = (*key, self.range_percentile)
+            if key not in self._limits:
+                upper = self.range_percentile
+                low, high = np.percentile(
+                    self._values(self.field, frames), [100.0 - upper, upper]
+                )
+                self._limits[key] = (float(low), float(high))
+            low, high = self._limits[key]
+        else:
+            if key not in self._limits:
+                self._limits[key] = self.field_limits(self.field, frames)
+            low, high = self._limits[key]
+        if low < 0.0 < high:
+            high = max(-low, high)
+            low = -high
+        if low == high:
+            low, high = low - 1e-6, high + 1e-6
+        return low, high
+
+    def colormap_name(self) -> str:
+        """The chosen colormap, else ``coolwarm`` for a range spanning zero and
+        ``viridis`` otherwise."""
+        if self.colormap is not None:
+            return self.colormap
+        low, high = self.display_limits()
+        return "coolwarm" if low < 0.0 < high else "viridis"
+
     def draw(self, target: DrawTarget) -> None:
-        """Send every mesh at the current frame."""
+        """Send every mesh at the current frame, colored by the field if it has it."""
         points = self._frame_points(self.index)
+        time = Usd.TimeCode(self.timecodes[self.index])
+        colored = {mesh.name for mesh in self._colored(self.field)}
+        low, high = self.display_limits() if colored else (0.0, 1.0)
+        colormap = self.colormap_name() if colored else None
         for mesh in self.meshes:
+            positions = points[mesh.name].astype(np.float32)
+            field = mesh.fields[self.field] if mesh.name in colored else None
+            scalars = None
+            if field is not None:
+                values = (field.values(time) - low) / (high - low)
+                scalars = np.clip(values, 0.0, 1.0).astype(np.float32)
+            per_face = field is not None and field.per_face
+            if per_face:
+                assert mesh.faces is not None and scalars is not None
+                # One value per face: give every triangle its own three points.
+                mesh.face_arrays = (
+                    wp.array(positions[mesh.triangles], dtype=wp.vec3),
+                    wp.array(np.arange(len(mesh.triangles)), dtype=wp.int32),
+                )
+                scalars = np.repeat(scalars[mesh.faces], 3)
+            if mesh.face_arrays is not None:
+                face_points, face_indices = mesh.face_arrays
+                target.log_mesh(
+                    f"{mesh.name}/faces",
+                    face_points,
+                    face_indices,
+                    scalars=wp.array(scalars, dtype=wp.float32) if per_face else None,
+                    colormap=colormap if per_face else None,
+                    opacity=mesh.opacity,
+                    dynamic=True,
+                    hidden=not per_face,
+                )
+            by_point = scalars is not None and not per_face
             target.log_mesh(
                 mesh.name,
-                wp.array(points[mesh.name].astype(np.float32), dtype=wp.vec3),
+                wp.array(positions, dtype=wp.vec3),
                 mesh.indices,
+                scalars=wp.array(scalars, dtype=wp.float32) if by_point else None,
+                colormap=colormap if by_point else None,
                 color=mesh.color,
                 opacity=mesh.opacity,
                 dynamic=True,
+                hidden=per_face,
             )

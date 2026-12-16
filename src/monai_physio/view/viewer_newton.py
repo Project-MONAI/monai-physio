@@ -21,9 +21,11 @@ import warp as wp
 from numpy.typing import NDArray
 
 from .interactor import TrackballInteractor
+from .panels import motion_panel, scalar_bar
 from .process_cutting_plane import CuttingTarget, ProcessCuttingPlane
 from .viewer_base import ViewerBase
 from .visualize_base import VisualizeBase
+from .visualize_usd import USD_COLOR, VisualizeUSD
 
 if find_spec("newton") is None:
     raise ImportError(
@@ -58,10 +60,13 @@ def _scalar_uv_kernel(
 class _NewtonTarget:
     """The drawing calls of a visualizer, forwarded to a Newton viewer."""
 
-    def __init__(self, viewer: Any) -> None:
+    def __init__(self, viewer: Any, *, rtx: bool = False) -> None:
         self.viewer = viewer
+        self._rtx = rtx
         self._textures: dict[str, NDArray[np.uint8]] = {}
         self._uvs: dict[str, Any] = {}
+        #: Per mesh name: the colormap, scalars and texture object last sent to RTX.
+        self._rtx_sent: dict[str, tuple[str, NDArray[np.float32], Any]] = {}
 
     def _texture(self, colormap: str) -> NDArray[np.uint8]:
         """Return one array object per colormap; Newton reuses a texture by identity."""
@@ -73,6 +78,38 @@ class _NewtonTarget:
                 (row[None] * 255).astype(np.uint8), _COLORMAP_ROWS, axis=0
             )
         return self._textures[colormap]
+
+    def _rtx_uvs(self, name: str, points: Any) -> Any:
+        """Texture coordinates for a mesh drawn in a fixed color with ViewerRTX.
+
+        ViewerRTX can color a mesh by scalars later only if the mesh had
+        texture coordinates when it was first drawn.
+        """
+        uvs = self._uvs.get(name)
+        if uvs is None or uvs.shape[0] != points.shape[0]:
+            uvs = self._uvs[name] = wp.zeros(
+                points.shape[0], dtype=wp.vec2, device=points.device
+            )
+        return uvs
+
+    def _rtx_texture(self, name: str, colormap: str, scalars: Any) -> Any:
+        """Return the texture object that makes ViewerRTX apply a mesh's new colors.
+
+        ViewerRTX updates the texture coordinates of a known mesh only when
+        the texture object changes, so a mesh whose scalars or colormap
+        changed gets a new copy of the colormap texture.
+        """
+        values = scalars.numpy()
+        sent = self._rtx_sent.get(name)
+        if (
+            sent is None
+            or sent[0] != colormap
+            or sent[1].shape != values.shape
+            or not np.array_equal(sent[1], values)
+        ):
+            sent = (colormap, values, self._texture(colormap).copy())
+            self._rtx_sent[name] = sent
+        return sent[2]
 
     def log_mesh(
         self,
@@ -94,6 +131,7 @@ class _NewtonTarget:
                 name,
                 points,
                 indices,
+                uvs=self._rtx_uvs(name, points) if self._rtx else None,
                 color=color,
                 opacity=opacity,
                 dynamic=dynamic,
@@ -114,7 +152,11 @@ class _NewtonTarget:
             points,
             indices,
             uvs=uvs,
-            texture=self._texture(colormap),
+            texture=(
+                self._rtx_texture(name, colormap, scalars)
+                if self._rtx
+                else self._texture(colormap)
+            ),
             opacity=opacity,
             dynamic=dynamic,
             hidden=hidden,
@@ -226,12 +268,14 @@ class ViewerNewton(ViewerBase):
         self._light_authored = False
         self._light_warned = False
         self._space_down = False
-        self._target = _NewtonTarget(self.viewer)
+        self._target = _NewtonTarget(self.viewer, rtx=renderer == "rtx")
         self.cutting_plane = ProcessCuttingPlane()
         self._cut_target = CuttingTarget(self._target, self.cutting_plane)
         self._last_frame_s = time.perf_counter()
         if not headless:
             self.viewer.register_ui_callback(self._controls, "side")
+            self.viewer.register_ui_callback(self._panels, "panel")
+            self.viewer.register_ui_callback(self._overlays, "free")
         if self.cameras:
             self.pick_camera(next(iter(self.cameras)))
 
@@ -401,6 +445,43 @@ class ViewerNewton(ViewerBase):
             if imgui.button(name):
                 self.pick_camera(name)
         self._cutting_controls(imgui)
+
+    def _panels(self, imgui: Any) -> None:
+        """A motion settings panel for every USD layer."""
+        layers = [layer for layer in self.layers if isinstance(layer, VisualizeUSD)]
+        for number, layer in enumerate(layers, start=1):
+            suffix = f" {number}" if len(layers) > 1 else ""
+            motion_panel(imgui, layer, f"Motion settings{suffix}")
+
+    def _overlays(self, imgui: Any) -> None:
+        """The scalar bar of the first USD layer that colors a surface by a field."""
+        for layer in self.layers:
+            if (
+                isinstance(layer, VisualizeUSD)
+                and layer.field != USD_COLOR
+                and layer.surfaces(layer.field)
+            ):
+                scalar_bar(
+                    imgui,
+                    layer.fields[layer.field][0],
+                    layer.colormap_name(),
+                    layer.display_limits(),
+                    self._viewport(imgui),
+                )
+                return
+
+    def _viewport(self, imgui: Any) -> tuple[float, float, float, float]:
+        """Left, top, width and height [pixels] of the 3D view in the window.
+
+        Newton docks the view between its side panels and keeps that
+        rectangle on its workspace; without one the view fills the window.
+        """
+        workspace = getattr(getattr(self.viewer, "gui", None), "workspace", None)
+        rect = getattr(workspace, "rect", None)
+        if rect is not None:
+            return (float(rect[0]), float(rect[1]), float(rect[2]), float(rect[3]))
+        size = imgui.get_io().display_size
+        return (0.0, 0.0, float(size.x), float(size.y))
 
     def _cutting_controls(self, imgui: Any) -> None:
         """Enable the cutting plane and move, turn and flip it."""

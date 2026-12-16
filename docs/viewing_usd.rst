@@ -81,11 +81,50 @@ Press the spacebar to move the light to the camera: it then shines along the
 camera's view direction and stays fixed while the camera moves, until the
 spacebar is pressed again, which places it at the camera's new position.
 
-It draws each mesh in one flat color: the prim's ``displayColor`` if it has
-one, otherwise the base color of its bound material (the tissue color the
-workflows author on the OmniSurface, else the UsdPreviewSurface ``diffuseColor``),
-otherwise grey. The rest of the OmniSurface material, such as subsurface
-scattering, is not shown. Use an Omniverse Kit application, below, to see it.
+By default it draws each mesh in one flat color: the prim's ``displayColor``
+if it has one, otherwise the base color of its bound material (the tissue color
+the workflows author on the OmniSurface, else the UsdPreviewSurface
+``diffuseColor``), otherwise grey. The rest of the OmniSurface material, such as
+subsurface scattering, is not shown. Use an Omniverse Kit application, below,
+to see it. Tetrahedral meshes (``UsdGeomTetMesh``) are shown by their surface.
+
+Coloring surfaces by a value
+----------------------------
+
+The *Motion settings* panel colors surfaces by a value stored in the file
+instead of their USD color. *color by* lists every numeric per-point and
+per-face primvar of the meshes, by its name without the ``vtk_point_`` or
+``vtk_cell_`` prefix the VTK converter adds, for example the
+``DeformationMagnitude`` that Tutorial 13 writes or the ``stress_VonMises`` the
+converter derives from a stress tensor. A vector primvar is offered as its
+magnitude and, with three components, as ``name x``, ``name y`` and ``name z``.
+Per-face values are drawn per face, not blended across shared points. Surfaces
+that do not carry the chosen value keep their USD color, and *surface* limits
+the coloring to one surface.
+
+*colormap* picks a matplotlib colormap; ``default`` is ``viridis``, or
+``coolwarm`` when the range spans zero. *range* sets what the ends of the
+colormap mean:
+
+- ``all frames`` (the default): the smallest and largest value over every
+  frame, so a color means the same value throughout playback;
+- ``current frame``: the values of the frame shown, which changes while playing;
+- ``percentile``: the lower to the upper percentile over every frame, which
+  keeps a few extreme values from flattening the rest;
+- ``manual``: the two values you enter.
+
+Except with ``manual``, a range that spans zero is made symmetric about zero,
+so the middle color of a diverging colormap marks zero. A scalar bar at the
+right of the view shows the name and the range. Values are shown in the units
+the file stores; the viewer does not convert them.
+
+The same choice can be made when starting the viewer, also for a screenshot::
+
+    monai-physio-view beating_heart.usd --color-by DeformationMagnitude
+    monai-physio-view beating_heart.usd --color-by DeformationMagnitude \
+        --colormap turbo --range 0 20 --screenshot heart.png
+
+An unknown ``--color-by`` name prints the names the file offers.
 
 Omniverse Kit applications
 ==========================

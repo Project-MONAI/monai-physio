@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade, Vt
 
-from monai_physio.view.visualize_usd import VisualizeUSD
+from monai_physio.view.visualize_usd import USD_COLOR, VisualizeUSD
 
 pytestmark = pytest.mark.requires_gpu
 
@@ -77,6 +77,9 @@ class _Recorder:
             "indices": indices.numpy(),
             "color": color,
             "opacity": opacity,
+            "scalars": None if scalars is None else scalars.numpy(),
+            "colormap": colormap,
+            "hidden": hidden,
         }
 
 
@@ -184,3 +187,185 @@ def test_missing_and_empty_files_are_rejected(tmp_path: Path) -> None:
     stage.GetRootLayer().Save()
     with pytest.raises(ValueError, match="No meshes"):
         VisualizeUSD(empty)
+
+
+@pytest.fixture
+def field_path(tmp_path: Path) -> Path:
+    """Two triangles sharing an edge over 3 frames, with values, beside a tetrahedron.
+
+    Per point: ``Stretch`` is ``frame * [0, 1, 2, 3]``, ``Signed`` is
+    ``[-1, 0, 1, 2]`` and ``Motion`` is the vector ``(3, 4, 0) * frame``. Per
+    face: ``Label`` is ``[1, 5]``. The tetrahedron carries ``Stretch`` ``[9] * 4``.
+    """
+    path = tmp_path / "fields.usda"
+    stage = Usd.Stage.CreateNew(str(path))
+    stage.SetTimeCodesPerSecond(1.0)
+    UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
+    UsdGeom.SetStageMetersPerUnit(stage, 1.0)
+    mesh = UsdGeom.Mesh.Define(stage, "/World/pair")
+    mesh.GetFaceVertexCountsAttr().Set([3, 3])
+    mesh.GetFaceVertexIndicesAttr().Set([0, 1, 2, 0, 2, 3])
+    corners = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], np.float32)
+    primvars = UsdGeom.PrimvarsAPI(mesh)
+    vertex, uniform = UsdGeom.Tokens.vertex, UsdGeom.Tokens.uniform
+    stretch = primvars.CreatePrimvar(
+        "vtk_point_Stretch", Sdf.ValueTypeNames.FloatArray, vertex
+    )
+    motion = primvars.CreatePrimvar(
+        "vtk_point_Motion", Sdf.ValueTypeNames.Float3Array, vertex
+    )
+    for frame in range(3):
+        time = Usd.TimeCode(frame)
+        mesh.GetPointsAttr().Set(Vt.Vec3fArray.FromNumpy(corners), time)
+        stretch.Set([0.0, 1.0 * frame, 2.0 * frame, 3.0 * frame], time)
+        motion.Set([Gf.Vec3f(3.0 * frame, 4.0 * frame, 0.0)] * 4, time)
+    primvars.CreatePrimvar(
+        "vtk_point_Signed", Sdf.ValueTypeNames.FloatArray, vertex
+    ).Set([-1.0, 0.0, 1.0, 2.0])
+    primvars.CreatePrimvar("vtk_cell_Label", Sdf.ValueTypeNames.IntArray, uniform).Set(
+        [1, 5]
+    )
+    primvars.CreatePrimvar(
+        "vtk_point_vtkOriginalPointIds", Sdf.ValueTypeNames.IntArray, vertex
+    ).Set([0, 1, 2, 3])
+    tet = UsdGeom.TetMesh.Define(stage, "/World/tet")
+    tet.GetPointsAttr().Set([(2, 0, 0), (3, 0, 0), (2, 1, 0), (2, 0, 1)])
+    tet.GetTetVertexIndicesAttr().Set([Gf.Vec4i(0, 1, 2, 3)])
+    UsdGeom.PrimvarsAPI(tet).CreatePrimvar(
+        "vtk_point_Stretch", Sdf.ValueTypeNames.FloatArray, vertex
+    ).Set([9.0] * 4)
+    stage.GetRootLayer().Save()
+    return path
+
+
+def _draw(visualize: VisualizeUSD) -> dict[str, dict[str, Any]]:
+    recorder = _Recorder()
+    visualize.draw(recorder)  # type: ignore[arg-type]
+    return recorder.meshes
+
+
+def test_fields_are_the_numeric_primvars_and_usd_color_is_the_default(
+    field_path: Path,
+) -> None:
+    """Names lose the VTK prefix, vectors add components, bookkeeping ids are left out."""
+    visualize = VisualizeUSD(field_path)
+    assert list(visualize.fields) == [
+        USD_COLOR,
+        "Motion",
+        "Motion x",
+        "Motion y",
+        "Motion z",
+        "Signed",
+        "Stretch",
+        "Label",
+    ]
+    assert visualize.field == USD_COLOR
+    assert visualize.surfaces("Stretch") == ["/World/pair", "/World/tet"]
+    assert visualize.surfaces("Label") == ["/World/pair"]
+    meshes = _draw(visualize)
+    assert meshes["/World/pair"]["scalars"] is None
+    assert meshes["/World/pair"]["color"] == pytest.approx((0.7, 0.7, 0.7))
+
+
+def test_a_tetrahedral_mesh_shows_its_surface(field_path: Path) -> None:
+    """One tetrahedron has four boundary triangles."""
+    tet = _draw(VisualizeUSD(field_path))["/World/tet"]
+    assert len(tet["points"]) == 4
+    assert len(tet["indices"]) == 12
+
+
+def test_a_field_colors_surfaces_over_the_range_of_all_frames(field_path: Path) -> None:
+    """Stretch spans 0 to 9 over both surfaces and all frames; frame 1 is [0, 1, 2, 3]."""
+    visualize = VisualizeUSD(field_path)
+    visualize.set_field("Stretch")
+    visualize.set_time(1)
+    assert visualize.display_limits() == pytest.approx((0.0, 9.0))
+    assert visualize.colormap_name() == "viridis"
+    meshes = _draw(visualize)
+    np.testing.assert_allclose(
+        meshes["/World/pair"]["scalars"], np.array([0, 1, 2, 3]) / 9.0
+    )
+    assert meshes["/World/pair"]["colormap"] == "viridis"
+    np.testing.assert_allclose(meshes["/World/tet"]["scalars"], 1.0)
+
+
+def test_one_surface_can_be_colored_while_the_others_keep_their_color(
+    field_path: Path,
+) -> None:
+    """The range then covers that surface only: 0 to 6."""
+    visualize = VisualizeUSD(field_path)
+    visualize.set_field("Stretch", "/World/pair")
+    assert visualize.display_limits() == pytest.approx((0.0, 6.0))
+    meshes = _draw(visualize)
+    assert meshes["/World/tet"]["scalars"] is None
+    assert meshes["/World/pair"]["scalars"] is not None
+    with pytest.raises(ValueError, match="no field"):
+        visualize.set_field("Label", "/World/tet")
+    with pytest.raises(ValueError, match="Unknown field"):
+        visualize.set_field("nope")
+
+
+def test_range_modes(field_path: Path) -> None:
+    """Current frame, percentile and manual ranges of Stretch on the pair."""
+    visualize = VisualizeUSD(field_path)
+    visualize.set_field("Stretch", "/World/pair")
+    visualize.set_time(1)
+    visualize.set_range("current frame")
+    assert visualize.display_limits() == pytest.approx((0.0, 3.0))
+    visualize.set_range("percentile", percentile=75.0)
+    values = np.outer(np.arange(3), np.arange(4)).ravel()
+    assert visualize.display_limits() == pytest.approx(
+        tuple(np.percentile(values, [25.0, 75.0]))
+    )
+    visualize.set_range("manual", 1.0, 2.0)
+    assert visualize.display_limits() == (1.0, 2.0)
+    np.testing.assert_allclose(_draw(visualize)["/World/pair"]["scalars"], [0, 0, 1, 1])
+    for arguments in (("nope",), ("manual",), ("manual", 2.0, 1.0)):
+        with pytest.raises(ValueError):
+            visualize.set_range(*arguments)
+    with pytest.raises(ValueError, match="percentile"):
+        visualize.set_range("percentile", percentile=40.0)
+
+
+def test_a_range_spanning_zero_is_symmetric_with_a_diverging_colormap(
+    field_path: Path,
+) -> None:
+    """Signed spans -1 to 2, shown over -2 to 2 so zero is the middle color."""
+    visualize = VisualizeUSD(field_path)
+    visualize.set_field("Signed")
+    assert visualize.display_limits() == pytest.approx((-2.0, 2.0))
+    assert visualize.colormap_name() == "coolwarm"
+    np.testing.assert_allclose(
+        _draw(visualize)["/World/pair"]["scalars"], [0.25, 0.5, 0.75, 1.0]
+    )
+    visualize.set_colormap("turbo")
+    assert visualize.colormap_name() == "turbo"
+    with pytest.raises(ValueError, match="Unknown colormap"):
+        visualize.set_colormap("nope")
+
+
+def test_vector_fields_give_magnitude_and_components(field_path: Path) -> None:
+    """Motion is (3, 4, 0) * frame: magnitude 5 * frame, x component 3 * frame."""
+    visualize = VisualizeUSD(field_path)
+    visualize.set_time(2)
+    visualize.set_field("Motion")
+    assert visualize.display_limits() == pytest.approx((0.0, 10.0))
+    visualize.set_field("Motion x")
+    assert visualize.display_limits() == pytest.approx((0.0, 6.0))
+
+
+def test_a_per_face_field_is_drawn_with_unshared_points(field_path: Path) -> None:
+    """Each triangle gets its own points, so the shared edge shows both labels."""
+    visualize = VisualizeUSD(field_path)
+    visualize.set_field("Label")
+    meshes = _draw(visualize)
+    faces = meshes["/World/pair/faces"]
+    assert meshes["/World/pair"]["hidden"]
+    assert not faces["hidden"]
+    assert len(faces["points"]) == 6
+    assert faces["indices"].tolist() == [0, 1, 2, 3, 4, 5]
+    np.testing.assert_allclose(faces["scalars"], [0, 0, 0, 1, 1, 1])
+    visualize.set_field(USD_COLOR)
+    meshes = _draw(visualize)
+    assert meshes["/World/pair/faces"]["hidden"]
+    assert not meshes["/World/pair"]["hidden"]

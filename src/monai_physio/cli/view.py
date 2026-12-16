@@ -42,6 +42,23 @@ def main() -> int:
         help="Start with a cutting plane facing this axis through the scene center",
     )
     parser.add_argument(
+        "--color-by",
+        metavar="FIELD",
+        help="Color the surfaces by this value of the file instead of their USD "
+        "color; an unknown name lists the available ones",
+    )
+    parser.add_argument(
+        "--colormap",
+        help="Matplotlib colormap name for --color-by (default: automatic)",
+    )
+    parser.add_argument(
+        "--range",
+        type=float,
+        nargs=2,
+        metavar=("LOW", "HIGH"),
+        help="Color range for --color-by (default: the values of all frames)",
+    )
+    parser.add_argument(
         "--screenshot",
         type=Path,
         help="Render one frame offscreen to this image and exit",
@@ -53,8 +70,19 @@ def main() -> int:
         from monai_physio.view.viewer_newton import ViewerNewton
         from monai_physio.view.visualize_usd import VisualizeUSD
 
+        layer = VisualizeUSD(args.usd, loop=not args.no_loop)
+        if args.color_by is not None:
+            if args.color_by not in layer.fields:
+                raise ValueError(
+                    f"Unknown field {args.color_by}; the file has: "
+                    + ", ".join(layer.fields)
+                )
+            layer.set_field(args.color_by)
+            layer.set_colormap(args.colormap)
+            if args.range is not None:
+                layer.set_range("manual", *args.range)
         viewer = ViewerNewton(
-            [VisualizeUSD(args.usd, loop=not args.no_loop)],
+            [layer],
             renderer="gl" if args.opengl else "rtx",
             headless=screenshot is not None,
             loop=not args.no_loop,
