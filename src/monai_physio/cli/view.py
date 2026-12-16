@@ -3,8 +3,9 @@ Command-line viewer of time-sampled USD files.
 
 Plays the meshes of a USD file written by the MONAI Physio exporters in a
 Newton window, with a time slider, play and loop controls, and the file's
-cameras. The file is only read. Needs ``pip install monai-physio[view]``
-(``[view-rtx]`` for ``--renderer rtx``). Run as a separate process, for
+cameras. The file is only read. The default ray-traced RTX renderer needs
+``pip install monai-physio[view-rtx]``; ``--opengl`` needs only
+``monai-physio[view]``. Run as a separate process, for
 example from Slicer, so a viewer failure cannot affect the caller.
 """
 
@@ -21,10 +22,9 @@ def main() -> int:
     )
     parser.add_argument("usd", type=Path, help="USD file (.usd, .usda or .usdc)")
     parser.add_argument(
-        "--renderer",
-        choices=["gl", "rtx"],
-        default="gl",
-        help="OpenGL (default) or ray-traced RTX renderer",
+        "--opengl",
+        action="store_true",
+        help="Use the OpenGL renderer instead of the default ray-traced RTX one",
     )
     parser.add_argument("--camera", help="Name of a camera in the file to look through")
     parser.add_argument(
@@ -55,7 +55,7 @@ def main() -> int:
 
         viewer = ViewerNewton(
             [VisualizeUSD(args.usd, loop=not args.no_loop)],
-            renderer=args.renderer,
+            renderer="gl" if args.opengl else "rtx",
             headless=screenshot is not None,
             loop=not args.no_loop,
         )

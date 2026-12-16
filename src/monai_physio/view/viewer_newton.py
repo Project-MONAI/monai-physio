@@ -201,7 +201,8 @@ class ViewerNewton(ViewerBase):
             if find_spec("ovrtx") is None or find_spec("ovstage") is None:
                 raise ImportError(
                     "The RTX renderer needs ovrtx. Install it with: "
-                    "pip install monai-physio[view-rtx]"
+                    "pip install monai-physio[view-rtx], or use the OpenGL "
+                    "renderer (monai-physio-view --opengl)"
                 )
             # No Newton lights: this class adds its own, which it can aim.
             self.viewer = newton_viewer.ViewerRTX(
@@ -314,7 +315,7 @@ class ViewerNewton(ViewerBase):
                 self._light_warned = True
                 self.log_warning(
                     "Placing the light is unavailable with this Newton version "
-                    "and the OpenGL renderer; use --renderer rtx."
+                    "and the OpenGL renderer; use the RTX renderer."
                 )
 
     def _log_rtx_light(self) -> None:

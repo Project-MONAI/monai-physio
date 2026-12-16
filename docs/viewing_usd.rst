@@ -23,7 +23,7 @@ Quick look: monai-physio-view
 =============================
 
 For a quick look at the motion, without installing Omniverse, install the
-``view`` extra (``pip install "monai-physio[view]"``) and run:
+``view-rtx`` extra (``pip install "monai-physio[view-rtx]"``) and run:
 
 .. code-block:: bash
 
@@ -31,8 +31,9 @@ For a quick look at the motion, without installing Omniverse, install the
 
 It opens a Newton window that plays the meshes of the file with a time
 slider, play and loop controls, and a button for each camera in the file. The
-file is only read. ``--renderer rtx`` (extra ``view-rtx``) uses the ray-traced
-renderer; ``--camera NAME``, ``--time SECONDS``, ``--play`` and ``--no-loop``
+file is only read. It renders with the ray-traced RTX renderer by default;
+``--opengl`` uses the faster OpenGL renderer, which needs only the ``view``
+extra and no RTX-capable GPU. ``--camera NAME``, ``--time SECONDS``, ``--play`` and ``--no-loop``
 set the starting view, and ``--screenshot out.png`` renders one frame
 offscreen. The viewer runs as its own process, so it can be started from
 another program, such as 3D Slicer, with ``subprocess.Popen`` and the Python
@@ -59,7 +60,8 @@ CUDA PyTorch/Warp stack), so a host should take this path from a user setting
 and report a clear message when it is empty or lacks the extra. The command
 returns exit code 1 with an ``Error:`` line on stderr for a missing file, an
 unreadable scene or a missing install, which the host can show. Add
-``--renderer rtx`` to use the ray-traced renderer.
+``--opengl`` on a machine without the ``view-rtx`` extra or an RTX-capable
+GPU.
 
 Mouse controls follow the VTK trackball-camera style of 3D Slicer's 3D view,
 in both renderers: left drag rotates about the center of the scene, middle drag
@@ -73,7 +75,7 @@ the X, Y and Z buttons to face the plane along an axis, the *offset*,
 *azimuth* and *elevation* sliders to move and turn it, *flip* to keep the
 other side, and *show plane* for the translucent square. Triangles the plane
 crosses are cut exactly on the GPU and the cut is open (not capped); points
-and lines are not cut. The plane works the same with ``--renderer rtx``.
+and lines are not cut. The plane works the same with ``--opengl``.
 
 Press the spacebar to move the light to the camera: it then shines along the
 camera's view direction and stays fixed while the camera moves, until the

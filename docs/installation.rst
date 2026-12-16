@@ -116,11 +116,13 @@ Optional extras
 * ``[view]`` - the Newton viewer ``monai-physio-view`` and
   ``monai_physio.view.ViewerNewton`` (``newton``, ``pyglet``,
   ``imgui-bundle``), for a quick look at time-sampled USD with OpenGL
+  (``monai-physio-view --opengl``)
   and the screenshots, movies and windows of the blood-flow visualizers
   (Tutorials 19-21).
   ``import monai_physio`` does not import ``monai_physio.view``. See
   :doc:`viewing_usd`. Install with ``pip install "monai-physio[view]"``.
-* ``[view-rtx]`` - adds the ray-traced renderer (``--renderer rtx``): the
+* ``[view-rtx]`` - adds the ray-traced renderer, the default of
+  ``monai-physio-view`` (``--opengl`` does not need it): the
   pre-release, NVIDIA-licensed ``ovrtx`` and ``ovstage`` packages. It needs an
   RTX-capable NVIDIA GPU (GeForce RTX 3070 class or newer) and a recent
   driver; its first run compiles shaders for up to several minutes. See the
