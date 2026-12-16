@@ -160,13 +160,13 @@ aorta = [
 # extra; it adds two pre-release NVIDIA-licensed packages and needs an
 # RTX-capable GPU and a recent driver.
 view = [
-  "newton>=1.9.0",
+  "newton>=1.9.0,<1.10",
   "pyglet>=2.1.6,<3",
   "imgui-bundle>=1.92.0",
 ]
 view-rtx = [
   "monai-physio[view]",
-  "newton[rtx]>=1.9.0",
+  "newton[rtx]>=1.9.0,<1.10",
 ]
 # Source installs: development, testing, and documentation tooling plus every
 # optional extra (aorta, which includes netgen, and view) so the full test suite

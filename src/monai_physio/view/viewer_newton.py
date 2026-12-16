@@ -30,8 +30,14 @@ if find_spec("newton") is None:
         "ViewerNewton needs Newton. Install it with: pip install monai-physio[view]"
     )
 
-#: The distant light of ViewerRTX's default environment.
-_RTX_LIGHT_PATH = "/root/_RTXDistantLight"
+#: ViewerRTX lights added by this module: a hidden carrier mesh instance whose
+#: transform aims its child distant light, and a dome light. Intensities, angle
+#: and starting direction are those of ViewerRTX's default environment.
+_CARRIER_MESH, _CARRIER = "monai_physio_light_carrier_mesh", "monai_physio_light"
+_DOME_LIGHT, _DISTANT_LIGHT = "monai_physio_dome_light", "distant_light"
+_DOME_INTENSITY, _DISTANT_INTENSITY, _DISTANT_ANGLE = 150.0, 900.0, 0.53
+_DEFAULT_LIGHT_DIRECTION = (-0.35355339, -0.70710678, -0.61237244)
+_CARRIER_POINTS = np.array([[0, 0, 0], [1e-4, 0, 0], [0, 1e-4, 0]], dtype=np.float32)
 
 #: Colormap texture size: height 16 because Newton ignores single-row textures.
 _COLORMAP_ROWS, _COLORMAP_COLUMNS = 16, 256
@@ -197,8 +203,9 @@ class ViewerNewton(ViewerBase):
                     "The RTX renderer needs ovrtx. Install it with: "
                     "pip install monai-physio[view-rtx]"
                 )
+            # No Newton lights: this class adds its own, which it can aim.
             self.viewer = newton_viewer.ViewerRTX(
-                width=width, height=height, headless=headless
+                width=width, height=height, headless=headless, environment="none"
             )
         else:
             self.viewer = newton_viewer.ViewerGL(
@@ -209,14 +216,17 @@ class ViewerNewton(ViewerBase):
             self.viewer.renderer.line_width = float(line_width)
         self.camera_name: Optional[str] = None
         self._headless = headless
-        self._interactor: Optional[TrackballInteractor] = None
+        #: The interactor, ``None`` before it is installed, ``False`` if unsupported.
+        self._interactor: Any = None
+        self._light_direction = np.array(_DEFAULT_LIGHT_DIRECTION)
+        self._light_carrier: Optional[tuple[Any, Any]] = None
+        self._light_authored = False
+        self._light_warned = False
+        self._space_down = False
         self._target = _NewtonTarget(self.viewer)
         self.cutting_plane = ProcessCuttingPlane()
         self._cut_target = CuttingTarget(self._target, self.cutting_plane)
         self._last_frame_s = time.perf_counter()
-        self._light_matrix: Optional[NDArray[np.float64]] = None
-        if renderer == "rtx":
-            self._write_light_with_camera()
         if not headless:
             self.viewer.register_ui_callback(self._controls, "side")
         if self.cameras:
@@ -236,14 +246,18 @@ class ViewerNewton(ViewerBase):
 
     def frame(self) -> None:
         """Advance the clock by the real time since the last call and draw."""
-        if self._interactor is None and not self._headless:
-            self._install_interactor()
+        if not self._headless:
+            if self._interactor is None:
+                self._install_interactor()
+            self._poll_spacebar()
         now = time.perf_counter()
         self.step(now - self._last_frame_s)
         self._last_frame_s = now
         self.viewer.begin_frame(self.time_s)
         self.draw(self._cut_target)
         self._cut_target.draw_plane()
+        if self.renderer == "rtx":
+            self._log_rtx_light()
         self.viewer.end_frame()
 
     def run(self, frames: Optional[int] = None) -> None:
@@ -259,19 +273,27 @@ class ViewerNewton(ViewerBase):
         ViewerGL creates its gui with the window; ViewerRTX creates it when it
         opens the window at the first frame, so this runs from :meth:`frame`.
         """
-        if getattr(self.viewer, "gui", None) is not None:
+        if getattr(self.viewer, "gui", None) is None:
+            return
+        problem = TrackballInteractor.unsupported(self.viewer)
+        if problem is None:
             self._interactor = TrackballInteractor(self.viewer)
-            window = getattr(self.viewer, "_window", None)
-            if window is None:
-                window = self.viewer.renderer.window
-            window.push_handlers(on_key_press=self._on_key_press)
+        else:
+            # Newton's internals moved: keep its own navigation and say so once.
+            self._interactor = False
+            self.log_warning(
+                "VTK-style mouse controls are unavailable with this Newton "
+                "version (%s); using Newton's navigation: middle drag orbits, "
+                "Shift+middle pans, the wheel zooms.",
+                problem,
+            )
 
-    def _on_key_press(self, symbol: int, modifiers: int) -> None:
-        """Place the light at the camera when the spacebar is pressed."""
-        from pyglet.window import key
-
-        if symbol == key.SPACE and not self.viewer.gui.should_ignore_keyboard_input():
+    def _poll_spacebar(self) -> None:
+        """Place the light when the spacebar goes down (Newton's public key query)."""
+        down = bool(self.viewer.is_key_down("space"))
+        if down and not self._space_down:
             self.place_light()
+        self._space_down = down
 
     def place_light(self) -> None:
         """Move the light to the camera and hold it there until the next call.
@@ -280,35 +302,72 @@ class ViewerNewton(ViewerBase):
         the camera's position (it is a distant light, so only the direction
         matters), and no longer follows the camera as it moves.
         """
-        camera = self.viewer.camera
+        front = np.array(self.viewer.camera.get_front(), dtype=np.float64)
+        self._light_direction = front / np.linalg.norm(front)
         if self.renderer == "gl":
-            front = np.array(camera.get_front(), dtype=np.float32)
-            # The sun direction points from the scene toward the light.
-            self.viewer.renderer._sun_direction = -front / np.linalg.norm(front)
-        else:
-            self._light_matrix = self.viewer._compute_camera_matrix()
-
-    def _write_light_with_camera(self) -> None:
-        """Write a requested light placement to ViewerRTX's stage.
-
-        ViewerRTX writes to its stage only at the end of a frame, after any
-        render in flight, where it updates the camera; the light follows the
-        same path so the write is never concurrent with a render.
-        """
-        update_camera = self.viewer._update_ovrtx_camera
-
-        def update() -> None:
-            if self._light_matrix is not None and self.viewer._rtx is not None:
-                self.viewer._write_runtime_attribute(
-                    [_RTX_LIGHT_PATH],
-                    "omni:xform",
-                    self._light_matrix[np.newaxis, ...],
-                    is_matrix=True,
+            # ViewerGL has no public light control; its sun direction points
+            # from the scene toward the light.
+            if hasattr(self.viewer.renderer, "_sun_direction"):
+                sun = (-self._light_direction).astype(np.float32)
+                self.viewer.renderer._sun_direction = sun
+            elif not self._light_warned:
+                self._light_warned = True
+                self.log_warning(
+                    "Placing the light is unavailable with this Newton version "
+                    "and the OpenGL renderer; use --renderer rtx."
                 )
-                self._light_matrix = None
-            update_camera()
 
-        self.viewer._update_ovrtx_camera = update
+    def _log_rtx_light(self) -> None:
+        """Aim ViewerRTX's light through Newton's public instance transforms.
+
+        The viewer is created without Newton's lights. A hidden carrier mesh
+        instance is logged every frame; in the first frame, while ViewerRTX
+        still builds its USD stage, a distant light is authored as the
+        carrier's child (and a dome light beside it), so the carrier's
+        transform aims the light.
+        """
+        device = wp.get_device()
+        if self._light_carrier is None:
+            self._light_carrier = (
+                wp.array(_CARRIER_POINTS, dtype=wp.vec3, device=device),
+                wp.array([0, 1, 2], dtype=wp.int32, device=device),
+            )
+        points, indices = self._light_carrier
+        self.viewer.log_mesh(_CARRIER_MESH, points, indices, hidden=True)
+        # A distant light shines along its local -Z axis.
+        rotation = wp.quat_between_vectors(
+            wp.vec3(0.0, 0.0, -1.0), wp.vec3(*self._light_direction)
+        )
+        transform = wp.array(
+            [wp.transform(wp.vec3(0.0, 0.0, 0.0), rotation)],
+            dtype=wp.transform,
+            device=device,
+        )
+        self.viewer.log_instances(_CARRIER, _CARRIER_MESH, transform, None, None, None)
+        if not self._light_authored:
+            self._author_rtx_lights()
+            self._light_authored = True
+
+    def _author_rtx_lights(self) -> None:
+        """Add the dome and distant lights to ViewerRTX's stage, in its first frame."""
+        from pxr import UsdLux
+
+        stage = self.viewer.stage
+        carriers = [
+            prim.GetPath()
+            for prim in stage.Traverse()
+            if prim.GetParent().GetName() == _CARRIER
+        ]
+        if not carriers:
+            raise RuntimeError("ViewerRTX did not create the light carrier prim")
+        carrier = carriers[0]
+        dome = UsdLux.DomeLight.Define(
+            stage, carrier.GetParentPath().GetParentPath().AppendChild(_DOME_LIGHT)
+        )
+        dome.GetIntensityAttr().Set(_DOME_INTENSITY)
+        distant = UsdLux.DistantLight.Define(stage, carrier.AppendChild(_DISTANT_LIGHT))
+        distant.GetIntensityAttr().Set(_DISTANT_INTENSITY)
+        distant.GetAngleAttr().Set(_DISTANT_ANGLE)
 
     def pixels(self) -> NDArray[np.uint8]:
         """Return the last drawn frame as an image array."""

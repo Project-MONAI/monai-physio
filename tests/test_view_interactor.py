@@ -38,12 +38,18 @@ class _Gui:
         x: float,
         y: float,
         button: int,
-        convert: Any,
+        to_framebuffer_coords: Any,
         modifiers: int = 0,
     ) -> None:
         self.pressed.append(button)
         if button in (mouse.LEFT, mouse.MIDDLE):
             self._camera_drag_buttons |= button
+
+    def handle_mouse_drag(self, *args: Any) -> None:
+        """Newton's drag handling, which the interactor replaces."""
+
+    def handle_mouse_scroll(self, *args: Any) -> None:
+        """Newton's wheel handling, which the interactor replaces."""
 
     def should_ignore_mouse_input(
         self,
@@ -140,3 +146,19 @@ def test_panel_input_is_left_alone(rig: tuple[_Viewer, TrackballInteractor]) -> 
     assert viewer.camera.yaw == pytest.approx(90.0)
     assert _distance(viewer) == pytest.approx(3.0)
     assert not viewer._camera_dirty
+
+
+def test_unsupported_names_what_newton_changed(
+    rig: tuple[_Viewer, TrackballInteractor],
+) -> None:
+    """A viewer whose internals differ is reported, so the caller keeps Newton's mouse."""
+    assert TrackballInteractor.unsupported(_Viewer()) is None
+    without_buttons = _Viewer()
+    del without_buttons.gui._camera_drag_buttons
+    reason = TrackballInteractor.unsupported(without_buttons)
+    assert reason is not None and "_camera_drag_buttons" in reason
+    other_press = _Viewer()
+    other_press.gui.handle_mouse_press = print  # type: ignore[assignment]
+    reason = TrackballInteractor.unsupported(other_press)
+    assert reason is not None and "handle_mouse_press" in reason
+    assert TrackballInteractor.unsupported(object()) is not None

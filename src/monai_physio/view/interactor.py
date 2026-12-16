@@ -17,8 +17,9 @@ roll (VTK's Ctrl+left spin) is not offered: Newton's camera has none.
 
 from __future__ import annotations
 
+import inspect
 import math
-from typing import Any
+from typing import Any, Optional
 
 #: VTK's MotionFactor: a drag across the window turns the view by 200 degrees.
 _MOTION_FACTOR = 10.0
@@ -29,6 +30,43 @@ _ZOOM_BASE = 1.1
 
 class TrackballInteractor:
     """Drive a Newton viewer's camera with VTK trackball-camera mouse controls."""
+
+    #: Newton internals this class relies on. They are not public API, so
+    #: :meth:`unsupported` checks them before anything is replaced.
+    _GUI_MEMBERS = (
+        "handle_mouse_press",
+        "handle_mouse_drag",
+        "handle_mouse_scroll",
+        "should_ignore_mouse_input",
+        "is_available",
+        "_camera_drag_buttons",
+    )
+    _CAMERA_MEMBERS = ("orbit", "pan", "dolly", "pivot_distance", "fov")
+    _PRESS_PARAMETERS = ("x", "y", "button", "to_framebuffer_coords", "modifiers")
+
+    @classmethod
+    def unsupported(cls, viewer: Any) -> Optional[str]:
+        """Return why ``viewer`` cannot be driven, or ``None`` if it can.
+
+        The mouse handling replaced here is internal to Newton and may change
+        between Newton versions. A caller that gets a reason should keep
+        Newton's own navigation.
+        """
+        gui = getattr(viewer, "gui", None)
+        camera = getattr(viewer, "camera", None)
+        if gui is None or camera is None:
+            return "the viewer has no gui or camera"
+        for owner, label, names in (
+            (gui, "gui", cls._GUI_MEMBERS),
+            (camera, "camera", cls._CAMERA_MEMBERS),
+        ):
+            missing = [name for name in names if not hasattr(owner, name)]
+            if missing:
+                return f"{label} lacks {', '.join(missing)}"
+        parameters = tuple(inspect.signature(gui.handle_mouse_press).parameters)
+        if parameters != cls._PRESS_PARAMETERS:
+            return f"handle_mouse_press takes {parameters}"
+        return None
 
     def __init__(self, viewer: Any) -> None:
         """Take over the mouse handling of ``viewer``'s ``gui``.
@@ -118,11 +156,16 @@ class TrackballInteractor:
             camera.dolly(math.log(_ZOOM_BASE) * _MOTION_FACTOR * dy / (height / 2.0))
         else:
             return
-        self.viewer._camera_dirty = True
+        self._mark_camera_changed()
 
     def scroll(self, scroll_y: float, is_ctrl_down: bool = False) -> None:
         """Zoom for a wheel notch, as VTK does (1.1 ** 2 per notch)."""
         if self.gui.should_ignore_mouse_input():
             return
         self.viewer.camera.dolly(math.log(_ZOOM_BASE) * _MOTION_FACTOR * 0.2 * scroll_y)
-        self.viewer._camera_dirty = True
+        self._mark_camera_changed()
+
+    def _mark_camera_changed(self) -> None:
+        """Ask ViewerRTX to redraw with the moved camera; ViewerGL redraws anyway."""
+        if hasattr(self.viewer, "_camera_dirty"):
+            self.viewer._camera_dirty = True
