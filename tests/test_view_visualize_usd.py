@@ -396,7 +396,7 @@ def test_a_per_face_field_is_drawn_with_unshared_points(field_path: Path) -> Non
     visualize = VisualizeUSD(field_path)
     visualize.set_field("Label")
     meshes = _draw(visualize)
-    faces = meshes["/World/pair/faces"]
+    faces = meshes["faces/World/pair"]
     assert meshes["/World/pair"]["hidden"]
     assert not faces["hidden"]
     assert len(faces["points"]) == 6
@@ -404,7 +404,7 @@ def test_a_per_face_field_is_drawn_with_unshared_points(field_path: Path) -> Non
     np.testing.assert_allclose(faces["scalars"], [0, 0, 0, 1, 1, 1])
     visualize.set_field(USD_COLOR)
     meshes = _draw(visualize)
-    assert meshes["/World/pair/faces"]["hidden"]
+    assert meshes["faces/World/pair"]["hidden"]
     assert not meshes["/World/pair"]["hidden"]
 
 
@@ -487,19 +487,19 @@ def test_the_ghost_stays_at_the_reference_frame_and_can_be_hidden(
     visualize = VisualizeUSD(moving_path)
     assert visualize.moves()
     visualize.set_time(2)
-    assert "/World/square/ghost" not in _draw(visualize)
+    assert "ghost/World/square" not in _draw(visualize)
     visualize.set_ghost(True)
-    ghost = _draw(visualize)["/World/square/ghost"]
+    ghost = _draw(visualize)["ghost/World/square"]
     expected = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]]) * 0.01
     np.testing.assert_allclose(ghost["points"], expected, atol=1e-7)
     assert ghost["opacity"] == pytest.approx(0.25)
     assert not ghost["hidden"]
     visualize.set_reference_frame(1)
     np.testing.assert_allclose(
-        _draw(visualize)["/World/square/ghost"]["points"][2], [0.011, 0.011, 0.0]
+        _draw(visualize)["ghost/World/square"]["points"][2], [0.011, 0.011, 0.0]
     )
     visualize.set_ghost(False)
-    assert _draw(visualize)["/World/square/ghost"]["hidden"]
+    assert _draw(visualize)["ghost/World/square"]["hidden"]
 
 
 def test_amplification_scales_the_drawn_displacement_only(moving_path: Path) -> None:
@@ -533,14 +533,14 @@ def test_displacement_arrows_run_from_the_reference_to_the_drawn_points(
     visualize.set_displacement_arrows(True, count=2)
     recorder = _Recorder()
     visualize.draw(recorder)  # type: ignore[arg-type]
-    arrows = recorder.arrows["/World/square/arrows"]
+    arrows = recorder.arrows["arrows/World/square"]
     points = recorder.meshes["/World/square"]["points"]
     reference = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]]) * 0.01
     np.testing.assert_allclose(arrows["starts"], reference[[0, 3]], atol=1e-7)
     np.testing.assert_allclose(arrows["ends"], points[[0, 3]], atol=1e-7)
     visualize.set_displacement_arrows(False)
     visualize.draw(recorder)  # type: ignore[arg-type]
-    assert recorder.arrows["/World/square/arrows"]["hidden"]
+    assert recorder.arrows["arrows/World/square"]["hidden"]
     with pytest.raises(ValueError, match="count"):
         visualize.set_displacement_arrows(True, count=0)
 
@@ -601,3 +601,24 @@ def test_the_probe_follows_the_amplified_surface(moving_path: Path) -> None:
     visualize.set_amplification(1.0)
     visualize.clear_probe()
     assert not visualize.pick(np.array([0.006, 0.0135, 1.0]), down)
+
+
+def test_opacity_overrides_the_usd_opacity_and_zero_hides(stage_path: Path) -> None:
+    """The quad's USD opacity is 0.5; the triangle has none."""
+    visualize = VisualizeUSD(stage_path)
+    meshes = _draw(visualize)
+    assert meshes["/World/quad"]["opacity"] == 0.5
+    assert meshes["/World/tri"]["opacity"] is None
+    visualize.set_opacity(0.2)
+    meshes = _draw(visualize)
+    assert meshes["/World/quad"]["opacity"] == meshes["/World/tri"]["opacity"] == 0.2
+    assert not meshes["/World/quad"]["hidden"]
+    visualize.set_opacity(0.0)
+    assert all(mesh["hidden"] for mesh in _draw(visualize).values())
+    visualize.set_opacity(None)
+    meshes = _draw(visualize)
+    assert (
+        meshes["/World/quad"]["opacity"] == 0.5 and not meshes["/World/quad"]["hidden"]
+    )
+    with pytest.raises(ValueError):
+        visualize.set_opacity(1.5)

@@ -21,10 +21,11 @@ import warp as wp
 from numpy.typing import NDArray
 
 from .interactor import TrackballInteractor, view_ray
-from .panels import motion_panel, scalar_bar
+from .panels import flow_panel, motion_panel, scalar_bar
 from .process_cutting_plane import CuttingTarget, ProcessCuttingPlane
 from .viewer_base import ViewerBase
 from .visualize_base import VisualizeBase
+from .visualize_flow_usd import VisualizeFlowUSD
 from .visualize_usd import USD_COLOR, VisualizeUSD
 
 if find_spec("newton") is None:
@@ -40,6 +41,12 @@ _DOME_LIGHT, _DISTANT_LIGHT = "monai_physio_dome_light", "distant_light"
 _DOME_INTENSITY, _DISTANT_INTENSITY, _DISTANT_ANGLE = 150.0, 900.0, 0.53
 _DEFAULT_LIGHT_DIRECTION = (-0.35355339, -0.70710678, -0.61237244)
 _CARRIER_POINTS = np.array([[0, 0, 0], [1e-4, 0, 0], [0, 1e-4, 0]], dtype=np.float32)
+#: Color of ViewerRTX arrows whose own colors are shown as spheres.
+_RTX_ARROW_COLOR = (0.9, 0.9, 0.9)
+#: Opacity of the USD surfaces while a flow is shown inside them. ViewerRTX
+#: dims what lies inside a translucent surface until it cannot be read, so
+#: there the surfaces are hidden.
+_FLOW_WALL_OPACITY = {"gl": 0.2, "rtx": 0.0}
 
 #: Colormap texture size: height 16 because Newton ignores single-row textures.
 _COLORMAP_ROWS, _COLORMAP_COLUMNS = 16, 256
@@ -67,6 +74,8 @@ class _NewtonTarget:
         self._uvs: dict[str, Any] = {}
         #: Per mesh name: the colormap, scalars and texture object last sent to RTX.
         self._rtx_sent: dict[str, tuple[str, NDArray[np.float32], Any]] = {}
+        #: Names drawn as colored spheres instead of colored segments with RTX.
+        self._beads: set[str] = set()
 
     def _texture(self, colormap: str) -> NDArray[np.uint8]:
         """Return one array object per colormap; Newton reuses a texture by identity."""
@@ -201,8 +210,36 @@ class _NewtonTarget:
         width: float = 0.01,
         hidden: bool = False,
     ) -> None:
-        """Draw line segments."""
+        """Draw line segments.
+
+        ViewerRTX rebuilds one prim per segment whenever a color changes
+        (seconds per thousand segments), but draws a hundred thousand colored
+        points in tens of milliseconds. So with it, segments that have a color
+        each are drawn as a sphere of radius ``width`` at each segment start.
+        """
+        if self._beaded(name, starts, width, colors, hidden):
+            return
         self.viewer.log_lines(name, starts, ends, colors, width=width, hidden=hidden)
+
+    def _beaded(
+        self, name: str, points: Any, radius: float, colors: Any, hidden: bool
+    ) -> bool:
+        """With ViewerRTX, draw (or hide) the colored spheres that stand in
+        for per-segment colors; return whether there are such spheres."""
+        if not self._rtx:
+            return False
+        if isinstance(colors, wp.array) and not hidden:
+            self._beads.add(name)
+        if name not in self._beads:
+            return False
+        self.viewer.log_points(
+            name,
+            points,
+            radius,
+            colors if isinstance(colors, wp.array) else None,
+            hidden=hidden,
+        )
+        return True
 
     def log_arrows(
         self,
@@ -213,7 +250,13 @@ class _NewtonTarget:
         width: float = 0.01,
         hidden: bool = False,
     ) -> None:
-        """Draw arrows."""
+        """Draw arrows.
+
+        With ViewerRTX, arrows that have a color each are drawn in one color
+        with a sphere of their own color at each start; see :meth:`log_lines`.
+        """
+        if self._beaded(f"{name}/colors", starts, 2.0 * width, colors, hidden):
+            colors = _RTX_ARROW_COLOR
         self.viewer.log_arrows(name, starts, ends, colors, width=width, hidden=hidden)
 
 
@@ -290,6 +333,24 @@ class ViewerNewton(ViewerBase):
             self.viewer.register_ui_callback(self._overlays, "free")
         if self.cameras:
             self.pick_camera(next(iter(self.cameras)))
+        self._reveal_flow()
+
+    def _reveal_flow(self) -> None:
+        """Make the USD surfaces translucent (hidden with ViewerRTX) while a
+        flow is shown inside them.
+
+        Called when a flow is turned on or off, so an opacity chosen
+        afterwards in the motion settings is kept.
+        """
+        flows = [layer for layer in self.layers if isinstance(layer, VisualizeFlowUSD)]
+        if not flows:
+            return
+        flowing = any(flow.mode != "none" for flow in flows)
+        for layer in self.layers:
+            if isinstance(layer, VisualizeUSD):
+                layer.set_opacity(
+                    _FLOW_WALL_OPACITY[self.renderer] if flowing else None
+                )
 
     def pick_camera(self, name: str) -> None:
         """Look through a named viewpoint of the layers."""
@@ -313,6 +374,13 @@ class ViewerNewton(ViewerBase):
         self.step(now - self._last_frame_s)
         self._last_frame_s = now
         self.viewer.begin_frame(self.time_s)
+        plane = self.cutting_plane
+        for layer in self.layers:
+            if isinstance(layer, VisualizeFlowUSD):
+                if plane.enabled:
+                    layer.set_seed_plane(plane.origin, plane.normal)
+                else:
+                    layer.set_seed_plane(None)
         self.draw(self._cut_target)
         self._cut_target.draw_plane()
         if self.renderer == "rtx":
@@ -459,32 +527,49 @@ class ViewerNewton(ViewerBase):
         self._cutting_controls(imgui)
 
     def _panels(self, imgui: Any) -> None:
-        """A motion settings panel for every USD layer."""
+        """A motion settings panel for every USD layer, a flow one for every flow."""
         layers = [layer for layer in self.layers if isinstance(layer, VisualizeUSD)]
         for number, layer in enumerate(layers, start=1):
             suffix = f" {number}" if len(layers) > 1 else ""
             motion_panel(imgui, layer, f"Motion settings{suffix}")
+        flows = [layer for layer in self.layers if isinstance(layer, VisualizeFlowUSD)]
+        changed = False
+        for number, flow in enumerate(flows, start=1):
+            suffix = f" {number}" if len(flows) > 1 else ""
+            changed |= flow_panel(imgui, flow, f"Flow settings{suffix}")
+        if changed:
+            self._reveal_flow()
 
     def _overlays(self, imgui: Any) -> None:
-        """Probe on Ctrl+click, and draw the scalar bar.
+        """Probe on Ctrl+click, and draw the scalar bars.
 
-        The bar is that of the first USD layer that colors a surface by a field.
+        One bar is that of the first USD layer that colors a visible surface
+        by a field, one the speed of the first flow layer that shows its flow.
         """
         self._probe_on_click(imgui)
+        bars: list[tuple[str, str, tuple[float, float]]] = []
         for layer in self.layers:
             if (
                 isinstance(layer, VisualizeUSD)
                 and layer.field != USD_COLOR
                 and layer.surfaces(layer.field)
+                and layer.opacity != 0.0
             ):
-                scalar_bar(
-                    imgui,
-                    layer.fields[layer.field][0],
-                    layer.colormap_name(),
-                    layer.display_limits(),
-                    self._viewport(imgui),
+                bars.append(
+                    (
+                        layer.fields[layer.field][0],
+                        layer.colormap_name(),
+                        layer.display_limits(),
+                    )
                 )
-                return
+                break
+        for layer in self.layers:
+            if isinstance(layer, VisualizeFlowUSD) and layer.mode != "none":
+                label = layer.fields["speed"][0]
+                bars.append((label, layer.colormap, layer.speed_limits()))
+                break
+        for column, (label, colormap, limits) in enumerate(bars):
+            scalar_bar(imgui, label, colormap, limits, self._viewport(imgui), column)
 
     def _probe_on_click(self, imgui: Any) -> None:
         """Probe the surface under the mouse when it is clicked with Ctrl held.

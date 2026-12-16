@@ -13,6 +13,7 @@ from .visualize_flow_fields_1d_ns import VisualizeFlowFields1DNS
 from .visualize_flow_fields_base import VisualizeFlowFieldsBase
 from .visualize_flow_fields_lb import VisualizeFlowFieldsLB
 from .visualize_flow_fields_ns import VisualizeFlowFieldsNS
+from .visualize_flow_usd import VisualizeFlowUSD
 
 __all__ = [
     "Camera",
@@ -22,4 +23,5 @@ __all__ = [
     "VisualizeFlowFieldsBase",
     "VisualizeFlowFieldsLB",
     "VisualizeFlowFieldsNS",
+    "VisualizeFlowUSD",
 ]

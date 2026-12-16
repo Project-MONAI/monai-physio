@@ -17,7 +17,7 @@ from monai_physio.view import Camera, DrawTarget, VisualizeBase
 pytest.importorskip("newton")
 pytestmark = pytest.mark.requires_gpu
 
-from monai_physio.view.viewer_newton import ViewerNewton
+from monai_physio.view.viewer_newton import ViewerNewton, _NewtonTarget
 
 
 class _Strip(VisualizeBase):
@@ -253,3 +253,52 @@ def test_rtx_cutting_plane_and_light(tmp_path: Path) -> None:
         assert np.abs(lit - dark).mean() > 0.1
     finally:
         viewer.close()
+
+
+class _Calls:
+    """Stands in for a Newton viewer and keeps the name and color of each call."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str, object, bool]] = []
+
+    def log_lines(self, name, starts, ends, colors, width=0.01, hidden=False):  # type: ignore[no-untyped-def]
+        self.calls.append(("lines", name, colors, hidden))
+
+    def log_arrows(self, name, starts, ends, colors, width=0.01, hidden=False):  # type: ignore[no-untyped-def]
+        self.calls.append(("arrows", name, colors, hidden))
+
+    def log_points(self, name, points, radii=None, colors=None, hidden=False):  # type: ignore[no-untyped-def]
+        self.calls.append(("points", name, colors, hidden))
+
+
+def test_rtx_draws_segments_with_a_color_each_as_spheres() -> None:
+    """ViewerRTX takes seconds to recolor segments, so their colors go to points."""
+    ends = wp.zeros(3, dtype=wp.vec3)
+    colors = wp.zeros(3, dtype=wp.vec3)
+    white = (1.0, 1.0, 1.0)
+
+    viewer = _Calls()
+    target = _NewtonTarget(viewer, rtx=True)
+    target.log_lines("fixed", ends, ends, white)
+    target.log_lines("each", ends, ends, colors)
+    target.log_lines("each", ends, ends, None, hidden=True)
+    target.log_arrows("tips", ends, ends, colors)
+    target.log_arrows("tips", ends, ends, None, hidden=True)
+    assert viewer.calls == [
+        ("lines", "fixed", white, False),
+        ("points", "each", colors, False),
+        ("points", "each", None, True),
+        ("points", "tips/colors", colors, False),
+        ("arrows", "tips", (0.9, 0.9, 0.9), False),
+        ("points", "tips/colors", None, True),
+        ("arrows", "tips", (0.9, 0.9, 0.9), True),
+    ]
+
+    viewer = _Calls()
+    target = _NewtonTarget(viewer)  # OpenGL colors each segment itself.
+    target.log_lines("each", ends, ends, colors)
+    target.log_arrows("tips", ends, ends, colors)
+    assert viewer.calls == [
+        ("lines", "each", colors, False),
+        ("arrows", "tips", colors, False),
+    ]

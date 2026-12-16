@@ -1,0 +1,308 @@
+"""Tests of VisualizeFlowUSD on a small tetrahedral stage written by the test."""
+
+from __future__ import annotations
+
+from importlib.util import find_spec
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+import warp as wp
+from matplotlib import colormaps
+from pxr import Sdf, Usd, UsdGeom, Vt
+
+from monai_physio.view.visualize_flow_usd import VisualizeFlowUSD
+from monai_physio.view.visualize_usd import VisualizeUSD
+
+pytestmark = pytest.mark.requires_gpu
+
+PRIM = "/World/flow"
+NAME = f"flow{PRIM}"
+#: The six tetrahedra around the diagonal of a box with these corner indices.
+_TETRAHEDRA = [
+    [0, 1, 3, 7],
+    [0, 1, 5, 7],
+    [0, 2, 3, 7],
+    [0, 2, 6, 7],
+    [0, 4, 5, 7],
+    [0, 4, 6, 7],
+]
+
+
+def write_flow_stage(
+    path: Path, up_axis: str = "Z", meters_per_unit: float = 1.0
+) -> Path:
+    """Write a box of tetrahedra with a uniform velocity at two frames.
+
+    In world space (Z up, metres) the box spans 1 x 0.2 x 0.2 m from the
+    origin and the velocity is 0.5 m/s along +x at time code 0 and 1 m/s at
+    time code 1. With ``up_axis`` Y the file stores the same scene in Y-up
+    axes; ``meters_per_unit`` scales its points.
+    """
+    stage = Usd.Stage.CreateNew(str(path))
+    stage.SetTimeCodesPerSecond(10.0)
+    stage.SetStartTimeCode(0)
+    stage.SetEndTimeCode(1)
+    UsdGeom.SetStageUpAxis(stage, up_axis)
+    UsdGeom.SetStageMetersPerUnit(stage, meters_per_unit)
+    world = np.array(
+        [[x, y, z] for x in (0.0, 1.0) for y in (0.0, 0.2) for z in (0.0, 0.2)]
+    )
+    direction = np.array([1.0, 0.0, 0.0])
+
+    def stored(vectors: Any) -> Any:
+        # World (x, y, z), Z up, is stage (x, z, -y) with Y up.
+        vectors = np.atleast_2d(vectors)
+        if up_axis == "Y":
+            vectors = np.stack([vectors[:, 0], vectors[:, 2], -vectors[:, 1]], axis=1)
+        return vectors.astype(np.float32)
+
+    mesh = UsdGeom.TetMesh.Define(stage, PRIM)
+    mesh.GetPointsAttr().Set(Vt.Vec3fArray.FromNumpy(stored(world) / meters_per_unit))
+    mesh.GetTetVertexIndicesAttr().Set(
+        Vt.Vec4iArray.FromNumpy(np.array(_TETRAHEDRA, np.int32))
+    )
+    velocity = UsdGeom.PrimvarsAPI(mesh).CreatePrimvar(
+        "vtk_point_velocity_m_s",
+        Sdf.ValueTypeNames.Vector3fArray,
+        UsdGeom.Tokens.vertex,
+    )
+    for frame, speed in enumerate((0.5, 1.0)):
+        velocity.Set(
+            Vt.Vec3fArray.FromNumpy(np.repeat(stored(speed * direction), 8, axis=0)),
+            Usd.TimeCode(frame),
+        )
+    stage.GetRootLayer().Save()
+    return path
+
+
+@pytest.fixture
+def flow(tmp_path: Path) -> VisualizeFlowUSD:
+    return VisualizeFlowUSD(write_flow_stage(tmp_path / "flow.usda"))
+
+
+class _Recorder:
+    """A DrawTarget that keeps the arrays of each call as numpy arrays."""
+
+    def __init__(self) -> None:
+        self.calls: dict[str, dict[str, Any]] = {}
+
+    def _keep(self, name: str, hidden: bool, **arrays: Any) -> None:
+        self.calls[name] = {"hidden": hidden} | {
+            key: value.numpy() if isinstance(value, wp.array) else value
+            for key, value in arrays.items()
+        }
+
+    def log_points(
+        self,
+        name: str,
+        points: Any,
+        radii: Any = None,
+        colors: Any = None,
+        hidden: bool = False,
+    ) -> None:
+        self._keep(name, hidden, points=points, radii=radii, colors=colors)
+
+    def log_lines(
+        self,
+        name: str,
+        starts: Any,
+        ends: Any,
+        colors: Any,
+        width: float = 0.01,
+        hidden: bool = False,
+    ) -> None:
+        self._keep(name, hidden, starts=starts, ends=ends, colors=colors)
+
+    log_arrows = log_lines
+
+
+def _draw(flow: VisualizeFlowUSD) -> dict[str, dict[str, Any]]:
+    recorder = _Recorder()
+    flow.draw(recorder)  # type: ignore[arg-type]
+    return recorder.calls
+
+
+def test_only_tetrahedra_with_a_vertex_velocity_are_flows(tmp_path: Path) -> None:
+    path = write_flow_stage(tmp_path / "flow.usda")
+    assert VisualizeFlowUSD.flow_prims(path) == [PRIM]
+    with pytest.raises(ValueError, match="is not one of"):
+        VisualizeFlowUSD(path, "/World/other")
+    stage = Usd.Stage.Open(str(path))
+    stage.GetPrimAtPath(PRIM).RemoveProperty("primvars:vtk_point_velocity_m_s")
+    plain = tmp_path / "plain.usda"
+    stage.GetRootLayer().Export(str(plain))
+    assert VisualizeFlowUSD.flow_prims(plain) == []
+    with pytest.raises(ValueError, match="No tetrahedral mesh with a velocity"):
+        VisualizeFlowUSD(plain)
+    with pytest.raises(FileNotFoundError):
+        VisualizeFlowUSD.flow_prims(tmp_path / "missing.usda")
+
+
+def test_time_axis_speed_range_and_settings(flow: VisualizeFlowUSD) -> None:
+    """Frames follow the time samples; the speed range is fixed over them."""
+    np.testing.assert_allclose(flow.times, [0.0, 0.1])
+    assert flow.mode == "none" and _draw(flow) == {}
+    assert flow.speed_limits() == pytest.approx((0.0, 1.0))
+    assert flow.field_limits("speed", np.arange(2)) == flow.speed_limits()
+    flow.set_speed_limit(2.0)
+    assert flow.speed_limits() == (0.0, 2.0)
+    flow.set_speed_limit(None)
+    assert flow.speed_limits() == pytest.approx((0.0, 1.0))
+    for call in (
+        lambda: flow.set_mode("smoke"),
+        lambda: flow.set_seeding("random"),
+        lambda: flow.set_colormap("no such map"),
+        lambda: flow.set_speed_limit(0.0),
+        lambda: flow.set_streamlines(0, 0.1),
+        lambda: flow.set_arrows(10, 0.0),
+        lambda: flow.set_particles(0),
+        lambda: flow.set_particles(10, step_s=0.0),
+    ):
+        with pytest.raises(ValueError):
+            call()
+
+
+def test_streamlines_of_a_uniform_field_are_straight(flow: VisualizeFlowUSD) -> None:
+    """Every segment points along +x and has the color of the speed."""
+    flow.set_mode("streamlines")
+    flow.set_streamlines(20, 0.3)
+    lines = _draw(flow)[f"{NAME}/streamlines"]
+    step = 0.5 * flow.tracers.spacing
+    assert len(lines["starts"]) == 20 * int(0.3 / step)
+    delta = lines["ends"] - lines["starts"]
+    moving = np.linalg.norm(delta, axis=1) > 0
+    assert moving.sum() > 20
+    np.testing.assert_allclose(
+        delta[moving], [[step, 0.0, 0.0]] * moving.sum(), atol=1e-6
+    )
+    # 0.5 m/s in a range of 0 to 1 m/s is the middle of the colormap.
+    np.testing.assert_allclose(
+        lines["colors"][moving], [colormaps["turbo"](0.5)[:3]] * moving.sum(), atol=0.02
+    )
+    flow.set_colormap("gray")
+    flow.set_speed_limit(2.0)
+    colors = _draw(flow)[f"{NAME}/streamlines"]["colors"][moving]
+    np.testing.assert_allclose(colors, 0.25, atol=0.01)
+
+
+def test_seeds_lie_on_the_plane_or_fill_the_lumen(flow: VisualizeFlowUSD) -> None:
+    """Arrows start at the seeds and are the velocity times the scale."""
+    flow.set_mode("arrows")
+    flow.set_arrows(200, 0.1)
+    arrows = _draw(flow)[f"{NAME}/arrows"]
+    assert len(arrows["starts"]) == 200
+    assert arrows["starts"][:, 0].std() > 0.1  # No plane yet: the whole lumen.
+    np.testing.assert_allclose(
+        arrows["ends"] - arrows["starts"], [[0.05, 0.0, 0.0]] * 200, atol=1e-6
+    )
+    origin, normal = np.array([0.4, 0.0, 0.0]), np.array([0.6, 0.8, 0.0])
+    flow.set_seed_plane(origin, normal)
+    starts = _draw(flow)[f"{NAME}/arrows"]["starts"]
+    np.testing.assert_allclose((starts - origin) @ normal, 0.0, atol=1e-6)
+    # The seeds stay in the box, up to the half grid spacing they were moved.
+    reach = flow.tracers.spacing
+    assert starts.min() > -reach and starts[:, 1:].max() < 0.2 + reach
+    flow.set_seeding("whole lumen")
+    assert _draw(flow)[f"{NAME}/arrows"]["starts"][:, 0].std() > 0.1
+    flow.set_seeding("cutting plane")
+    flow.set_seed_plane(None)
+    assert _draw(flow)[f"{NAME}/arrows"]["starts"][:, 0].std() > 0.1
+    # The next frame is twice as fast.
+    flow.set_time(1)
+    arrows = _draw(flow)[f"{NAME}/arrows"]
+    np.testing.assert_allclose(
+        arrows["ends"] - arrows["starts"], [[0.1, 0.0, 0.0]] * 200, atol=1e-6
+    )
+
+
+def test_particles_move_a_step_per_draw_and_keep_their_trail(
+    flow: VisualizeFlowUSD,
+) -> None:
+    flow.set_mode("particles")
+    flow.set_seed_plane(np.array([0.1, 0.0, 0.0]), np.array([1.0, 0.0, 0.0]))
+    flow.set_particles(50, step_s=0.02, trail_length=4, radius_m=0.003)
+    flow.particle_life = 10**9  # No particle re-enters at a seed by chance.
+    for draws in range(1, 6):
+        calls = _draw(flow)
+        points = calls[f"{NAME}/particles"]
+        assert points["radii"] == 0.003
+        # 0.5 m/s for 0.02 s is 0.01 m per draw, from the plane at x = 0.1.
+        np.testing.assert_allclose(
+            points["points"][:, 0], 0.1 + 0.01 * draws, atol=1e-5
+        )
+        trails = calls[f"{NAME}/trails"]
+        assert len(trails["starts"]) == 50 * 3
+        lengths = np.linalg.norm(trails["starts"] - trails["ends"], axis=1)
+        np.testing.assert_allclose(lengths.sum(), 50 * 0.01 * min(draws, 3), rtol=1e-3)
+    flow.set_particles(50, trail_length=0)
+    calls = _draw(flow)
+    assert calls[f"{NAME}/trails"]["hidden"]
+    assert not calls[f"{NAME}/particles"]["hidden"]
+    flow.set_mode("none")
+    assert _draw(flow)[f"{NAME}/particles"]["hidden"]
+    assert _draw(flow) == {}
+
+
+def test_a_y_up_stage_in_centimetres_gives_the_same_flow(tmp_path: Path) -> None:
+    """Points are scaled and turned to Z up; the velocity is only turned."""
+    path = write_flow_stage(tmp_path / "y_up.usda", up_axis="Y", meters_per_unit=0.01)
+    flow = VisualizeFlowUSD(path)
+    lower, upper = flow.bounds()
+    np.testing.assert_allclose(lower, [0.0, 0.0, 0.0], atol=1e-6)
+    np.testing.assert_allclose(upper, [1.0, 0.2, 0.2], atol=1e-6)
+    flow.set_mode("arrows")
+    flow.set_arrows(50, 0.1)
+    arrows = _draw(flow)[f"{NAME}/arrows"]
+    np.testing.assert_allclose(
+        arrows["ends"] - arrows["starts"], [[0.05, 0.0, 0.0]] * 50, atol=1e-6
+    )
+
+
+_RENDERERS = [
+    "gl",
+    pytest.param(
+        "rtx",
+        marks=[
+            pytest.mark.slow,
+            pytest.mark.skipif(
+                find_spec("ovrtx") is None, reason="needs the view-rtx extra"
+            ),
+        ],
+    ),
+]
+
+
+@pytest.mark.parametrize("renderer", _RENDERERS)
+def test_the_viewer_draws_each_flow_mode_inside_the_surface(
+    renderer: str, tmp_path: Path
+) -> None:
+    """A shown flow changes the image, dims or hides the surface around it and
+    takes its seed plane from the cutting plane."""
+    pytest.importorskip("newton")
+    from monai_physio.view.viewer_newton import ViewerNewton
+
+    path = write_flow_stage(tmp_path / "flow.usda")
+
+    def render(mode: str) -> tuple[Any, VisualizeUSD, VisualizeFlowUSD]:
+        surface, flow = VisualizeUSD(path), VisualizeFlowUSD(path)
+        flow.set_mode(mode)
+        flow.set_arrows(300, 0.1)
+        viewer = ViewerNewton(
+            [surface, flow], renderer=renderer, headless=True, width=200, height=150
+        )
+        try:
+            viewer.cutting_plane.enabled = mode == "arrows"
+            viewer.run(frames=4)
+            return viewer.pixels()[..., :3].astype(int), surface, flow
+        finally:
+            viewer.close()
+
+    plain, surface, flow = render("none")
+    assert surface.opacity is None and flow.seed_plane is None
+    for mode in ("streamlines", "arrows", "particles"):
+        pixels, surface, flow = render(mode)
+        assert surface.opacity == (0.2 if renderer == "gl" else 0.0)
+        assert (flow.seed_plane is not None) == (mode == "arrows")
+        assert np.abs(pixels - plain).max(axis=2).astype(bool).mean() > 0.01, mode

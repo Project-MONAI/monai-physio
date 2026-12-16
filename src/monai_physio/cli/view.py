@@ -3,7 +3,8 @@ Command-line viewer of time-sampled USD files.
 
 Plays the meshes of a USD file written by the MONAI Physio exporters in a
 Newton window, with a time slider, play and loop controls, and the file's
-cameras. The file is only read. The default ray-traced RTX renderer needs
+cameras. The velocity of a tetrahedral mesh can be shown as streamlines,
+arrows or particles. The file is only read. The default ray-traced RTX renderer needs
 ``pip install monai-physio[view-rtx]``; ``--opengl`` needs only
 ``monai-physio[view]``. Run as a separate process, for
 example from Slicer, so a viewer failure cannot affect the caller.
@@ -59,6 +60,11 @@ def main() -> int:
         help="Color range for --color-by (default: the values of all frames)",
     )
     parser.add_argument(
+        "--flow",
+        choices=["streamlines", "arrows", "particles"],
+        help="Show the velocity field of the file's tetrahedral meshes this way",
+    )
+    parser.add_argument(
         "--screenshot",
         type=Path,
         help="Render one frame offscreen to this image and exit",
@@ -68,6 +74,8 @@ def main() -> int:
 
     try:
         from monai_physio.view.viewer_newton import ViewerNewton
+        from monai_physio.view.visualize_base import VisualizeBase
+        from monai_physio.view.visualize_flow_usd import VisualizeFlowUSD
         from monai_physio.view.visualize_usd import VisualizeUSD
 
         layer = VisualizeUSD(args.usd, loop=not args.no_loop)
@@ -81,8 +89,18 @@ def main() -> int:
             layer.set_colormap(args.colormap)
             if args.range is not None:
                 layer.set_range("manual", *args.range)
+        layers: list[VisualizeBase] = [layer]
+        for prim_path in VisualizeFlowUSD.flow_prims(args.usd):
+            flow = VisualizeFlowUSD(args.usd, prim_path, loop=not args.no_loop)
+            if args.flow is not None:
+                flow.set_mode(args.flow)
+            layers.append(flow)
+        if args.flow is not None and len(layers) == 1:
+            raise ValueError(
+                f"--flow needs a tetrahedral mesh with a velocity; {args.usd} has none"
+            )
         viewer = ViewerNewton(
-            [layer],
+            layers,
             renderer="gl" if args.opengl else "rtx",
             headless=screenshot is not None,
             loop=not args.no_loop,
@@ -97,7 +115,8 @@ def main() -> int:
                 viewer.cutting_plane.enabled = True
             viewer.set_playing(args.play)
             if screenshot is not None:
-                viewer.run(frames=2)
+                # Particles need steps to spread from their seeds.
+                viewer.run(frames=200 if args.flow == "particles" else 2)
                 viewer.screenshot(screenshot)
             else:
                 viewer.run()

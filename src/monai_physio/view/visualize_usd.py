@@ -35,6 +35,10 @@ from pxr import Gf, Usd, UsdGeom, UsdShade
 from .process_surface_fields import ProcessSurfaceFields
 from .visualize_base import Camera, DrawTarget, VisualizeBase
 
+# What is drawn besides a mesh (its ghost, arrows, per-face copy) is named
+# "<kind><prim path>", not "<prim path>/<kind>": ViewerRTX makes a prim of
+# every name, and a prim under the mesh's prim is hidden with the mesh.
+
 _DEFAULT_COLOR = (0.7, 0.7, 0.7)
 #: Color and opacity of the ghost of the reference frame, and the arrow color.
 _GHOST_COLOR, _GHOST_OPACITY = (0.85, 0.85, 0.85), 0.25
@@ -295,6 +299,8 @@ class VisualizeUSD(VisualizeBase):
         self.arrows_visible = False
         self.arrow_count = 500
         self.amplification = 1.0
+        #: Opacity of every surface; ``None`` keeps each surface's USD opacity.
+        self.opacity: Optional[float] = None
         #: The one surface colored by the field; ``None`` colors every surface
         #: that carries it.
         self.surface: Optional[str] = None
@@ -414,6 +420,14 @@ class VisualizeUSD(VisualizeBase):
             raise ValueError("amplification must not be negative")
         self.amplification = float(factor)
 
+    def set_opacity(self, opacity: Optional[float]) -> None:
+        """Draw every surface with this opacity (0 to 1), for example to see
+        a flow inside; 0 hides the surfaces and ``None`` returns to the
+        opacity of the USD file."""
+        if opacity is not None and not 0.0 <= opacity <= 1.0:
+            raise ValueError("opacity must be between 0 and 1")
+        self.opacity = opacity
+
     def _reference_points(self, mesh: _Mesh) -> NDArray[np.float64]:
         """World points [m] of a mesh at the reference frame."""
         if mesh.reference[0] != self.reference_frame:
@@ -521,7 +535,7 @@ class VisualizeUSD(VisualizeBase):
         if self.ghost_visible or mesh.ghost_shown:
             mesh.ghost_shown = True
             target.log_mesh(
-                f"{mesh.name}/ghost",
+                f"ghost{mesh.name}",
                 wp.array(reference, dtype=wp.vec3),
                 mesh.indices,
                 color=_GHOST_COLOR,
@@ -534,7 +548,7 @@ class VisualizeUSD(VisualizeBase):
             count = min(self.arrow_count, len(reference))
             picks = np.linspace(0, len(reference) - 1, count).astype(int)
             target.log_arrows(
-                f"{mesh.name}/arrows",
+                f"arrows{mesh.name}",
                 wp.array(reference[picks], dtype=wp.vec3),
                 wp.array(positions[picks], dtype=wp.vec3),
                 _ARROW_COLOR,
@@ -731,6 +745,8 @@ class VisualizeUSD(VisualizeBase):
                     _PROBE_RADIUS * self._size,
                     _PROBE_COLOR,
                 )
+            opacity = mesh.opacity if self.opacity is None else self.opacity
+            shown = opacity is None or opacity > 0.0
             scalars = None
             if mesh.name in colored:
                 values = self._field_values(mesh, self.field, self.index)
@@ -748,14 +764,14 @@ class VisualizeUSD(VisualizeBase):
             if mesh.face_arrays is not None:
                 face_points, face_indices = mesh.face_arrays
                 target.log_mesh(
-                    f"{mesh.name}/faces",
+                    f"faces{mesh.name}",
                     face_points,
                     face_indices,
                     scalars=wp.array(scalars, dtype=wp.float32) if per_face else None,
                     colormap=colormap if per_face else None,
-                    opacity=mesh.opacity,
+                    opacity=opacity,
                     dynamic=True,
-                    hidden=not per_face,
+                    hidden=not (per_face and shown),
                 )
             by_point = scalars is not None and not per_face
             target.log_mesh(
@@ -765,7 +781,7 @@ class VisualizeUSD(VisualizeBase):
                 scalars=wp.array(scalars, dtype=wp.float32) if by_point else None,
                 colormap=colormap if by_point else None,
                 color=mesh.color,
-                opacity=mesh.opacity,
+                opacity=opacity,
                 dynamic=True,
-                hidden=per_face,
+                hidden=per_face or not shown,
             )
