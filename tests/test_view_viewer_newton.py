@@ -139,3 +139,53 @@ def test_rtx_renderer_draws_the_same_scene(tmp_path: Path) -> None:
     right = image[height // 2, width // 2 + width // 8]
     assert left[2] > left[0]
     assert right[0] > right[2]
+
+
+def test_placing_the_light_puts_it_at_the_camera_and_holds_it(tmp_path: Path) -> None:
+    """The OpenGL sun points back along the view, and stays when the camera moves."""
+    viewer = ViewerNewton([_Strip()], headless=True, width=64, height=64)
+    try:
+        viewer.run(frames=1)
+        viewer.viewer.camera.orbit(40.0, 10.0)
+        front = np.array(viewer.viewer.camera.get_front(), dtype=np.float64)
+        viewer.place_light()
+        sun = np.array(viewer.viewer.renderer._sun_direction, dtype=np.float64)
+        np.testing.assert_allclose(sun, -front, atol=1e-5)
+        viewer.viewer.camera.orbit(-90.0, 0.0)
+        viewer.run(frames=1)
+        np.testing.assert_allclose(
+            viewer.viewer.renderer._sun_direction, sun, atol=1e-6
+        )
+    finally:
+        viewer.close()
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(find_spec("ovrtx") is None, reason="needs the view-rtx extra")
+def test_rtx_cutting_plane_and_light(tmp_path: Path) -> None:
+    """With ViewerRTX the cutting plane removes half the strip and the light moves."""
+    viewer = ViewerNewton(
+        [_Strip()], renderer="rtx", headless=True, width=320, height=240
+    )
+    try:
+        viewer.run(frames=3)
+        before = np.asarray(viewer.pixels(), dtype=int)
+        viewer.cutting_plane.enabled = True
+        viewer.cutting_plane.show_plane = False
+        viewer.cutting_plane.set_axis("x")
+        viewer.run(frames=3)
+        cut = np.asarray(viewer.pixels(), dtype=int)
+        height, width = cut.shape[:2]
+        row = height // 2
+        right = (row, width // 2 + width // 8)
+        assert abs(cut[right] - before[right]).sum() > 60  # the right half is gone
+        viewer.viewer.camera.orbit(60.0, 20.0)
+        viewer.viewer._camera_dirty = True
+        viewer.run(frames=3)
+        dark = np.asarray(viewer.pixels(), dtype=int)
+        viewer.place_light()
+        viewer.run(frames=3)
+        lit = np.asarray(viewer.pixels(), dtype=int)
+        assert np.abs(lit - dark).mean() > 0.1
+    finally:
+        viewer.close()

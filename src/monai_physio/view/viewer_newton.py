@@ -30,6 +30,9 @@ if find_spec("newton") is None:
         "ViewerNewton needs Newton. Install it with: pip install monai-physio[view]"
     )
 
+#: The distant light of ViewerRTX's default environment.
+_RTX_LIGHT_PATH = "/root/_RTXDistantLight"
+
 #: Colormap texture size: height 16 because Newton ignores single-row textures.
 _COLORMAP_ROWS, _COLORMAP_COLUMNS = 16, 256
 
@@ -211,7 +214,10 @@ class ViewerNewton(ViewerBase):
         self.cutting_plane = ProcessCuttingPlane()
         self._cut_target = CuttingTarget(self._target, self.cutting_plane)
         self._last_frame_s = time.perf_counter()
-        if not headless and renderer == "gl":
+        self._light_matrix: Optional[NDArray[np.float64]] = None
+        if renderer == "rtx":
+            self._write_light_with_camera()
+        if not headless:
             self.viewer.register_ui_callback(self._controls, "side")
         if self.cameras:
             self.pick_camera(next(iter(self.cameras)))
@@ -255,6 +261,54 @@ class ViewerNewton(ViewerBase):
         """
         if getattr(self.viewer, "gui", None) is not None:
             self._interactor = TrackballInteractor(self.viewer)
+            window = getattr(self.viewer, "_window", None)
+            if window is None:
+                window = self.viewer.renderer.window
+            window.push_handlers(on_key_press=self._on_key_press)
+
+    def _on_key_press(self, symbol: int, modifiers: int) -> None:
+        """Place the light at the camera when the spacebar is pressed."""
+        from pyglet.window import key
+
+        if symbol == key.SPACE and not self.viewer.gui.should_ignore_keyboard_input():
+            self.place_light()
+
+    def place_light(self) -> None:
+        """Move the light to the camera and hold it there until the next call.
+
+        The light then shines along the camera's current view direction, from
+        the camera's position (it is a distant light, so only the direction
+        matters), and no longer follows the camera as it moves.
+        """
+        camera = self.viewer.camera
+        if self.renderer == "gl":
+            front = np.array(camera.get_front(), dtype=np.float32)
+            # The sun direction points from the scene toward the light.
+            self.viewer.renderer._sun_direction = -front / np.linalg.norm(front)
+        else:
+            self._light_matrix = self.viewer._compute_camera_matrix()
+
+    def _write_light_with_camera(self) -> None:
+        """Write a requested light placement to ViewerRTX's stage.
+
+        ViewerRTX writes to its stage only at the end of a frame, after any
+        render in flight, where it updates the camera; the light follows the
+        same path so the write is never concurrent with a render.
+        """
+        update_camera = self.viewer._update_ovrtx_camera
+
+        def update() -> None:
+            if self._light_matrix is not None and self.viewer._rtx is not None:
+                self.viewer._write_runtime_attribute(
+                    [_RTX_LIGHT_PATH],
+                    "omni:xform",
+                    self._light_matrix[np.newaxis, ...],
+                    is_matrix=True,
+                )
+                self._light_matrix = None
+            update_camera()
+
+        self.viewer._update_ovrtx_camera = update
 
     def pixels(self) -> NDArray[np.uint8]:
         """Return the last drawn frame as an image array."""

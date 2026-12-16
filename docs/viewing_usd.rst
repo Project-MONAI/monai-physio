@@ -73,9 +73,11 @@ the X, Y and Z buttons to face the plane along an axis, the *offset*,
 *azimuth* and *elevation* sliders to move and turn it, *flip* to keep the
 other side, and *show plane* for the translucent square. Triangles the plane
 crosses are cut exactly on the GPU and the cut is open (not capped); points
-and lines are not cut. The side panel exists with the default OpenGL renderer
-only; with ``--renderer rtx`` use ``--cut`` for a fixed plane through the
-center of the scene.
+and lines are not cut. The plane works the same with ``--renderer rtx``.
+
+Press the spacebar to move the light to the camera: it then shines along the
+camera's view direction and stays fixed while the camera moves, until the
+spacebar is pressed again, which places it at the camera's new position.
 
 It draws each mesh in one flat color: the prim's ``displayColor`` if it has
 one, otherwise the base color of its bound material (the tissue color the
