@@ -1,0 +1,28 @@
+{
+  "ns_cases_element_mm_dt_ms": [
+    [3.0, 7.5],
+    [2.0, 5.0],
+    [1.5, 3.75],
+    [1.0, 2.5]
+  ],
+  "lb_cases_spacing_mm_sound_m_s": [
+    [2.0, 20.0],
+    [1.5, 20.0],
+    [1.25, 20.0],
+    [1.0, 20.0],
+    [0.75, 20.0],
+    [0.5, 20.0],
+    [1.0, 40.0],
+    [1.0, 80.0]
+  ],
+  "lb_ladder_sound_speed_m_s": 20.0,
+  "fitted_quantities": {
+    "systolic": "root_systolic_mmhg",
+    "diastolic": "root_diastolic_mmhg",
+    "mean": "root_mean_mmhg",
+    "pulse": "root_pulse_pressure_mmhg",
+    "drop": "root_to_distal_max_mmhg"
+  },
+  "error_quantities": ["systolic", "pulse", "drop"],
+  "target_errors_mmhg": [2.0, 1.0, 0.5, 0.25, 0.15]
+}
