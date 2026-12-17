@@ -26,11 +26,25 @@ wall) and 21 (moving wall) against the lattice Boltzmann (LB) of Tutorials
 
    - *at the tutorial defaults*, each solver as its tutorial runs it;
    - *at matched agreement*, LB on the coarsest lattice whose root pressures
-     and flow shares reproduce the NS reference within
+     and flow shares reproduce Tutorial 20's NS result within
      :data:`MATCH_TOLERANCES`.  This tutorial runs the rigid LB model on
      the coarser lattices of :data:`LATTICE_LADDER_MM` to find it; the
      moving-wall pair is compared at the defaults only, since a coupled LB
      run takes most of an hour.
+
+   Matched agreement is not matched accuracy: Tutorial 20's 2 mm mesh is
+   itself about 0.3 mmHg from the converged NS root pressures.  A
+   refinement study on this aorta (rigid walls; NS elements of 3, 2, 1.5
+   and 1 mm with the time step refined with them, LB lattices from 2 to
+   0.5 mm; errors in systolic pressure, pulse pressure and the largest
+   root-to-distal drop against the NS solution extrapolated to zero element
+   size and time step) found LB faster only for loose targets.  For errors
+   up to 2 mmHg LB took 1.7 s per beat and NS 4.0 s; at 1 mmHg LB took
+   5.3 s and NS 4.0 s; at 0.5 mmHg LB took 70.6 s and NS 12.0 s.  Below
+   about 0.4 mmHg LB does not get there: at its default 20 m/s sound speed
+   its systolic and pulse pressures converge about 0.4 mmHg below the NS
+   limit, and a faster sound brings tau closer to 1/2 and raises the error
+   on a given lattice.  At each target LB held 8 to 22 times less GPU memory.
 
 Timings are comparable only on one GPU with nothing else running on it:
 run Tutorials 20-23 and this one on the same machine.  The summary records
@@ -500,7 +514,8 @@ if __name__ == "__main__":
             values["end_to_end"],
         )
     logger.log_info(
-        "Rigid LB matching NS within %s: %s mm lattice, %s",
+        "Rigid LB agreeing with Tutorial 20 within %s (agreement, not accuracy): "
+        "%s mm lattice, %s",
         MATCH_TOLERANCES,
         matched,
         summary["speedup_lb_over_ns"]["matched_agreement"]["rigid"],

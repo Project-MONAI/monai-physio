@@ -2454,8 +2454,9 @@ What it does
    of warm-up) and the GPU memory it held. The LB-over-NS speedup is
    reported at the tutorial defaults and, for the rigid pair, at matched
    agreement: the coarsest LB lattice whose root pressures and flow shares
-   reproduce the NS reference within 1 mmHg and 1 percentage point. NS is
-   the reference of the differences, but neither solver is converged. In a
+   reproduce Tutorial 20's NS result within 1 mmHg and 1 percentage point.
+   NS is the reference of the differences, but neither solver is
+   converged, so matched agreement is not matched accuracy. In a
    reference run on an NVIDIA RTX PRO 6000 Blackwell (Max-Q workstation
    edition), with rigid walls the LB root pressures were within 0.7 mmHg of
    the NS ones (1.3 mmHg RMS over the beat) and the flow shares within 0.1
@@ -2463,11 +2464,22 @@ What it does
    mmHg RMS) and 0.2 percentage points, and the wall displacement at peak
    inflow within 4.5% RMS. Every model's beat volume balance closed within
    0.14%. Per simulated beat, rigid NS took 12.0 s and LB 5.2 s (2.3 times
-   faster), or 2.4 s on the 1.25 mm lattice that matches NS within the
+   faster), or 2.4 s on the 1.25 mm lattice that agrees with NS within the
    tolerances (4.9 times); with moving walls NS took 787 s and LB 643 s
    (1.2 times), because the wall solve that both share takes 92% of the LB
    time. The rigid solvers held 4.3 and 0.13 GB of GPU memory, the
    moving-wall ones 21.1 and 12.0 GB.
+
+   At matched accuracy the comparison changes. A rigid-wall refinement
+   study on this aorta (NS elements of 3 to 1 mm with the time step refined
+   with them, LB lattices of 2 to 0.5 mm) measured the errors in systolic
+   pressure, pulse pressure and the largest root-to-distal drop against the
+   NS solution extrapolated to zero element size and time step. For errors
+   up to 2 mmHg, LB took 1.7 s per beat and NS 4.0 s. At 1 mmHg, LB took
+   5.3 s and NS 4.0 s. At 0.5 mmHg, LB took 70.6 s and NS 12.0 s. Below
+   about 0.4 mmHg the lattice does not get there: at the default 20 m/s
+   sound speed, LB's systolic and pulse pressures converge about 0.4 mmHg
+   below the NS limit. At each target LB held 8 to 22 times less GPU memory.
 
 Run
    .. code-block:: bash
