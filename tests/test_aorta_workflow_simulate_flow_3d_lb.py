@@ -98,8 +98,8 @@ def test_calibration_counts_the_lattice_compliance(arch_result: dict[str, Any]) 
 
     The compliance of the 0.5 mm lattice is that of the lumen volume at the
     lattice sound speed; the outlets calibrated behind it are less compliant
-    than those of a rigid model, by a few lattice compliances (the fit moves
-    the resistance too).
+    than those of a rigid model stepped the same way, every lattice step, by
+    a few lattice compliances (the fit moves the resistance too).
     """
     run = arch_result["run"]
     lattice = arch_result["lattice"]
@@ -109,7 +109,12 @@ def test_calibration_counts_the_lattice_compliance(arch_result: dict[str, Any]) 
     assert run["lattice_compliance_m3_pa"] == pytest.approx(
         volume / (flow_parameters.density_kg_m3 * run["sound_speed_m_s"] ** 2)
     )
-    rigid = AortaProcessFlow().calibrated(AortaFlowParameters(), *arch_inflow(), DT_S)
+    rigid = AortaProcessFlow().calibrated(
+        AortaFlowParameters(),
+        *arch_inflow(),
+        DT_S,
+        substeps=run["lattice_steps_per_step"],
+    )
     assert (
         flow_parameters.total_compliance_m3_pa
         < rigid.total_compliance_m3_pa

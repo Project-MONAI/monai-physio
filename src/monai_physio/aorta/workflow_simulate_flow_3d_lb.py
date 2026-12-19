@@ -14,7 +14,10 @@ wall does not move; the results have the same series and summary, so
 The lattice is weakly compressible: its blood stores ``V / (rho c^2)`` per
 pascal (``V`` the lumen volume, ``c`` the artificial sound speed), which acts
 like an elastic wall in front of the outlets, so the outlet calibration
-counts it as wall compliance and the outlets keep the rest.
+counts it as wall compliance and the outlets keep the rest. The calibration
+also steps the outlets every lattice step, with the inflow ramped over the
+lattice steps of each time step, as the solver does, so the fit does not
+depend on the series interval.
 
 The solver needs a CUDA GPU.
 
@@ -259,14 +262,23 @@ class AortaWorkflowSimulateFlow3DLB(AortaWorkflowSimulateFlow3DBase):
         sound speed at *dt_s*.
         """
         spacing_m = self.spacing_mm * 1e-3
-        substeps = WarpFlowLB.lattice_substeps(dt_s, spacing_m, self.sound_speed_m_s)
-        sound_speed = spacing_m * substeps / (np.sqrt(3) * dt_s)
+        sound_speed = spacing_m * self.lattice_substeps(dt_s) / (np.sqrt(3) * dt_s)
         corners = (domain["surface_points_mm"] * 1e-3)[domain["surface_faces"]]
         volume = abs(
             np.einsum("ij,ij->", corners[:, 0], np.cross(corners[:, 1], corners[:, 2]))
             / 6
         )
         return float(volume / (density_kg_m3 * sound_speed**2))
+
+    def lattice_substeps(self, dt_s: float) -> int:
+        """Return the lattice steps per time step *dt_s*.
+
+        See :meth:`WarpFlowLB.lattice_substeps`; the outlets advance every
+        lattice step, and the outlet calibration steps them so too.
+        """
+        return WarpFlowLB.lattice_substeps(
+            dt_s, self.spacing_mm * 1e-3, self.sound_speed_m_s
+        )
 
     def _build_stepper(
         self,
@@ -287,7 +299,11 @@ class AortaWorkflowSimulateFlow3DLB(AortaWorkflowSimulateFlow3DBase):
             domain, dt_s, self.flow_parameters.density_kg_m3
         )
         flow_parameters = self._calibrate(
-            *inflow, dt_s, calibrate_outlets, wall_compliance_m3_pa=compliance
+            *inflow,
+            dt_s,
+            calibrate_outlets,
+            wall_compliance_m3_pa=compliance,
+            substeps=self.lattice_substeps(dt_s),
         )
         solver = self._lattice(
             domain, geometry["ports"], outlets, flow_parameters, dt_s

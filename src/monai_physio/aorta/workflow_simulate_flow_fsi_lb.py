@@ -306,6 +306,7 @@ class AortaWorkflowSimulateFlowFSILB(
                 dt_s,
                 calibrate_outlets,
                 wall_compliance_m3_pa=wall_compliance + lattice_compliance,
+                substeps=self.lattice_substeps(dt_s),
             )
             solver = self._lattice(
                 domain,
