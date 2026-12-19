@@ -1830,6 +1830,9 @@ def test_tetrahedra_arrays_and_boundary_faces() -> None:
     )
     array_points, tetrahedra = ProcessVolumetricMesh.tetrahedra_arrays(grid)
     np.testing.assert_array_equal(tetrahedra, [[0, 1, 2, 3], [1, 2, 3, 4]])
+    # A view would keep the grid's VTK points array alive with the result,
+    # which VTK debug builds (3D Slicer's) report as a leak at exit.
+    assert not np.shares_memory(array_points, grid.points)
     corners = array_points[tetrahedra]
     assert np.all(np.linalg.det(corners[:, 1:] - corners[:, :1]) > 0)
 
