@@ -1,17 +1,21 @@
-"""Settings panels and the scalar bar of the Newton viewer window.
+"""Panels and the scalar bar of the Newton viewer window.
 
 Each function draws with the Dear ImGui module the viewer passes to its UI
 callbacks and changes a visualizer only through its setters, so the
-visualizers stay independent of the window.
+visualizers stay independent of the window. A panel is a collapsing header;
+the scene, flow and time panels start open, the others closed.
 """
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Sequence
+from typing import Any, Optional
 
 import numpy as np
 from matplotlib import colormaps
 
+from .process_cutting_plane import ProcessCuttingPlane
+from .viewer_base import ViewerBase
 from .visualize_flow_usd import VisualizeFlowUSD
 from .visualize_usd import USD_COLOR, VisualizeUSD
 
@@ -35,31 +39,144 @@ COLORMAPS = (
 _BAR_STEPS, _BAR_WIDTH, _BAR_HEIGHT, _BAR_MARGIN = 64, 18.0, 240.0, 90.0
 _BAR_PITCH = 130.0
 
+#: Slowest and fastest playback rate offered, as multiples of the saved motion.
+_RATES = (0.1, 10.0)
 
-def motion_panel(
-    imgui: Any, layer: VisualizeUSD, title: str = "Motion settings"
-) -> None:
-    """Choose what colors the surfaces of a USD layer, and how motion is shown.
+#: Credit and links of the about panel.
+CREDIT = "Developed by NVIDIA and Stephen Aylward."
+LINKS = (
+    ("Source code (GitHub)", "https://github.com/Project-MONAI/monai-physio"),
+    ("Documentation", "https://project-monai.github.io/monai-physio/"),
+    (
+        "Report a bug (issues)",
+        "https://github.com/Project-MONAI/monai-physio/issues",
+    ),
+    (
+        "Request a feature (discussions)",
+        "https://github.com/Project-MONAI/monai-physio/discussions",
+    ),
+)
 
-    Offers the layer's fields (its USD color first), and for a field the
-    surface to color, the colormap and the range mode with its values. For a
-    layer with moving surfaces it also offers the ghost of the reference
-    frame, displacement arrows and the amplification of the motion. The
-    opacity applies to every surface of the layer.
+#: Mouse and keyboard controls listed in the view panel.
+CONTROLS = (
+    "Left drag: rotate",
+    "Shift+left drag or middle drag: pan",
+    "Right drag or wheel: zoom",
+    "Ctrl+left click: plot the value at a point",
+    "Space: put the light at the camera",
+    "H: hide or show the panels",
+)
+
+
+def _header(imgui: Any, title: str, opened: bool) -> bool:
+    """Draw a panel's header, open or closed when first shown."""
+    imgui.set_next_item_open(opened, imgui.Cond_.once.value)
+    return bool(imgui.collapsing_header(title))
+
+
+def scene_panel(
+    imgui: Any,
+    layers: Sequence[VisualizeUSD],
+    selection: tuple[int, Optional[str]],
+    title: str = "Scene",
+) -> tuple[int, Optional[str]]:
+    """Show the surfaces of the USD layers as a tree and edit the selected one.
+
+    The tree lists each file and, under it, its surfaces; a checkbox shows or
+    hides each. Below the tree are the controls of the selected file or
+    surface: the value that colors it (its USD color first) with the colormap
+    and the range mode, and its opacity. A layer colors by one value at a
+    time: choosing a value for a surface leaves the other surfaces of its
+    file in their USD color. A file with moving surfaces also offers the
+    ghost of the reference frame, displacement arrows and the amplification
+    of the motion, which apply to the whole file.
+
+    Args:
+        imgui: The Dear ImGui module of the viewer.
+        layers: The USD layers of the viewer.
+        selection: Index of the selected layer, and the prim path of the
+            selected surface or ``None`` for the whole file.
+        title: Header of the panel.
+
+    Returns:
+        The selection, changed if a row of the tree was clicked.
     """
-    if not imgui.collapsing_header(title):
-        return
+    if not _header(imgui, title, True):
+        return selection
     imgui.push_id(title)
     try:
-        _color_controls(imgui, layer)
-        shown = 1.0 if layer.opacity is None else layer.opacity
-        changed, opacity = imgui.slider_float("opacity", shown, 0.0, 1.0)
+        selection = _scene_tree(imgui, layers, selection)
+        layer, surface = layers[selection[0]], selection[1]
+        imgui.separator()
+        _color_controls(imgui, layer, surface)
+        changed, opacity = imgui.slider_float(
+            "opacity", layer.shown_opacity(surface), 0.0, 1.0
+        )
         if changed:
-            layer.set_opacity(opacity)
+            layer.set_opacity(opacity, surface)
         if layer.moves():
             _motion_controls(imgui, layer)
     finally:
         imgui.pop_id()
+    return selection
+
+
+def surface_labels(names: Sequence[str]) -> list[str]:
+    """Prim paths without the leading part that all of them share."""
+    parts = [name.strip("/").split("/") for name in names]
+    shared = 0
+    while (
+        all(len(part) > shared + 1 for part in parts)
+        and len({part[shared] for part in parts}) == 1
+    ):
+        shared += 1
+    return ["/".join(part[shared:]) for part in parts]
+
+
+def _tree_row(
+    imgui: Any, layer: VisualizeUSD, surface: Optional[str], label: str, flags: int
+) -> tuple[bool, bool]:
+    """Draw the visibility checkbox and the tree row of a file or a surface.
+
+    Returns:
+        Whether the row is open, and whether it was clicked.
+    """
+    changed, visible = imgui.checkbox(f"##visible{surface}", layer.is_visible(surface))
+    if changed:
+        layer.set_visible(visible, surface)
+    imgui.same_line()
+    opened = imgui.tree_node_ex(f"{label}##{surface}", flags)
+    return bool(opened), bool(imgui.is_item_clicked())
+
+
+def _scene_tree(
+    imgui: Any, layers: Sequence[VisualizeUSD], selection: tuple[int, Optional[str]]
+) -> tuple[int, Optional[str]]:
+    """Draw a row per file with a row per surface under it; return the clicked row."""
+    flags = imgui.TreeNodeFlags_
+    row = flags.span_avail_width.value
+    group = row | flags.default_open.value | flags.open_on_arrow.value
+    leaf = row | flags.leaf.value | flags.no_tree_push_on_open.value
+    picked = selection
+    for index, layer in enumerate(layers):
+
+        def chosen(surface: Optional[str], index: int = index) -> int:
+            return int(flags.selected.value) if selection == (index, surface) else 0
+
+        imgui.push_id(str(index))
+        opened, clicked = _tree_row(
+            imgui, layer, None, layer.path.name, group | chosen(None)
+        )
+        if clicked:
+            picked = (index, None)
+        if opened:
+            names = layer.surfaces()
+            for surface, label in zip(names, surface_labels(names)):
+                if _tree_row(imgui, layer, surface, label, leaf | chosen(surface))[1]:
+                    picked = (index, surface)
+            imgui.tree_pop()
+        imgui.pop_id()
+    return picked
 
 
 def _motion_controls(imgui: Any, layer: VisualizeUSD) -> None:
@@ -84,21 +201,23 @@ def _motion_controls(imgui: Any, layer: VisualizeUSD) -> None:
         layer.set_amplification(factor)
 
 
-def _color_controls(imgui: Any, layer: VisualizeUSD) -> None:
-    names = list(layer.fields)
+def _color_controls(imgui: Any, layer: VisualizeUSD, surface: Optional[str]) -> None:
+    """The value that colors the selected surface (or file), and how."""
+    names = [
+        name
+        for name in layer.fields
+        if name == USD_COLOR or surface is None or surface in layer.surfaces(name)
+    ]
+    colored = layer.field in names and layer.surface in (None, surface)
+    shown = layer.field if surface is None or colored else USD_COLOR
     changed, picked = imgui.combo(
-        "color by", names.index(layer.field), [layer.fields[name][0] for name in names]
+        "color by", names.index(shown), [layer.fields[name][0] for name in names]
     )
-    if changed:
-        layer.set_field(names[picked])
-    if layer.field == USD_COLOR:
+    if changed and names[picked] != shown:
+        shown = names[picked]
+        layer.set_field(shown, None if shown == USD_COLOR else surface)
+    if shown == USD_COLOR:
         return
-    surfaces = layer.surfaces(layer.field)
-    if len(surfaces) > 1:
-        current = 0 if layer.surface is None else surfaces.index(layer.surface) + 1
-        changed, picked = imgui.combo("surface", current, ["all surfaces", *surfaces])
-        if changed:
-            layer.set_field(layer.field, surfaces[picked - 1] if picked else None)
     maps = ["default", *COLORMAPS]
     if layer.colormap is not None and layer.colormap not in maps:
         maps.append(layer.colormap)
@@ -155,9 +274,7 @@ def _probe_curve(imgui: Any, layer: VisualizeUSD, limits: tuple[float, float]) -
         layer.clear_probe()
 
 
-def flow_panel(
-    imgui: Any, layer: VisualizeFlowUSD, title: str = "Flow settings"
-) -> bool:
+def flow_panel(imgui: Any, layer: VisualizeFlowUSD, title: str = "Flow") -> bool:
     """Choose how the velocity field of a flow layer is shown.
 
     Offers nothing, streamlines, arrows or particles, and for the chosen one
@@ -167,7 +284,7 @@ def flow_panel(
     Returns:
         Whether what is shown (the mode) was changed.
     """
-    if not imgui.collapsing_header(title):
+    if not _header(imgui, title, True):
         return False
     imgui.push_id(title)
     try:
@@ -224,6 +341,114 @@ def _flow_controls(imgui: Any, layer: VisualizeFlowUSD) -> None:
     changed, speed = imgui.input_float("max speed (m/s)", layer.speed_limits()[1])
     if changed and speed > 0.0:
         layer.set_speed_limit(speed)
+
+
+def time_panel(imgui: Any, viewer: ViewerBase, title: str = "Time") -> None:
+    """Scrub, play and step the clock of a viewer, like a music player.
+
+    Offers the time slider, buttons to skip to the start, step back a frame,
+    play or pause, step forward a frame and skip to the end, the loop
+    checkbox, and the playback rate as a multiple of the saved motion.
+    """
+    if not _header(imgui, title, True):
+        return
+    imgui.push_id(title)
+    try:
+        changed, time_s = imgui.slider_float(
+            "time (s)", viewer.time_s, viewer.start_s, viewer.end_s
+        )
+        if changed:
+            viewer.set_time(time_s)
+        if imgui.button("|<"):
+            viewer.set_time(viewer.start_s)
+        imgui.same_line()
+        if imgui.button("<"):
+            viewer.step_frame(-1)
+        imgui.same_line()
+        if imgui.button("pause" if viewer.playing else "play"):
+            viewer.set_playing(not viewer.playing)
+        imgui.same_line()
+        if imgui.button(">"):
+            viewer.step_frame(1)
+        imgui.same_line()
+        if imgui.button(">|"):
+            viewer.set_time(viewer.end_s)
+        changed, loop = imgui.checkbox("loop", viewer.loop)
+        if changed:
+            viewer.set_loop(loop)
+        changed, rate = imgui.slider_float(
+            "rate (x)",
+            viewer.rate,
+            *_RATES,
+            "%.2f",
+            imgui.SliderFlags_.logarithmic.value,
+        )
+        if changed and rate > 0.0:
+            viewer.set_rate(rate)
+    finally:
+        imgui.pop_id()
+
+
+def cutting_panel(
+    imgui: Any, plane: ProcessCuttingPlane, title: str = "Cutting plane"
+) -> None:
+    """Enable the cutting plane, move, turn and flip it, and show or hide its square."""
+    if not _header(imgui, title, False):
+        return
+    imgui.push_id(title)
+    try:
+        _, plane.enabled = imgui.checkbox("enabled", plane.enabled)
+        if not plane.enabled:
+            return
+        _, plane.show_plane = imgui.checkbox("show plane", plane.show_plane)
+        for axis in ("x", "y", "z"):
+            if imgui.button(axis.upper()):
+                plane.set_axis(axis)
+            imgui.same_line()
+        imgui.new_line()
+        reach = plane.radius
+        _, plane.offset = imgui.slider_float("offset (m)", plane.offset, -reach, reach)
+        _, plane.azimuth = imgui.slider_float("azimuth", plane.azimuth, -180.0, 180.0)
+        _, plane.elevation = imgui.slider_float(
+            "elevation", plane.elevation, -90.0, 90.0
+        )
+        _, plane.flipped = imgui.checkbox("flip", plane.flipped)
+    finally:
+        imgui.pop_id()
+
+
+def view_panel(
+    imgui: Any, cameras: Sequence[str], title: str = "View"
+) -> Optional[str]:
+    """Offer a button per named viewpoint and list the mouse and key controls.
+
+    Returns:
+        The name of the viewpoint whose button was pressed, else ``None``.
+    """
+    if not _header(imgui, title, False):
+        return None
+    imgui.push_id(title)
+    try:
+        picked = None
+        for name in cameras:
+            if imgui.button(name):
+                picked = name
+        imgui.separator()
+        for line in CONTROLS:
+            imgui.text(line)
+        return picked
+    finally:
+        imgui.pop_id()
+
+
+def about_panel(imgui: Any, title: str = "About") -> None:
+    """Name the developers and link to the source, documentation, issues and
+    discussions of MONAI-Physio."""
+    if not _header(imgui, title, False):
+        return
+    imgui.text(CREDIT)
+    for label, url in LINKS:
+        imgui.text_link_open_url(label, url)
 
 
 def scalar_bar(

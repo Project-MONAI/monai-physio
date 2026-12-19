@@ -7,7 +7,8 @@ space and metres, to a viewer.
 
 By default a surface has its USD color: the first ``displayColor`` value, else
 the base color of the bound material; opacity is the first ``displayOpacity``
-value. :meth:`VisualizeUSD.set_field` colors surfaces by a value instead,
+value. :meth:`VisualizeUSD.set_visible` and :meth:`VisualizeUSD.set_opacity`
+hide a surface or change its opacity. :meth:`VisualizeUSD.set_field` colors surfaces by a value instead,
 through a colormap over a range chosen with :meth:`VisualizeUSD.set_range`.
 The values are the numeric primvars of the file and, derived from the points
 of the surfaces alone: mean curvature and, for surfaces that move,
@@ -128,6 +129,10 @@ class _Mesh:
         self.opacity = (
             float(opacities[0]) if opacities is not None and len(opacities) else None
         )
+        #: Whether the mesh is drawn, and the opacity chosen in the viewer
+        #: (``None`` keeps the USD opacity).
+        self.visible = True
+        self.chosen_opacity: Optional[float] = None
         self.fields = self._find_fields()
         #: Whether the points change over time, which strain and motion need.
         self.moving = len(self.points.GetTimeSamples()) > 1
@@ -269,6 +274,7 @@ class VisualizeUSD(VisualizeBase):
         self.stage = Usd.Stage.Open(str(path))
         if self.stage is None:
             raise ValueError(f"Cannot open USD stage: {path}")
+        self.path = Path(path)
         self.meshes = [
             _Mesh(prim)
             for prim in self.stage.Traverse()
@@ -299,8 +305,6 @@ class VisualizeUSD(VisualizeBase):
         self.arrows_visible = False
         self.arrow_count = 500
         self.amplification = 1.0
-        #: Opacity of every surface; ``None`` keeps each surface's USD opacity.
-        self.opacity: Optional[float] = None
         #: The one surface colored by the field; ``None`` colors every surface
         #: that carries it.
         self.surface: Optional[str] = None
@@ -379,9 +383,49 @@ class VisualizeUSD(VisualizeBase):
             mesh.name: self._mesh_points(mesh, index, cache) for mesh in self.meshes
         }
 
-    def surfaces(self, field: str) -> list[str]:
-        """Names (prim paths) of the surfaces that carry a field."""
-        return [mesh.name for mesh in self.meshes if mesh.has(field)]
+    def surfaces(self, field: Optional[str] = None) -> list[str]:
+        """Names (prim paths) of the surfaces, or of those that carry a field."""
+        return [mesh.name for mesh in self.meshes if field is None or mesh.has(field)]
+
+    def _named(self, surface: Optional[str]) -> list[_Mesh]:
+        """The mesh of a surface name, or every mesh for ``None``."""
+        if surface is None:
+            return self.meshes
+        meshes = [mesh for mesh in self.meshes if mesh.name == surface]
+        if not meshes:
+            raise ValueError(f"Unknown surface: {surface}")
+        return meshes
+
+    def set_visible(self, visible: bool, surface: Optional[str] = None) -> None:
+        """Show or hide one surface, or every surface when none is named."""
+        for mesh in self._named(surface):
+            mesh.visible = bool(visible)
+
+    def is_visible(self, surface: Optional[str] = None) -> bool:
+        """Whether a surface is shown, or any surface when none is named."""
+        return any(mesh.visible for mesh in self._named(surface))
+
+    def shown_opacity(self, surface: Optional[str] = None) -> float:
+        """The opacity a surface is drawn with (of the first surface when
+        none is named): the chosen one, else that of the USD file, else 1."""
+        opacity = self._opacity(self._named(surface)[0])
+        return 1.0 if opacity is None else opacity
+
+    @staticmethod
+    def _opacity(mesh: _Mesh) -> Optional[float]:
+        """The chosen opacity of a mesh, else its USD opacity (``None`` if none)."""
+        return mesh.opacity if mesh.chosen_opacity is None else mesh.chosen_opacity
+
+    def _shown(self, mesh: _Mesh) -> bool:
+        """Whether a mesh is drawn: visible and not fully transparent."""
+        opacity = self._opacity(mesh)
+        return mesh.visible and (opacity is None or opacity > 0.0)
+
+    def shows_field(self) -> bool:
+        """Whether a drawn surface is colored by a field, not its USD color."""
+        return self.field != USD_COLOR and any(
+            self._shown(mesh) for mesh in self._colored(self.field)
+        )
 
     def set_reference_frame(self, index: int) -> None:
         """Measure displacement and strain from this frame (the first by default)."""
@@ -420,13 +464,16 @@ class VisualizeUSD(VisualizeBase):
             raise ValueError("amplification must not be negative")
         self.amplification = float(factor)
 
-    def set_opacity(self, opacity: Optional[float]) -> None:
-        """Draw every surface with this opacity (0 to 1), for example to see
-        a flow inside; 0 hides the surfaces and ``None`` returns to the
-        opacity of the USD file."""
+    def set_opacity(
+        self, opacity: Optional[float], surface: Optional[str] = None
+    ) -> None:
+        """Draw a surface with this opacity (0 to 1), for example to see a
+        flow inside; 0 hides it and ``None`` returns to the opacity of the USD
+        file. Every surface is changed when none is named."""
         if opacity is not None and not 0.0 <= opacity <= 1.0:
             raise ValueError("opacity must be between 0 and 1")
-        self.opacity = opacity
+        for mesh in self._named(surface):
+            mesh.chosen_opacity = opacity
 
     def _reference_points(self, mesh: _Mesh) -> NDArray[np.float64]:
         """World points [m] of a mesh at the reference frame."""
@@ -462,13 +509,15 @@ class VisualizeUSD(VisualizeBase):
             reach: Distance [m] along the ray after which hits are ignored.
 
         Returns:
-            Whether a surface was hit. A hit sets ``probe`` to the surface,
-            the corner of the hit triangle nearest the hit, and the triangle;
-            a miss leaves it unchanged.
+            Whether a drawn surface was hit. A hit sets ``probe`` to the
+            surface, the corner of the hit triangle nearest the hit, and the
+            triangle; a miss leaves it unchanged.
         """
         best = float(reach)
         hit = None
         for mesh in self.meshes:
+            if not self._shown(mesh):
+                continue
             points = self._amplified(
                 mesh, self._mesh_points(mesh, self.index).astype(np.float32)
             ).astype(np.float64)
@@ -541,7 +590,7 @@ class VisualizeUSD(VisualizeBase):
                 color=_GHOST_COLOR,
                 opacity=_GHOST_OPACITY,
                 dynamic=True,
-                hidden=not self.ghost_visible,
+                hidden=not (self.ghost_visible and mesh.visible),
             )
         if self.arrows_visible or mesh.arrows_shown:
             mesh.arrows_shown = True
@@ -553,7 +602,7 @@ class VisualizeUSD(VisualizeBase):
                 wp.array(positions[picks], dtype=wp.vec3),
                 _ARROW_COLOR,
                 width=_ARROW_RADIUS * self._size,
-                hidden=not self.arrows_visible,
+                hidden=not (self.arrows_visible and mesh.visible),
             )
         return positions
 
@@ -745,8 +794,8 @@ class VisualizeUSD(VisualizeBase):
                     _PROBE_RADIUS * self._size,
                     _PROBE_COLOR,
                 )
-            opacity = mesh.opacity if self.opacity is None else self.opacity
-            shown = opacity is None or opacity > 0.0
+            opacity = self._opacity(mesh)
+            shown = self._shown(mesh)
             scalars = None
             if mesh.name in colored:
                 values = self._field_values(mesh, self.field, self.index)

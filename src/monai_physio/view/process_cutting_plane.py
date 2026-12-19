@@ -378,7 +378,7 @@ class CuttingTarget:
             wp.array(points, dtype=wp.vec3, device=device),
             wp.array(indices, dtype=wp.int32, device=device),
             color=(0.25, 0.6, 1.0),
-            opacity=0.25,
+            opacity=0.5,
             dynamic=True,
             hidden=not (self.plane.enabled and self.plane.show_plane),
             backface_culling=False,

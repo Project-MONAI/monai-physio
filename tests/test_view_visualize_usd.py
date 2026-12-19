@@ -622,3 +622,37 @@ def test_opacity_overrides_the_usd_opacity_and_zero_hides(stage_path: Path) -> N
     )
     with pytest.raises(ValueError):
         visualize.set_opacity(1.5)
+
+
+def test_one_surface_can_be_hidden_or_given_its_own_opacity(stage_path: Path) -> None:
+    visualize = VisualizeUSD(stage_path)
+    assert visualize.surfaces() == ["/World/quad", "/World/tri"]
+    assert (visualize.shown_opacity("/World/quad"), visualize.shown_opacity()) == (
+        0.5,
+        0.5,
+    )
+    assert visualize.shown_opacity("/World/tri") == 1.0
+    visualize.set_opacity(0.3, "/World/tri")
+    visualize.set_visible(False, "/World/quad")
+    meshes = _draw(visualize)
+    assert meshes["/World/tri"]["opacity"] == 0.3 and not meshes["/World/tri"]["hidden"]
+    assert meshes["/World/quad"]["opacity"] == 0.5 and meshes["/World/quad"]["hidden"]
+    assert visualize.is_visible() and not visualize.is_visible("/World/quad")
+    visualize.set_visible(False)
+    assert not visualize.is_visible()
+    assert all(mesh["hidden"] for mesh in _draw(visualize).values())
+    with pytest.raises(ValueError):
+        visualize.set_visible(True, "/World/none")
+
+
+def test_a_hidden_surface_is_not_probed_and_shows_no_field(field_path: Path) -> None:
+    visualize = VisualizeUSD(field_path)
+    assert not visualize.shows_field()
+    field = next(name for name in visualize.fields if name != "usd color")
+    visualize.set_field(field)
+    assert visualize.shows_field()
+    visualize.set_visible(False)
+    assert not visualize.shows_field()
+    lower, upper = visualize.bounds()
+    origin = (lower + upper) / 2.0 + np.array([0.0, 0.0, 10.0])
+    assert not visualize.pick(origin, np.array([0.0, 0.0, -1.0]))

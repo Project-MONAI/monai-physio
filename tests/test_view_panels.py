@@ -1,4 +1,4 @@
-"""Tests of the viewer's settings panels, driven by a scripted stand-in for ImGui."""
+"""Tests of the viewer's panels, driven by a scripted stand-in for ImGui."""
 
 from __future__ import annotations
 
@@ -9,7 +9,21 @@ import numpy as np
 import pytest
 from pxr import Sdf, Usd, UsdGeom
 
-from monai_physio.view.panels import COLORMAPS, flow_panel, motion_panel, scalar_bar
+from monai_physio.view.panels import (
+    COLORMAPS,
+    CREDIT,
+    LINKS,
+    about_panel,
+    cutting_panel,
+    flow_panel,
+    scalar_bar,
+    scene_panel,
+    surface_labels,
+    time_panel,
+    view_panel,
+)
+from monai_physio.view.process_cutting_plane import ProcessCuttingPlane
+from monai_physio.view.viewer_base import ViewerBase
 from monai_physio.view.visualize_flow_usd import VisualizeFlowUSD
 from monai_physio.view.visualize_usd import USD_COLOR, VisualizeUSD
 from tests.test_view_visualize_flow_usd import write_flow_stage
@@ -25,18 +39,60 @@ class _Imgui:
             self.values = values
             self.x, self.y = values[0], values[1]
 
+    class _Flag:
+        """Every flag name gives a distinct bit, like ImGui's flag enums."""
+
+        def __init__(self) -> None:
+            self.bits: dict[str, int] = {}
+
+        def __getattr__(self, name: str) -> Any:
+            bit = self.bits.setdefault(name, 1 << len(self.bits))
+            return type("Bit", (), {"value": bit})
+
     ImVec2 = ImVec4 = _Vector
 
-    def __init__(self, **picks: Any) -> None:
+    def __init__(
+        self, clicked: str = "", closed: tuple[str, ...] = (), **picks: Any
+    ) -> None:
         self.picks = picks
+        #: The tree row that is clicked, and the headers that are closed.
+        self.clicked, self.closed = clicked, closed
+        self.Cond_ = self.TreeNodeFlags_ = self.SliderFlags_ = self._Flag()
+        self.headers: dict[str, bool] = {}
+        self.rows: list[tuple[str, bool]] = []
+        self.links: list[tuple[str, str]] = []
+        self.pops = 0
         self.labels: list[str] = []
         self.rectangles = 0
         self.texts: list[str] = []
         self.plots: list[tuple[Any, str]] = []
         self.lefts: list[float] = []
 
+    def set_next_item_open(self, opened: bool, condition: int) -> None:
+        self._opened = opened
+
     def collapsing_header(self, title: str) -> bool:
+        self.headers[title] = self._opened
+        return title not in self.closed
+
+    def tree_node_ex(self, label: str, flags: int) -> bool:
+        selected = bool(flags & self.TreeNodeFlags_.selected.value)
+        self.rows.append((label.split("##")[0], selected))
+        self._row = label
         return True
+
+    def is_item_clicked(self) -> bool:
+        return self._row.split("##")[1] == self.clicked
+
+    def tree_pop(self) -> None:
+        self.pops += 1
+
+    def same_line(self) -> None: ...
+
+    def new_line(self) -> None: ...
+
+    def text_link_open_url(self, label: str, url: str) -> None:
+        self.links.append((label, url))
 
     def push_id(self, name: str) -> None: ...
 
@@ -53,7 +109,7 @@ class _Imgui:
         return changed, items.index(value) if changed else current
 
     def slider_float(
-        self, label: str, value: float, low: float, high: float
+        self, label: str, value: float, low: float, high: float, *options: Any
     ) -> tuple[bool, float]:
         return self._widget(label, value)
 
@@ -129,37 +185,92 @@ def layer(tmp_path: Path) -> VisualizeUSD:
     return VisualizeUSD(path)
 
 
+def _scene(imgui: _Imgui, layer: VisualizeUSD, surface: Any = None) -> Any:
+    """Draw the scene panel of one layer with a surface (or the file) selected."""
+    return scene_panel(imgui, [layer], (0, surface))
+
+
+def _widgets(imgui: _Imgui) -> list[str]:
+    """Labels of the widgets drawn, without the visibility checkboxes of the tree."""
+    return [label for label in imgui.labels if not label.startswith("##visible")]
+
+
 def test_usd_color_offers_only_the_field_choice(layer: VisualizeUSD) -> None:
     imgui = _Imgui()
-    motion_panel(imgui, layer)
-    assert imgui.labels == ["color by", "opacity"]
+    _scene(imgui, layer)
+    assert _widgets(imgui) == ["color by", "opacity"]
     assert layer.field == USD_COLOR
 
 
-def test_the_panel_sets_field_surface_colormap_and_range(layer: VisualizeUSD) -> None:
+def test_the_tree_lists_the_file_and_its_surfaces_and_selects_the_clicked_row(
+    layer: VisualizeUSD,
+) -> None:
+    imgui = _Imgui()
+    assert _scene(imgui, layer) == (0, None)
+    assert imgui.rows == [("panel.usda", True), ("a", False), ("b", False)]
+    assert imgui.pops == 1
+    imgui = _Imgui(clicked="/World/b")
+    assert _scene(imgui, layer) == (0, "/World/b")
+    imgui = _Imgui(clicked="None")
+    assert _scene(imgui, layer, "/World/b") == (0, None)
+    assert imgui.rows == [("panel.usda", False), ("a", False), ("b", True)]
+
+
+def test_surface_labels_drop_the_shared_leading_part() -> None:
+    assert surface_labels(["/World/heart/Mesh"]) == ["Mesh"]
+    assert surface_labels(["/World/a/Mesh", "/World/b/Mesh"]) == ["a/Mesh", "b/Mesh"]
+    assert surface_labels(["/World/a", "/World/a/b"]) == ["a", "a/b"]
+
+
+def test_the_tree_checkboxes_show_and_hide_a_surface_or_the_file(
+    layer: VisualizeUSD,
+) -> None:
+    _scene(_Imgui(**{"##visible/World/a": False}), layer)
+    assert not layer.is_visible("/World/a")
+    assert layer.is_visible("/World/b") and layer.is_visible()
+    _scene(_Imgui(**{"##visibleNone": False}), layer)
+    assert not layer.is_visible()
+    _scene(_Imgui(**{"##visibleNone": True}), layer)
+    assert layer.is_visible("/World/a") and layer.is_visible("/World/b")
+
+
+def test_the_panel_sets_field_colormap_and_range(layer: VisualizeUSD) -> None:
     """Each choice goes through the layer's setters; the range starts from the shown one."""
-    motion_panel(_Imgui(**{"color by": "Strain"}), layer)
-    assert layer.field == "Strain"
-    imgui = _Imgui(surface="/World/b", colormap="turbo")
-    motion_panel(imgui, layer)
-    assert imgui.labels == ["color by", "surface", "colormap", "range", "opacity"]
-    assert layer.surface == "/World/b"
+    _scene(_Imgui(**{"color by": "Strain"}), layer)
+    assert (layer.field, layer.surface) == ("Strain", None)
+    imgui = _Imgui(colormap="turbo")
+    _scene(imgui, layer)
+    assert _widgets(imgui) == ["color by", "colormap", "range", "opacity"]
     assert layer.colormap == "turbo"
     assert "turbo" in COLORMAPS
-    motion_panel(_Imgui(range="manual"), layer)
+    _scene(_Imgui(range="manual"), layer)
     assert layer.range_mode == "manual"
-    assert layer.manual_limits == pytest.approx((0.0, 2.0))
+    assert layer.manual_limits == pytest.approx((-3.0, 3.0))
     imgui = _Imgui(high=5.0)
-    motion_panel(imgui, layer)
-    assert imgui.labels[-3:] == ["low", "high", "opacity"]
-    assert layer.manual_limits == pytest.approx((0.0, 5.0))
-    motion_panel(_Imgui(low=9.0), layer)  # Not below the upper limit: ignored.
-    assert layer.manual_limits == pytest.approx((0.0, 5.0))
-    motion_panel(_Imgui(range="percentile"), layer)
-    motion_panel(_Imgui(percentile=95.0), layer)
+    _scene(imgui, layer)
+    assert _widgets(imgui)[-3:] == ["low", "high", "opacity"]
+    assert layer.manual_limits == pytest.approx((-3.0, 5.0))
+    _scene(_Imgui(low=9.0), layer)  # Not below the upper limit: ignored.
+    assert layer.manual_limits == pytest.approx((-3.0, 5.0))
+    _scene(_Imgui(range="percentile"), layer)
+    _scene(_Imgui(percentile=95.0), layer)
     assert layer.range_percentile == 95.0
-    motion_panel(_Imgui(surface="all surfaces", colormap="default"), layer)
-    assert (layer.surface, layer.colormap) == (None, None)
+    _scene(_Imgui(colormap="default"), layer)
+    assert layer.colormap is None
+
+
+def test_a_value_chosen_for_a_selected_surface_colors_only_that_surface(
+    layer: VisualizeUSD,
+) -> None:
+    _scene(_Imgui(**{"color by": "Strain"}), layer, "/World/b")
+    assert (layer.field, layer.surface) == ("Strain", "/World/b")
+    # The other surface keeps its USD color, and its controls say so.
+    imgui = _Imgui()
+    _scene(imgui, layer, "/World/a")
+    assert _widgets(imgui) == ["color by", "opacity"]
+    assert (layer.field, layer.surface) == ("Strain", "/World/b")
+    _scene(_Imgui(**{"color by": "USD color"}), layer, "/World/b")
+    assert layer.field == USD_COLOR
 
 
 def test_the_scalar_bar_shows_the_label_and_the_limits_inside_the_view() -> None:
@@ -198,9 +309,9 @@ def test_a_moving_layer_offers_the_motion_controls(tmp_path: Path) -> None:
         "amplification": 3.0,
     }
     imgui = _Imgui(**picks)
-    motion_panel(imgui, layer)
+    _scene(imgui, layer)
     # The arrow count appears once the arrows are on.
-    assert imgui.labels == [
+    assert _widgets(imgui) == [
         "color by",
         "opacity",
         "reference frame",
@@ -213,13 +324,13 @@ def test_a_moving_layer_offers_the_motion_controls(tmp_path: Path) -> None:
     assert layer.ghost_visible and layer.arrows_visible
     assert layer.amplification == 3.0
     imgui = _Imgui(arrows=50)
-    motion_panel(imgui, layer)
+    _scene(imgui, layer)
     assert layer.arrow_count == 50
 
 
 def test_a_static_layer_has_no_motion_controls(layer: VisualizeUSD) -> None:
     imgui = _Imgui()
-    motion_panel(imgui, layer)
+    _scene(imgui, layer)
     assert "reference frame" not in imgui.labels
 
 
@@ -229,13 +340,13 @@ def test_the_probe_curve_is_plotted_with_the_shown_frame_marked(
     """Without a probe the panel says how to set one; with one it plots the field."""
     layer.set_field("Strain")
     imgui = _Imgui()
-    motion_panel(imgui, layer)
+    _scene(imgui, layer)
     assert any("Ctrl+click" in text for text in imgui.texts)
     assert imgui.plots == []
     assert layer.pick(np.array([0.001, 0.001, 1.0]), np.array([0.0, 0.0, -1.0]))
     expected = layer.probe_values()
     imgui = _Imgui(**{"clear probe": True})
-    motion_panel(imgui, layer)
+    _scene(imgui, layer)
     ((values, overlay),) = imgui.plots
     np.testing.assert_allclose(values, expected)
     assert overlay == f"{values[0]:.4g}"
@@ -245,9 +356,12 @@ def test_the_probe_curve_is_plotted_with_the_shown_frame_marked(
 def test_the_opacity_slider_sets_the_opacity_of_the_surfaces(
     layer: VisualizeUSD,
 ) -> None:
-    assert layer.opacity is None
-    motion_panel(_Imgui(opacity=0.3), layer)
-    assert layer.opacity == pytest.approx(0.3)
+    assert layer.shown_opacity() == 1.0
+    _scene(_Imgui(opacity=0.3), layer, "/World/b")
+    assert layer.shown_opacity("/World/b") == pytest.approx(0.3)
+    assert layer.shown_opacity("/World/a") == 1.0
+    _scene(_Imgui(opacity=0.6), layer)
+    assert layer.shown_opacity("/World/a") == layer.shown_opacity("/World/b") == 0.6
 
 
 def test_the_flow_panel_offers_the_parameters_of_the_shown_mode(
@@ -295,3 +409,79 @@ def test_a_second_scalar_bar_is_drawn_to_the_left_of_the_first() -> None:
     scalar_bar(second, "speed", "turbo", (0.0, 1.0), (0.0, 0.0, 800.0, 600.0), 1)
     assert first.rectangles == second.rectangles > 0
     assert second.lefts[0] < first.lefts[0] - 100.0
+
+
+def test_the_time_panel_scrubs_plays_steps_and_sets_the_rate(
+    layer: VisualizeUSD,
+) -> None:
+    viewer = ViewerBase([layer])
+    viewer.end_s = 2.0  # The one-frame layer alone gives a clock without a span.
+    time_panel(_Imgui(**{"time (s)": 1.5, "play": True}), viewer)
+    assert viewer.time_s == 1.5 and viewer.playing
+    time_panel(_Imgui(**{"pause": True, "loop": False, "rate (x)": 0.25}), viewer)
+    assert not viewer.playing and not viewer.loop and viewer.rate == 0.25
+    time_panel(_Imgui(**{"|<": True}), viewer)
+    assert viewer.time_s == 0.0
+    time_panel(_Imgui(**{">|": True}), viewer)
+    assert viewer.time_s == 2.0
+    time_panel(_Imgui(**{"rate (x)": 0.0}), viewer)  # Not positive: ignored.
+    assert viewer.rate == 0.25
+
+
+def test_the_cutting_panel_offers_its_controls_once_enabled() -> None:
+    plane = ProcessCuttingPlane()
+    imgui = _Imgui()
+    cutting_panel(imgui, plane)
+    assert imgui.labels == ["enabled"]
+    picks = {"enabled": True, "show plane": False, "Y": True, "offset (m)": 0.0}
+    imgui = _Imgui(flip=True, **picks)
+    cutting_panel(imgui, plane)
+    assert plane.enabled and plane.flipped and not plane.show_plane
+    assert plane.azimuth == 90.0
+    assert imgui.labels == [
+        "enabled",
+        "show plane",
+        "offset (m)",
+        "azimuth",
+        "elevation",
+        "flip",
+    ]
+
+
+def test_the_view_panel_returns_the_pressed_camera() -> None:
+    assert view_panel(_Imgui(), ["front", "side"]) is None
+    imgui = _Imgui(side=True)
+    assert view_panel(imgui, ["front", "side"]) == "side"
+    assert any("rotate" in text for text in imgui.texts)
+
+
+def test_the_about_panel_credits_the_developers_and_links_to_the_project() -> None:
+    imgui = _Imgui()
+    about_panel(imgui)
+    assert imgui.texts == [CREDIT]
+    assert "NVIDIA" in CREDIT and "Stephen Aylward" in CREDIT
+    assert imgui.links == list(LINKS)
+    urls = [url for _, url in LINKS]
+    assert any(url.endswith("/issues") for url in urls)
+    assert any(url.endswith("/discussions") for url in urls)
+    assert "https://project-monai.github.io/monai-physio/" in urls
+
+
+def test_scene_flow_and_time_start_open_and_the_others_closed(
+    layer: VisualizeUSD, tmp_path: Path
+) -> None:
+    imgui = _Imgui()
+    _scene(imgui, layer)
+    flow_panel(imgui, VisualizeFlowUSD(write_flow_stage(tmp_path / "flow.usda")))
+    time_panel(imgui, ViewerBase([layer]))
+    cutting_panel(imgui, ProcessCuttingPlane())
+    view_panel(imgui, [])
+    about_panel(imgui)
+    assert imgui.headers == {
+        "Scene": True,
+        "Flow": True,
+        "Time": True,
+        "Cutting plane": False,
+        "View": False,
+        "About": False,
+    }

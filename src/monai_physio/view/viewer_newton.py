@@ -21,17 +21,28 @@ import warp as wp
 from numpy.typing import NDArray
 
 from .interactor import TrackballInteractor, view_ray
-from .panels import flow_panel, motion_panel, scalar_bar
+from .panels import (
+    about_panel,
+    cutting_panel,
+    flow_panel,
+    scalar_bar,
+    scene_panel,
+    time_panel,
+    view_panel,
+)
 from .process_cutting_plane import CuttingTarget, ProcessCuttingPlane
 from .viewer_base import ViewerBase
 from .visualize_base import VisualizeBase
 from .visualize_flow_usd import VisualizeFlowUSD
-from .visualize_usd import USD_COLOR, VisualizeUSD
+from .visualize_usd import VisualizeUSD
 
 if find_spec("newton") is None:
     raise ImportError(
         "ViewerNewton needs Newton. Install it with: pip install monai-physio[view]"
     )
+
+#: Title of the window and of its panel.
+APP_NAME = "MONAI-Physio Viewer"
 
 #: ViewerRTX lights added by this module: a hidden carrier mesh instance whose
 #: transform aims its child distant light, and a dome light. Intensities, angle
@@ -306,8 +317,9 @@ class ViewerNewton(ViewerBase):
                 width=width, height=height, headless=headless, environment="none"
             )
         else:
+            # The sidebar gui, as ViewerRTX has, so both show the same panel.
             self.viewer = newton_viewer.ViewerGL(
-                width=width, height=height, headless=headless
+                width=width, height=height, headless=headless, legacy_gui=True
             )
         self.renderer = renderer
         # Nothing here is a Newton simulation, so its wind panel would do nothing.
@@ -318,6 +330,10 @@ class ViewerNewton(ViewerBase):
         self._headless = headless
         #: The interactor, ``None`` before it is installed, ``False`` if unsupported.
         self._interactor: Any = None
+        self._paneled = False
+        #: The layer (its index among the USD layers) and the surface (``None``:
+        #: all of them) that the scene panel edits.
+        self.selection: tuple[int, Optional[str]] = (0, None)
         self._light_direction = np.array(_DEFAULT_LIGHT_DIRECTION)
         self._light_carrier: Optional[tuple[Any, Any]] = None
         self._light_authored = False
@@ -328,8 +344,6 @@ class ViewerNewton(ViewerBase):
         self._cut_target = CuttingTarget(self._target, self.cutting_plane)
         self._last_frame_s = time.perf_counter()
         if not headless:
-            self.viewer.register_ui_callback(self._controls, "side")
-            self.viewer.register_ui_callback(self._panels, "panel")
             self.viewer.register_ui_callback(self._overlays, "free")
         if self.cameras:
             self.pick_camera(next(iter(self.cameras)))
@@ -340,7 +354,7 @@ class ViewerNewton(ViewerBase):
         flow is shown inside them.
 
         Called when a flow is turned on or off, so an opacity chosen
-        afterwards in the motion settings is kept.
+        afterwards in the scene panel is kept.
         """
         flows = [layer for layer in self.layers if isinstance(layer, VisualizeFlowUSD)]
         if not flows:
@@ -369,6 +383,8 @@ class ViewerNewton(ViewerBase):
         if not self._headless:
             if self._interactor is None:
                 self._install_interactor()
+            if not self._paneled:
+                self._install_panel()
             self._poll_spacebar()
         now = time.perf_counter()
         self.step(now - self._last_frame_s)
@@ -414,6 +430,46 @@ class ViewerNewton(ViewerBase):
                 "Shift+middle pans, the wheel zooms.",
                 problem,
             )
+
+    def _install_panel(self) -> None:
+        """Show this viewer's panel instead of Newton's sidebar, once the gui exists.
+
+        Newton's sidebar has a fixed title and fixed sections for a physics
+        simulation (pause rendering, example and rendering options, its own
+        navigation keys), and no public way to change them, so the method
+        that draws it is replaced. If a Newton version draws its sidebar
+        differently, the panels are added to Newton's sidebar instead.
+        """
+        gui = getattr(self.viewer, "gui", None)
+        if gui is None:
+            return
+        self._paneled = True
+        import pyglet
+
+        for window in pyglet.app.windows:
+            window.set_caption(APP_NAME)
+        if callable(getattr(gui, "_render_left_panel", None)):
+            gui._render_left_panel = self._panel
+        else:
+            self.viewer.register_ui_callback(self._panels, "panel")
+            self.log_warning(
+                "This Newton version draws its sidebar differently; the %s "
+                "panels are shown inside Newton's sidebar.",
+                APP_NAME,
+            )
+
+    def _panel(self) -> None:
+        """Draw the window that holds the panels, at the left edge at first."""
+        from imgui_bundle import imgui
+
+        unit = imgui.get_font_size()
+        height = imgui.get_io().display_size.y
+        first = imgui.Cond_.first_use_ever.value
+        imgui.set_next_window_pos(imgui.ImVec2(10.0, 10.0), first)
+        imgui.set_next_window_size(imgui.ImVec2(28.0 * unit, height - 20.0), first)
+        if imgui.begin(APP_NAME)[0]:
+            self._panels(imgui)
+        imgui.end()
 
     def _poll_spacebar(self) -> None:
         """Place the light when the spacebar goes down (Newton's public key query)."""
@@ -510,35 +566,25 @@ class ViewerNewton(ViewerBase):
         """Close the window."""
         self.viewer.close()
 
-    def _controls(self, _ui: Any) -> None:
-        """Time slider, play and loop checkboxes, and camera list."""
-        from imgui_bundle import imgui
-
-        changed, time_s = imgui.slider_float(
-            "time (s)", self.time_s, self.start_s, self.end_s
-        )
-        if changed:
-            self.set_time(time_s)
-        _, self.playing = imgui.checkbox("play", self.playing)
-        _, self.loop = imgui.checkbox("loop", self.loop)
-        for name in self.cameras:
-            if imgui.button(name):
-                self.pick_camera(name)
-        self._cutting_controls(imgui)
-
     def _panels(self, imgui: Any) -> None:
-        """A motion settings panel for every USD layer, a flow one for every flow."""
+        """The scene, flow (one per flow layer), time, cutting plane, view and
+        about panels."""
         layers = [layer for layer in self.layers if isinstance(layer, VisualizeUSD)]
-        for number, layer in enumerate(layers, start=1):
-            suffix = f" {number}" if len(layers) > 1 else ""
-            motion_panel(imgui, layer, f"Motion settings{suffix}")
+        if layers:
+            self.selection = scene_panel(imgui, layers, self.selection)
         flows = [layer for layer in self.layers if isinstance(layer, VisualizeFlowUSD)]
         changed = False
         for number, flow in enumerate(flows, start=1):
             suffix = f" {number}" if len(flows) > 1 else ""
-            changed |= flow_panel(imgui, flow, f"Flow settings{suffix}")
+            changed |= flow_panel(imgui, flow, f"Flow{suffix}")
         if changed:
             self._reveal_flow()
+        time_panel(imgui, self)
+        cutting_panel(imgui, self.cutting_plane)
+        camera = view_panel(imgui, list(self.cameras))
+        if camera is not None:
+            self.pick_camera(camera)
+        about_panel(imgui)
 
     def _overlays(self, imgui: Any) -> None:
         """Probe on Ctrl+click, and draw the scalar bars.
@@ -549,12 +595,7 @@ class ViewerNewton(ViewerBase):
         self._probe_on_click(imgui)
         bars: list[tuple[str, str, tuple[float, float]]] = []
         for layer in self.layers:
-            if (
-                isinstance(layer, VisualizeUSD)
-                and layer.field != USD_COLOR
-                and layer.surfaces(layer.field)
-                and layer.opacity != 0.0
-            ):
+            if isinstance(layer, VisualizeUSD) and layer.shows_field():
                 bars.append(
                     (
                         layer.fields[layer.field][0],
@@ -581,12 +622,10 @@ class ViewerNewton(ViewerBase):
             return
         left, top, width, height = viewport = self._viewport(imgui)
         x, y = float(io.mouse_pos.x), float(io.mouse_pos.y)
-        docked = getattr(self.viewer.gui, "workspace", None) is not None
         if not (left <= x <= left + width and top <= y <= top + height):
             return
-        # A docked view is itself an ImGui window; otherwise ImGui owns the
-        # mouse only over a panel.
-        if not docked and io.want_capture_mouse:
+        # ImGui owns the mouse over a panel.
+        if io.want_capture_mouse:
             return
         origin, direction = view_ray(self.viewer.camera, viewport, x, y)
         span = self.cutting_plane.kept_span(origin, direction)
@@ -599,43 +638,16 @@ class ViewerNewton(ViewerBase):
     def _viewport(self, imgui: Any) -> tuple[float, float, float, float]:
         """Left, top, width and height [pixels] of the 3D view in the window.
 
-        Newton docks the view between its side panels and keeps that
-        rectangle on its workspace. Otherwise the view is the largest
-        rectangle of the camera's aspect ratio centered in the window, which
-        is the whole window unless a fixed-size RTX image is letterboxed in a
-        resized window.
+        The view is the largest rectangle of the camera's aspect ratio
+        centered in the window, which is the whole window unless a fixed-size
+        RTX image is letterboxed in a resized window.
         """
-        workspace = getattr(getattr(self.viewer, "gui", None), "workspace", None)
-        rect = getattr(workspace, "rect", None)
-        if rect is not None:
-            return (float(rect[0]), float(rect[1]), float(rect[2]), float(rect[3]))
         size = imgui.get_io().display_size
         camera = self.viewer.camera
         aspect = float(camera.width) / max(float(camera.height), 1.0)
         width = min(float(size.x), float(size.y) * aspect)
         height = width / aspect
         return ((size.x - width) / 2.0, (size.y - height) / 2.0, width, height)
-
-    def _cutting_controls(self, imgui: Any) -> None:
-        """Enable the cutting plane and move, turn and flip it."""
-        plane = self.cutting_plane
-        imgui.separator()
-        _, plane.enabled = imgui.checkbox("cutting plane", plane.enabled)
-        if not plane.enabled:
-            return
-        for axis in ("x", "y", "z"):
-            if imgui.button(f"{axis.upper()}##cut"):
-                plane.set_axis(axis)
-            imgui.same_line()
-        imgui.new_line()
-        reach = plane.radius
-        _, plane.offset = imgui.slider_float("offset (m)", plane.offset, -reach, reach)
-        _, plane.azimuth = imgui.slider_float("azimuth", plane.azimuth, -180.0, 180.0)
-        _, plane.elevation = imgui.slider_float(
-            "elevation", plane.elevation, -90.0, 90.0
-        )
-        _, plane.flipped = imgui.checkbox("flip", plane.flipped)
-        _, plane.show_plane = imgui.checkbox("show plane", plane.show_plane)
 
 
 @contextmanager

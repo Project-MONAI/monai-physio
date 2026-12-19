@@ -182,6 +182,23 @@ def test_a_mesh_changes_between_a_fixed_color_and_changing_scalars(
     np.testing.assert_array_equal(green_again, green)
 
 
+def test_the_viewer_draws_its_panels_and_picks_the_pressed_camera() -> None:
+    """Scene panels need a USD layer; the others are drawn for any layer."""
+    from tests.test_view_panels import _Imgui
+
+    viewer = ViewerNewton([_Strip()], headless=True)
+    try:
+        viewer.pick_camera = lambda name: picked.append(name)  # type: ignore[method-assign]
+        picked: list[str] = []
+        imgui = _Imgui(**{next(iter(viewer.cameras)): True, "play": True})
+        viewer._panels(imgui)
+        assert list(imgui.headers) == ["Time", "Cutting plane", "View", "About"]
+        assert picked == [next(iter(viewer.cameras))]
+        assert viewer.playing
+    finally:
+        viewer.close()
+
+
 @pytest.mark.parametrize("renderer", _RENDERERS)
 def test_newtons_wind_panel_is_hidden(renderer: str) -> None:
     viewer = ViewerNewton([_Strip()], renderer=renderer, headless=True)

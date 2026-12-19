@@ -29,9 +29,25 @@ For a quick look at the motion, without installing Omniverse, install the
 
    monai-physio-view path/to/scene.usd
 
-It opens a Newton window that plays the meshes of the file with a time
-slider, play and loop controls, and a button for each camera in the file. The
-file is only read. It renders with the ray-traced RTX renderer by default;
+It opens a window titled *MONAI-Physio Viewer* that plays the meshes of the
+file. The file is only read. The panel at the left has these sections; *Scene*,
+*Flow* and *Time* start open, the others closed:
+
+- *Scene*: a tree of the file and its surfaces, and the appearance of the
+  selected one (see `Coloring surfaces by a value`_);
+- *Flow*: how a velocity field is drawn, for a file that has one (see
+  `Showing a flow field`_);
+- *Time*: the time slider; buttons to skip to the start, step back one frame,
+  play or pause, step forward one frame and skip to the end; *loop*; and
+  *rate*, the playback speed as a multiple of the saved motion (0.1 to 10);
+- *Cutting plane*: see below;
+- *View*: a button for each camera in the file, and the mouse and key controls;
+- *About*: the developers, and links to the source, the documentation, the
+  issue tracker for bugs and the discussions for feature requests.
+
+The panel replaces the sidebar of the Newton viewer, whose sections (pause
+rendering, example and rendering options) control a physics simulation and
+the look of Newton's own sky and lights, not the playback of a file. It renders with the ray-traced RTX renderer by default;
 ``--opengl`` uses the faster OpenGL renderer, which needs only the ``view``
 extra and no RTX-capable GPU. ``--camera NAME``, ``--time SECONDS``, ``--play`` and ``--no-loop``
 set the starting view, ``--color-by`` and ``--flow`` what is shown (see below),
@@ -69,11 +85,12 @@ in both renderers: left drag rotates about the center of the scene, middle drag
 not offered.
 
 A cutting plane, like the section tool of an Omniverse Kit application, hides
-everything on one side of an adjustable plane. Tick *cutting plane* in the
-side panel (or start with ``--cut x``, ``--cut y`` or ``--cut z``), then use
-the X, Y and Z buttons to face the plane along an axis, the *offset*,
+everything on one side of an adjustable plane. Tick *enabled* in the *Cutting
+plane* section (or start with ``--cut x``, ``--cut y`` or ``--cut z``), then
+use the X, Y and Z buttons to face the plane along an axis, the *offset*,
 *azimuth* and *elevation* sliders to move and turn it, *flip* to keep the
-other side, and *show plane* for the translucent square. Triangles the plane
+other side, and *show plane* to show or hide the half-transparent square that
+marks the plane. Triangles the plane
 crosses are cut exactly on the GPU and the cut is open (not capped); points
 and lines are not cut. The plane works the same with ``--opengl``.
 
@@ -91,16 +108,23 @@ to see it. Tetrahedral meshes (``UsdGeomTetMesh``) are shown by their surface.
 Coloring surfaces by a value
 ----------------------------
 
-The *Motion settings* panel colors surfaces by a value stored in the file
-instead of their USD color. *color by* lists every numeric per-point and
+The tree at the top of the *Scene* section lists the file and, under it, its
+surfaces (their prim paths without the part they share). The checkbox of a
+row shows or hides that surface, or every surface for the row of the file.
+Click a row to select it: the controls below the tree then apply to that
+surface, or to every surface when the file is selected. *opacity* sets how
+transparent the selection is drawn (0 hides it).
+
+*color by* colors the selection by a value stored in the file instead of its
+USD color. One value is shown at a time: choosing a value for one surface
+leaves the other surfaces of the file in their USD color. *color by* lists every numeric per-point and
 per-face primvar of the meshes, by its name without the ``vtk_point_`` or
 ``vtk_cell_`` prefix the VTK converter adds, for example the
 ``DeformationMagnitude`` that Tutorial 13 writes or the ``stress_VonMises`` the
 converter derives from a stress tensor. A vector primvar is offered as its
 magnitude and, with three components, as ``name x``, ``name y`` and ``name z``.
 Per-face values are drawn per face, not blended across shared points. Surfaces
-that do not carry the chosen value keep their USD color, and *surface* limits
-the coloring to one surface.
+that do not carry the chosen value keep their USD color.
 
 The viewer also derives values from the points of each surface, so a file
 needs to carry nothing but the moving surface:
@@ -176,13 +200,13 @@ Showing a flow field
 --------------------
 
 A tetrahedral mesh that carries a per-point vector whose name starts with
-``velocity`` gets a *Flow settings* panel. Tutorials 20 and 21 write such a
+``velocity`` gets a *Flow* section. Tutorials 20 and 21 write such a
 file, ``aorta_flow.usd``, with
 :meth:`~monai_physio.aorta.AortaVisualizeFlowNS.save_flow_usd`: the lumen of
 the aorta with the blood velocity (``velocity_m_s``, metres per second, in the
 axes of the file) and pressure (``pressure_pa``) at its points for every saved
 frame. The pressure, and the speed, can color the lumen surface through the
-*Motion settings* panel.
+*Scene* section.
 
 *show* chooses how the velocity of the shown frame is drawn:
 
@@ -213,7 +237,7 @@ What to know when reading these pictures:
   time-varying flow: a particle does not experience the change of the flow
   over the heartbeat.
 - While a flow is shown, the surfaces of the file are drawn translucent so
-  the flow inside is visible (*opacity* in *Motion settings* changes that).
+  the flow inside is visible (*opacity* in *Scene* changes that).
 
 The ray-traced renderer differs in three ways, because it takes seconds to
 recolor line segments but milliseconds to draw colored points (measured with

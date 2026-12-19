@@ -52,6 +52,34 @@ def test_step_advances_only_while_playing_and_wraps() -> None:
     assert viewer.time_s == pytest.approx(0.5)
 
 
+def test_the_rate_scales_the_playback_speed() -> None:
+    viewer, _, _ = _viewer()
+    viewer.set_playing(True)
+    viewer.set_rate(0.5)
+    viewer.step(1.0)
+    assert viewer.time_s == pytest.approx(0.5)
+    with pytest.raises(ValueError):
+        viewer.set_rate(0.0)
+
+
+def test_step_frame_pauses_and_moves_between_the_frames_of_all_layers() -> None:
+    """From 0.6 s the shown frame is the one at 0.5 s; the ends hold."""
+    viewer, fast, slow = _viewer()
+    times = np.unique(np.concatenate([fast.times, slow.times]))
+    shown = int(np.searchsorted(times, 0.6, "right")) - 1
+    viewer.set_playing(True)
+    viewer.set_time(0.6)
+    viewer.step_frame(1)
+    assert not viewer.playing
+    assert viewer.time_s == pytest.approx(times[shown + 1])
+    viewer.step_frame(-2)
+    assert viewer.time_s == pytest.approx(times[shown - 1])
+    viewer.step_frame(-99)
+    assert viewer.time_s == viewer.start_s
+    viewer.step_frame(99)
+    assert viewer.time_s == viewer.end_s
+
+
 def test_step_without_loop_pauses_at_the_end() -> None:
     """With looping off the clock stops on the last frame."""
     viewer, _, _ = _viewer(loop=False)

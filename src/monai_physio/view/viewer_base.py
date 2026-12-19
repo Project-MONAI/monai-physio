@@ -34,6 +34,8 @@ class ViewerBase(MONAIPhysioBase):
         self.end_s = max(float(layer.times[-1]) for layer in self.layers)
         self.loop = bool(loop)
         self.playing = False
+        #: Seconds of the clock per second of real time while playing.
+        self.rate = 1.0
         self.time_s = self.start_s
         self.set_time(self.start_s)
 
@@ -65,8 +67,25 @@ class ViewerBase(MONAIPhysioBase):
         """Wrap around at the end of the clock while playing."""
         self.loop = bool(loop)
 
+    def set_rate(self, rate: float) -> None:
+        """Play ``rate`` times as fast as the saved motion (1 by default)."""
+        if rate <= 0:
+            raise ValueError("rate must be positive")
+        self.rate = float(rate)
+
+    def step_frame(self, count: int) -> None:
+        """Pause and move ``count`` frames from the shown one (negative: back).
+
+        The frames are those of all layers together; the clock stays within
+        its span.
+        """
+        times = np.unique(np.concatenate([layer.times for layer in self.layers]))
+        shown = int(np.searchsorted(times, self.time_s + 1e-9, "right")) - 1
+        self.playing = False
+        self.set_time(float(times[np.clip(shown + count, 0, len(times) - 1)]))
+
     def step(self, elapsed_s: float) -> None:
-        """Advance the clock by ``elapsed_s`` seconds when playing.
+        """Advance the clock by ``rate * elapsed_s`` seconds when playing.
 
         At the end the clock wraps to the start, or, with looping off, stops
         there and pauses.
@@ -74,7 +93,7 @@ class ViewerBase(MONAIPhysioBase):
         if not self.playing:
             return
         span = self.end_s - self.start_s
-        time_s = self.time_s + elapsed_s
+        time_s = self.time_s + self.rate * elapsed_s
         if time_s > self.end_s:
             if self.loop and span > 0:
                 time_s = self.start_s + (time_s - self.start_s) % span

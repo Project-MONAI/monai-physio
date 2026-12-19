@@ -84,6 +84,6 @@ Window panels
 =============
 
 .. automodule:: monai_physio.view.panels
-   :members: motion_panel, flow_panel, scalar_bar
+   :members: scene_panel, flow_panel, time_panel, cutting_panel, view_panel, about_panel, scalar_bar
 
 .. autofunction:: monai_physio.view.interactor.view_ray
