@@ -2463,12 +2463,13 @@ What it does
    percentage points; with moving walls they were within 0.2 mmHg (0.6
    mmHg RMS) and 0.2 percentage points, and the wall displacement at peak
    inflow within 4.5% RMS. Every model's beat volume balance closed within
-   0.14%. Per simulated beat, rigid NS took 12.0 s and LB 5.2 s (2.3 times
-   faster), or 2.4 s on the 1.25 mm lattice that agrees with NS within the
-   tolerances (4.9 times); with moving walls NS took 787 s and LB 643 s
-   (1.2 times), because the wall solve that both share takes 92% of the LB
-   time. The rigid solvers held 4.3 and 0.13 GB of GPU memory, the
-   moving-wall ones 21.1 and 12.0 GB.
+   0.14%. Per simulated beat, rigid NS took 12.0 s and LB 5.4 s (2.2 times
+   faster), or 2.6 s on the 1.25 mm lattice that agrees with NS within the
+   tolerances (4.6 times); end to end, with NS meshing, the rigid runs took
+   52 s and 17 s (3.2 times). With moving walls NS took 835 s and LB 837 s
+   per beat (1.0 times; 1.1 times end to end), because the wall solve that
+   both share takes 91% of the LB time. The rigid solvers held 4.3 and
+   0.13 GB of GPU memory, the moving-wall ones 21.1 and 12.0 GB.
 
    At matched accuracy the comparison changes. A rigid-wall refinement
    study on this aorta (``experiments/BloodFlow-3D-NS-LB-Refinement``: NS
