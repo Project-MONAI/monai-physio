@@ -125,7 +125,7 @@ class AortaProcessFlow(MONAIPhysioBase):
             if run and loss[run].sum() < minimum:
                 loss[run] = 0.0
             run = []
-        return loss * 1e-6 / interval_s
+        return np.asarray(loss * 1e-6 / interval_s)
 
     @staticmethod
     def lv_inflow(

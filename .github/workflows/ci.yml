@@ -101,7 +101,7 @@ jobs:
       # PyTorch first, as the installation guide directs; the fast tests need
       # neither torch-scatter nor cuDSS, so they are not installed here.
       run: |
-        pip install torch
+        pip install "torch<2.16"
         pip install -e ".[dev]"
 
     - name: Clear pip cache
@@ -215,7 +215,7 @@ jobs:
       # the CL env var as default flags for every invocation.
       # Invoke via python -m uv so uv targets the active venv interpreter.
       run: |
-        python -m uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+        python -m uv pip install "torch<2.16" torchvision --index-url https://download.pytorch.org/whl/cu130
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         $env:CL = "/std:c++20 /Zc:preprocessor"
         python -m uv pip install torch-scatter --no-build-isolation --no-cache
@@ -311,7 +311,7 @@ jobs:
         # Ruff runs via pre-commit so its version is pinned in one place
         # (.pre-commit-config.yaml); mypy is still invoked directly below.
         pip install pre-commit mypy
-        pip install torch
+        pip install "torch<2.16"
         pip install -e ".[dev]"
 
     - name: Check formatting with Ruff (via pre-commit)
