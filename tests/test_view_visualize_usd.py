@@ -46,6 +46,7 @@ def stage_path(tmp_path: Path) -> Path:
     tri.GetFaceVertexCountsAttr().Set([3])
     tri.GetFaceVertexIndicesAttr().Set([0, 1, 2])
     tri.GetPointsAttr().Set([(0, 0, 0), (1, 0, 0), (0, 1, 0)])
+    tri.CreateDoubleSidedAttr(True)
     camera = UsdGeom.Camera.Define(stage, "/World/Camera")
     camera.AddTranslateOp().Set(Gf.Vec3d(0.0, 0.0, 50.0))
     stage.GetRootLayer().Save()
@@ -92,6 +93,7 @@ class _Recorder:
             "scalars": None if scalars is None else scalars.numpy(),
             "colormap": colormap,
             "hidden": hidden,
+            "backface_culling": backface_culling,
         }
 
     def log_arrows(
@@ -132,6 +134,15 @@ def test_points_are_world_metres_z_up_and_fan_triangulated(stage_path: Path) -> 
     assert quad["color"] == pytest.approx((1.0, 0.0, 0.0))
     assert quad["opacity"] == pytest.approx(0.5)
     assert recorder.meshes["/World/tri"]["color"] == pytest.approx((0.7, 0.7, 0.7))
+
+
+def test_a_double_sided_mesh_is_drawn_from_both_sides(stage_path: Path) -> None:
+    """Only the mesh the file marks ``doubleSided`` keeps its back faces."""
+    visualize = VisualizeUSD(stage_path)
+    recorder = _Recorder()
+    visualize.draw(recorder)  # type: ignore[arg-type]
+    assert recorder.meshes["/World/tri"]["backface_culling"] is False
+    assert recorder.meshes["/World/quad"]["backface_culling"] is True
 
 
 def test_camera_becomes_a_named_viewpoint(stage_path: Path) -> None:

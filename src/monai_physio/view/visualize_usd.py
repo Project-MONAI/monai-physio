@@ -155,6 +155,8 @@ class _Mesh:
         self.opacity = (
             float(opacities[0]) if opacities is not None and len(opacities) else None
         )
+        #: Whether the file asks for both sides of the surface to be drawn.
+        self.double_sided = bool(UsdGeom.Gprim(prim).GetDoubleSidedAttr().Get())
         self.look = SurfaceLook()
         self.fields = self._find_fields()
         #: Whether the points change over time, which strain and motion need.
@@ -621,6 +623,7 @@ class VisualizeUSD(VisualizeBase):
                 opacity=_GHOST_OPACITY,
                 dynamic=True,
                 hidden=not (self.ghost_visible and mesh.look.visible),
+                backface_culling=not mesh.double_sided,
             )
         if self.arrows_visible or mesh.arrows_shown:
             mesh.arrows_shown = True
@@ -879,6 +882,7 @@ class VisualizeUSD(VisualizeBase):
                     opacity=opacity,
                     dynamic=True,
                     hidden=not (per_face and shown),
+                    backface_culling=not mesh.double_sided,
                 )
             by_point = scalars is not None and not per_face
             target.log_mesh(
@@ -891,4 +895,5 @@ class VisualizeUSD(VisualizeBase):
                 opacity=opacity,
                 dynamic=True,
                 hidden=per_face or not shown,
+                backface_culling=not mesh.double_sided,
             )
