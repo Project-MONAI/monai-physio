@@ -532,7 +532,7 @@ def substepped_root_pressure(
         ]
     )
     root = distal_pa = flow_parameters.initial_pressure_pa
-    pressure = []
+    pressure: list[float] = []
     for previous, current in itertools.pairwise(samples):
         for weight in np.arange(1, substeps + 1) / substeps:
             q_in = (1 - weight) * previous + weight * current
@@ -540,8 +540,9 @@ def substepped_root_pressure(
                 [wall_c / fine_s * root + q_in, 0.0, compliance / fine_s * distal_pa]
             )
             root, distal_pa, _ = np.linalg.solve(matrix, rhs)
-        pressure.append(root)
-    return np.asarray(pressure[-steps:]) / ProcessFlowBoundaries.MMHG_PA
+        pressure.append(float(root))
+    last: np.ndarray = np.asarray(pressure[-steps:]) / ProcessFlowBoundaries.MMHG_PA
+    return last
 
 
 @pytest.mark.parametrize("wall_c", [0.0, 3e-10])
