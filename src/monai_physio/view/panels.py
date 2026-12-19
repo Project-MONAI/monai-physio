@@ -39,6 +39,9 @@ COLORMAPS = (
 _BAR_STEPS, _BAR_WIDTH, _BAR_HEIGHT, _BAR_MARGIN = 64, 18.0, 240.0, 90.0
 _BAR_PITCH = 130.0
 
+#: Most rows of the scene tree shown without scrolling.
+_TREE_ROWS = 8
+
 #: Slowest and fastest playback rate offered, as multiples of the saved motion.
 _RATES = (0.1, 10.0)
 
@@ -82,12 +85,12 @@ def scene_panel(
 ) -> tuple[int, Optional[str]]:
     """Show the surfaces of the USD layers as a tree and edit the selected one.
 
-    The tree lists each file and, under it, its surfaces; a checkbox shows or
-    hides each. Below the tree are the controls of the selected file or
-    surface: the value that colors it (its USD color first) with the colormap
-    and the range mode, and its opacity. A layer colors by one value at a
-    time: choosing a value for a surface leaves the other surfaces of its
-    file in their USD color. A file with moving surfaces also offers the
+    The tree, in a box, lists each file and, under it, its surfaces; a
+    checkbox shows or hides each. Below the box are the controls of the
+    selected surface, or of every surface of the selected file: the value
+    that colors it (its USD color first) with the colormap and the range
+    mode, and its opacity. Each surface keeps its own choices, so surfaces
+    can show different values. A file with moving surfaces also offers the
     ghost of the reference frame, displacement arrows and the amplification
     of the motion, which apply to the whole file.
 
@@ -105,9 +108,16 @@ def scene_panel(
         return selection
     imgui.push_id(title)
     try:
-        selection = _scene_tree(imgui, layers, selection)
+        rows = min(sum(1 + len(layer.surfaces()) for layer in layers), _TREE_ROWS)
+        height = (rows + 0.5) * imgui.get_frame_height_with_spacing()
+        imgui.begin_child(
+            "tree", imgui.ImVec2(0.0, height), imgui.ChildFlags_.borders.value
+        )
+        try:
+            selection = _scene_tree(imgui, layers, selection)
+        finally:
+            imgui.end_child()
         layer, surface = layers[selection[0]], selection[1]
-        imgui.separator()
         _color_controls(imgui, layer, surface)
         changed, opacity = imgui.slider_float(
             "opacity", layer.shown_opacity(surface), 0.0, 1.0
@@ -202,46 +212,50 @@ def _motion_controls(imgui: Any, layer: VisualizeUSD) -> None:
 
 
 def _color_controls(imgui: Any, layer: VisualizeUSD, surface: Optional[str]) -> None:
-    """The value that colors the selected surface (or file), and how."""
+    """The value that colors the selected surface, and how.
+
+    With the file selected (no surface), the controls show the choices of its
+    first surface that is colored by a value and change every surface.
+    """
     names = [
         name
         for name in layer.fields
         if name == USD_COLOR or surface is None or surface in layer.surfaces(name)
     ]
-    colored = layer.field in names and layer.surface in (None, surface)
-    shown = layer.field if surface is None or colored else USD_COLOR
+    look = layer.look(surface)
     changed, picked = imgui.combo(
-        "color by", names.index(shown), [layer.fields[name][0] for name in names]
+        "color by", names.index(look.field), [layer.fields[name][0] for name in names]
     )
-    if changed and names[picked] != shown:
-        shown = names[picked]
-        layer.set_field(shown, None if shown == USD_COLOR else surface)
-    if shown == USD_COLOR:
+    if changed:
+        layer.set_field(names[picked], surface)
+        look = layer.look(surface)
+    if look.field == USD_COLOR:
         return
     maps = ["default", *COLORMAPS]
-    if layer.colormap is not None and layer.colormap not in maps:
-        maps.append(layer.colormap)
-    current = 0 if layer.colormap is None else maps.index(layer.colormap)
+    if look.colormap is not None and look.colormap not in maps:
+        maps.append(look.colormap)
+    current = 0 if look.colormap is None else maps.index(look.colormap)
     changed, picked = imgui.combo("colormap", current, maps)
     if changed:
-        layer.set_colormap(maps[picked] if picked else None)
+        layer.set_colormap(maps[picked] if picked else None, surface)
     modes = list(layer.RANGE_MODES)
-    low, high = layer.display_limits()
-    changed, picked = imgui.combo("range", modes.index(layer.range_mode), modes)
+    low, high = layer.display_limits(surface)
+    changed, picked = imgui.combo("range", modes.index(look.range_mode), modes)
     if changed:
         # A manual range starts from the one shown.
-        layer.set_range(modes[picked], low, high)
-    if layer.range_mode == "percentile":
+        layer.set_range(modes[picked], low, high, surface=surface)
+    look = layer.look(surface)
+    if look.range_mode == "percentile":
         changed, percentile = imgui.slider_float(
-            "percentile", layer.range_percentile, 90.0, 100.0
+            "percentile", look.range_percentile, 90.0, 100.0
         )
         if changed and percentile > 50.0:
-            layer.set_range("percentile", percentile=percentile)
-    elif layer.range_mode == "manual":
+            layer.set_range("percentile", percentile=percentile, surface=surface)
+    elif look.range_mode == "manual":
         low_changed, new_low = imgui.input_float("low", low)
         high_changed, new_high = imgui.input_float("high", high)
         if (low_changed or high_changed) and new_low < new_high:
-            layer.set_range("manual", new_low, new_high)
+            layer.set_range("manual", new_low, new_high, surface=surface)
     else:
         imgui.text(f"{low:.4g} to {high:.4g}")
     _probe_curve(imgui, layer, (low, high))
@@ -392,7 +406,8 @@ def time_panel(imgui: Any, viewer: ViewerBase, title: str = "Time") -> None:
 def cutting_panel(
     imgui: Any, plane: ProcessCuttingPlane, title: str = "Cutting plane"
 ) -> None:
-    """Enable the cutting plane, move, turn and flip it, and show or hide its square."""
+    """Enable the cutting plane, move, turn and flip it, and set how transparent
+    the square that marks it is (1 hides the square)."""
     if not _header(imgui, title, False):
         return
     imgui.push_id(title)
@@ -400,7 +415,9 @@ def cutting_panel(
         _, plane.enabled = imgui.checkbox("enabled", plane.enabled)
         if not plane.enabled:
             return
-        _, plane.show_plane = imgui.checkbox("show plane", plane.show_plane)
+        _, plane.transparency = imgui.slider_float(
+            "transparency", plane.transparency, 0.0, 1.0
+        )
         for axis in ("x", "y", "z"):
             if imgui.button(axis.upper()):
                 plane.set_axis(axis)
@@ -420,7 +437,8 @@ def cutting_panel(
 def view_panel(
     imgui: Any, cameras: Sequence[str], title: str = "View"
 ) -> Optional[str]:
-    """Offer a button per named viewpoint and list the mouse and key controls.
+    """Offer a button that returns to each named viewpoint ("Reset Camera" for
+    a single one) and list the mouse and key controls.
 
     Returns:
         The name of the viewpoint whose button was pressed, else ``None``.
@@ -431,7 +449,8 @@ def view_panel(
     try:
         picked = None
         for name in cameras:
-            if imgui.button(name):
+            label = "Reset Camera" if len(cameras) == 1 else f"Reset Camera: {name}"
+            if imgui.button(label):
                 picked = name
         imgui.separator()
         for line in CONTROLS:

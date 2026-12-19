@@ -58,10 +58,12 @@ class _Imgui:
         #: The tree row that is clicked, and the headers that are closed.
         self.clicked, self.closed = clicked, closed
         self.Cond_ = self.TreeNodeFlags_ = self.SliderFlags_ = self._Flag()
+        self.ChildFlags_ = self._Flag()
         self.headers: dict[str, bool] = {}
         self.rows: list[tuple[str, bool]] = []
         self.links: list[tuple[str, str]] = []
         self.pops = 0
+        self.children = 0
         self.labels: list[str] = []
         self.rectangles = 0
         self.texts: list[str] = []
@@ -88,6 +90,16 @@ class _Imgui:
         self.pops += 1
 
     def same_line(self) -> None: ...
+
+    def begin_child(self, name: str, size: Any, flags: int) -> bool:
+        self.children += 1
+        return True
+
+    def end_child(self) -> None:
+        self.children -= 1
+
+    def get_frame_height_with_spacing(self) -> float:
+        return 20.0
 
     def new_line(self) -> None: ...
 
@@ -208,7 +220,7 @@ def test_the_tree_lists_the_file_and_its_surfaces_and_selects_the_clicked_row(
     imgui = _Imgui()
     assert _scene(imgui, layer) == (0, None)
     assert imgui.rows == [("panel.usda", True), ("a", False), ("b", False)]
-    assert imgui.pops == 1
+    assert imgui.pops == 1 and imgui.children == 0  # The box was closed.
     imgui = _Imgui(clicked="/World/b")
     assert _scene(imgui, layer) == (0, "/World/b")
     imgui = _Imgui(clicked="None")
@@ -237,40 +249,45 @@ def test_the_tree_checkboxes_show_and_hide_a_surface_or_the_file(
 def test_the_panel_sets_field_colormap_and_range(layer: VisualizeUSD) -> None:
     """Each choice goes through the layer's setters; the range starts from the shown one."""
     _scene(_Imgui(**{"color by": "Strain"}), layer)
-    assert (layer.field, layer.surface) == ("Strain", None)
+    assert [layer.look(name).field for name in layer.surfaces()] == ["Strain"] * 2
     imgui = _Imgui(colormap="turbo")
     _scene(imgui, layer)
     assert _widgets(imgui) == ["color by", "colormap", "range", "opacity"]
-    assert layer.colormap == "turbo"
+    assert layer.look().colormap == "turbo"
     assert "turbo" in COLORMAPS
     _scene(_Imgui(range="manual"), layer)
-    assert layer.range_mode == "manual"
-    assert layer.manual_limits == pytest.approx((-3.0, 3.0))
+    assert layer.look().range_mode == "manual"
+    assert layer.look().manual_limits == pytest.approx((-3.0, 3.0))
     imgui = _Imgui(high=5.0)
     _scene(imgui, layer)
     assert _widgets(imgui)[-3:] == ["low", "high", "opacity"]
-    assert layer.manual_limits == pytest.approx((-3.0, 5.0))
+    assert layer.look().manual_limits == pytest.approx((-3.0, 5.0))
     _scene(_Imgui(low=9.0), layer)  # Not below the upper limit: ignored.
-    assert layer.manual_limits == pytest.approx((-3.0, 5.0))
+    assert layer.look().manual_limits == pytest.approx((-3.0, 5.0))
     _scene(_Imgui(range="percentile"), layer)
     _scene(_Imgui(percentile=95.0), layer)
-    assert layer.range_percentile == 95.0
+    assert layer.look("/World/b").range_percentile == 95.0
     _scene(_Imgui(colormap="default"), layer)
-    assert layer.colormap is None
+    assert layer.look().colormap is None
 
 
-def test_a_value_chosen_for_a_selected_surface_colors_only_that_surface(
+def test_each_selected_surface_keeps_its_own_value_colormap_and_range(
     layer: VisualizeUSD,
 ) -> None:
-    _scene(_Imgui(**{"color by": "Strain"}), layer, "/World/b")
-    assert (layer.field, layer.surface) == ("Strain", "/World/b")
-    # The other surface keeps its USD color, and its controls say so.
+    _scene(_Imgui(**{"color by": "Strain"}, colormap="turbo"), layer, "/World/b")
+    assert layer.look("/World/b").field == "Strain"
+    assert layer.look("/World/a").field == USD_COLOR
+    # The other surface still has its USD color, and its controls say so.
     imgui = _Imgui()
     _scene(imgui, layer, "/World/a")
     assert _widgets(imgui) == ["color by", "opacity"]
-    assert (layer.field, layer.surface) == ("Strain", "/World/b")
+    _scene(_Imgui(**{"color by": "Strain"}, range="manual"), layer, "/World/a")
+    looks = layer.look("/World/a"), layer.look("/World/b")
+    assert [look.colormap for look in looks] == [None, "turbo"]
+    assert [look.range_mode for look in looks] == ["manual", "all frames"]
     _scene(_Imgui(**{"color by": "USD color"}), layer, "/World/b")
-    assert layer.field == USD_COLOR
+    assert layer.look("/World/b").field == USD_COLOR
+    assert layer.look("/World/a").field == "Strain"
 
 
 def test_the_scalar_bar_shows_the_label_and_the_limits_inside_the_view() -> None:
@@ -433,14 +450,14 @@ def test_the_cutting_panel_offers_its_controls_once_enabled() -> None:
     imgui = _Imgui()
     cutting_panel(imgui, plane)
     assert imgui.labels == ["enabled"]
-    picks = {"enabled": True, "show plane": False, "Y": True, "offset (m)": 0.0}
+    picks = {"enabled": True, "transparency": 0.8, "Y": True, "offset (m)": 0.0}
     imgui = _Imgui(flip=True, **picks)
     cutting_panel(imgui, plane)
-    assert plane.enabled and plane.flipped and not plane.show_plane
+    assert plane.enabled and plane.flipped and plane.transparency == 0.8
     assert plane.azimuth == 90.0
     assert imgui.labels == [
         "enabled",
-        "show plane",
+        "transparency",
         "offset (m)",
         "azimuth",
         "elevation",
@@ -450,8 +467,9 @@ def test_the_cutting_panel_offers_its_controls_once_enabled() -> None:
 
 def test_the_view_panel_returns_the_pressed_camera() -> None:
     assert view_panel(_Imgui(), ["front", "side"]) is None
-    imgui = _Imgui(side=True)
+    imgui = _Imgui(**{"Reset Camera: side": True})
     assert view_panel(imgui, ["front", "side"]) == "side"
+    assert view_panel(_Imgui(**{"Reset Camera": True}), ["front"]) == "front"
     assert any("rotate" in text for text in imgui.texts)
 
 

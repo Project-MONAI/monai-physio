@@ -41,7 +41,8 @@ file. The file is only read. The panel at the left has these sections; *Scene*,
   play or pause, step forward one frame and skip to the end; *loop*; and
   *rate*, the playback speed as a multiple of the saved motion (0.1 to 10);
 - *Cutting plane*: see below;
-- *View*: a button for each camera in the file, and the mouse and key controls;
+- *View*: *Reset Camera*, which returns to the camera of the file (one button
+  per camera when it has several), and the mouse and key controls;
 - *About*: the developers, and links to the source, the documentation, the
   issue tracker for bugs and the discussions for feature requests.
 
@@ -89,8 +90,8 @@ everything on one side of an adjustable plane. Tick *enabled* in the *Cutting
 plane* section (or start with ``--cut x``, ``--cut y`` or ``--cut z``), then
 use the X, Y and Z buttons to face the plane along an axis, the *offset*,
 *azimuth* and *elevation* sliders to move and turn it, *flip* to keep the
-other side, and *show plane* to show or hide the half-transparent square that
-marks the plane. Triangles the plane
+other side, and *transparency* for the square that marks the plane (0 is
+opaque, 1 hides it; it starts at 0.5). Triangles the plane
 crosses are cut exactly on the GPU and the cut is open (not capped); points
 and lines are not cut. The plane works the same with ``--opengl``.
 
@@ -108,7 +109,7 @@ to see it. Tetrahedral meshes (``UsdGeomTetMesh``) are shown by their surface.
 Coloring surfaces by a value
 ----------------------------
 
-The tree at the top of the *Scene* section lists the file and, under it, its
+The box at the top of the *Scene* section lists the file and, under it, its
 surfaces (their prim paths without the part they share). The checkbox of a
 row shows or hides that surface, or every surface for the row of the file.
 Click a row to select it: the controls below the tree then apply to that
@@ -116,8 +117,11 @@ surface, or to every surface when the file is selected. *opacity* sets how
 transparent the selection is drawn (0 hides it).
 
 *color by* colors the selection by a value stored in the file instead of its
-USD color. One value is shown at a time: choosing a value for one surface
-leaves the other surfaces of the file in their USD color. *color by* lists every numeric per-point and
+USD color. Each surface keeps its own value, colormap and range, so two
+surfaces can show different values; surfaces colored by the same value share
+its range (unless a range is set by hand), so a color means the same on all
+of them. The scalar bar is that of the selected surface, or of the first
+colored one. *color by* lists every numeric per-point and
 per-face primvar of the meshes, by its name without the ``vtk_point_`` or
 ``vtk_cell_`` prefix the VTK converter adds, for example the
 ``DeformationMagnitude`` that Tutorial 13 writes or the ``stress_VonMises`` the
@@ -239,16 +243,13 @@ What to know when reading these pictures:
 - While a flow is shown, the surfaces of the file are drawn translucent so
   the flow inside is visible (*opacity* in *Scene* changes that).
 
-The ray-traced renderer differs in three ways, because it takes seconds to
+The ray-traced renderer differs in two ways, because it takes seconds to
 recolor line segments but milliseconds to draw colored points (measured with
 2000 segments: 5 to 8 s per frame against about 30 ms in one color, and
 100 000 colored points in 26 to 57 ms). With it, streamlines and trails are
-drawn as a sphere at each step instead of a line; arrows are drawn in one
-color with a sphere in the color of the speed at their start; and the surfaces
-are hidden while a flow is shown, since what lies inside a translucent surface
-is too dark to read. Enable the cutting plane and raise *opacity* to see the
-wall cut open around the flow. ``--opengl`` draws colored lines and a
-translucent wall, at about 4 ms per frame for the Tutorial 21 aorta.
+drawn as a sphere at each step instead of a line, and arrows are drawn in one
+color with a sphere in the color of the speed at their start. ``--opengl``
+draws colored lines, at about 4 ms per frame for the Tutorial 21 aorta.
 
 Start with a flow shown, also for a screenshot::
 

@@ -303,7 +303,7 @@ def test_the_viewer_draws_each_flow_mode_inside_the_surface(
     assert surface.shown_opacity() == 1.0 and flow.seed_plane is None
     for mode in ("streamlines", "arrows", "particles"):
         pixels, surface, flow = render(mode)
-        assert surface.shown_opacity() == (0.2 if renderer == "gl" else 0.0)
+        assert surface.shown_opacity() == 0.2
         assert (flow.seed_plane is not None) == (mode == "arrows")
         assert np.abs(pixels - plain).max(axis=2).astype(bool).mean() > 0.01, mode
 

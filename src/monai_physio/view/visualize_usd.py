@@ -7,9 +7,12 @@ space and metres, to a viewer.
 
 By default a surface has its USD color: the first ``displayColor`` value, else
 the base color of the bound material; opacity is the first ``displayOpacity``
-value. :meth:`VisualizeUSD.set_visible` and :meth:`VisualizeUSD.set_opacity`
-hide a surface or change its opacity. :meth:`VisualizeUSD.set_field` colors surfaces by a value instead,
-through a colormap over a range chosen with :meth:`VisualizeUSD.set_range`.
+value. Each surface has its own :class:`SurfaceLook`:
+:meth:`VisualizeUSD.set_visible` and :meth:`VisualizeUSD.set_opacity` hide it
+or change its opacity, and :meth:`VisualizeUSD.set_field` colors it by a value
+instead, through a colormap over a range chosen with
+:meth:`VisualizeUSD.set_range`. The setters change one surface, or every
+surface when none is named, so surfaces can show different values.
 The values are the numeric primvars of the file and, derived from the points
 of the surfaces alone: mean curvature and, for surfaces that move,
 displacement from a reference frame, speed, and the surface strains of
@@ -24,6 +27,7 @@ field there over all frames. USD cameras are offered as named viewpoints, or a
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
@@ -69,6 +73,23 @@ _ROBUST = (*ProcessSurfaceFields.STRAINS, _CURVATURE)
 _PREFIXES = ("vtk_point_", "vtk_cell_")
 #: Primvars that are appearance or VTK bookkeeping, not values to show.
 _SKIPPED = ("displayColor", "displayOpacity", "st", "vtkOriginal")
+
+
+@dataclass
+class SurfaceLook:
+    """How one surface is drawn; changed through the setters of :class:`VisualizeUSD`."""
+
+    visible: bool = True
+    #: Opacity chosen in the viewer; ``None`` keeps the opacity of the USD file.
+    opacity: Optional[float] = None
+    #: The value that colors the surface; ``USD_COLOR`` is its USD color.
+    field: str = USD_COLOR
+    #: Colormap name; ``None`` picks one from the range.
+    colormap: Optional[str] = None
+    #: One of ``VisualizeUSD.RANGE_MODES``.
+    range_mode: str = "all frames"
+    range_percentile: float = 99.0
+    manual_limits: tuple[float, float] = (0.0, 1.0)
 
 
 class _Field:
@@ -129,10 +150,7 @@ class _Mesh:
         self.opacity = (
             float(opacities[0]) if opacities is not None and len(opacities) else None
         )
-        #: Whether the mesh is drawn, and the opacity chosen in the viewer
-        #: (``None`` keeps the USD opacity).
-        self.visible = True
-        self.chosen_opacity: Optional[float] = None
+        self.look = SurfaceLook()
         self.fields = self._find_fields()
         #: Whether the points change over time, which strain and motion need.
         self.moving = len(self.points.GetTimeSamples()) > 1
@@ -305,14 +323,6 @@ class VisualizeUSD(VisualizeBase):
         self.arrows_visible = False
         self.arrow_count = 500
         self.amplification = 1.0
-        #: The one surface colored by the field; ``None`` colors every surface
-        #: that carries it.
-        self.surface: Optional[str] = None
-        #: Colormap name; ``None`` picks one from the range, see :meth:`colormap_name`.
-        self.colormap: Optional[str] = None
-        self.range_mode = self.RANGE_MODES[0]
-        self.range_percentile = 99.0
-        self.manual_limits = (0.0, 1.0)
         self._limits: dict[tuple[object, ...], tuple[float, float]] = {}
         self._add_cameras()
         lower, upper = self.bounds()
@@ -396,14 +406,27 @@ class VisualizeUSD(VisualizeBase):
             raise ValueError(f"Unknown surface: {surface}")
         return meshes
 
+    def _first(self, surface: Optional[str]) -> _Mesh:
+        """The mesh of a surface name; for ``None`` the first mesh colored by
+        a value, else the first mesh."""
+        if surface is not None:
+            return self._named(surface)[0]
+        colored = [mesh for mesh in self.meshes if mesh.look.field != USD_COLOR]
+        return (colored or self.meshes)[0]
+
+    def look(self, surface: Optional[str] = None) -> SurfaceLook:
+        """How a surface is drawn. When none is named: the first surface that
+        is colored by a value, else the first surface."""
+        return self._first(surface).look
+
     def set_visible(self, visible: bool, surface: Optional[str] = None) -> None:
         """Show or hide one surface, or every surface when none is named."""
         for mesh in self._named(surface):
-            mesh.visible = bool(visible)
+            mesh.look.visible = bool(visible)
 
     def is_visible(self, surface: Optional[str] = None) -> bool:
         """Whether a surface is shown, or any surface when none is named."""
-        return any(mesh.visible for mesh in self._named(surface))
+        return any(mesh.look.visible for mesh in self._named(surface))
 
     def shown_opacity(self, surface: Optional[str] = None) -> float:
         """The opacity a surface is drawn with (of the first surface when
@@ -414,18 +437,20 @@ class VisualizeUSD(VisualizeBase):
     @staticmethod
     def _opacity(mesh: _Mesh) -> Optional[float]:
         """The chosen opacity of a mesh, else its USD opacity (``None`` if none)."""
-        return mesh.opacity if mesh.chosen_opacity is None else mesh.chosen_opacity
+        return mesh.opacity if mesh.look.opacity is None else mesh.look.opacity
 
     def _shown(self, mesh: _Mesh) -> bool:
         """Whether a mesh is drawn: visible and not fully transparent."""
         opacity = self._opacity(mesh)
-        return mesh.visible and (opacity is None or opacity > 0.0)
+        return mesh.look.visible and (opacity is None or opacity > 0.0)
 
-    def shows_field(self) -> bool:
-        """Whether a drawn surface is colored by a field, not its USD color."""
-        return self.field != USD_COLOR and any(
-            self._shown(mesh) for mesh in self._colored(self.field)
-        )
+    def colored_surfaces(self) -> list[str]:
+        """Names of the drawn surfaces that are colored by a value."""
+        return [
+            mesh.name
+            for mesh in self.meshes
+            if mesh.look.field != USD_COLOR and self._shown(mesh)
+        ]
 
     def set_reference_frame(self, index: int) -> None:
         """Measure displacement and strain from this frame (the first by default)."""
@@ -473,7 +498,7 @@ class VisualizeUSD(VisualizeBase):
         if opacity is not None and not 0.0 <= opacity <= 1.0:
             raise ValueError("opacity must be between 0 and 1")
         for mesh in self._named(surface):
-            mesh.chosen_opacity = opacity
+            mesh.look.opacity = opacity
 
     def _reference_points(self, mesh: _Mesh) -> NDArray[np.float64]:
         """World points [m] of a mesh at the reference frame."""
@@ -550,26 +575,28 @@ class VisualizeUSD(VisualizeBase):
         self.probe = None
 
     def probe_values(self) -> Optional[NDArray[np.float32]]:
-        """The current field at the probe for every frame, in the shown unit.
+        """The value that colors the probed surface, at the probe, for every
+        frame and in the shown unit.
 
-        ``None`` without a probe, or when the probed surface does not carry
-        the field. A per-face field gives the value of the hit face.
+        ``None`` without a probe, or when the probed surface has its USD
+        color. A per-face value is that of the hit face.
         """
         if self.probe is None:
             return None
         name, point, triangle = self.probe
-        mesh = next(mesh for mesh in self.meshes if mesh.name == name)
-        if not mesh.has(self.field):
+        mesh = self._named(name)[0]
+        chosen = mesh.look.field
+        if chosen == USD_COLOR:
             return None
-        key = (self.field, self.probe, self.reference_frame)
+        key = (chosen, self.probe, self.reference_frame)
         if self._probe_curve[0] != key:
-            field = mesh.fields.get(self.field)
+            field = mesh.fields.get(chosen)
             where = point
             if field is not None and field.per_face:
                 assert mesh.faces is not None
                 where = int(mesh.faces[triangle])
             values = [
-                self._field_values(mesh, self.field, frame)[where]
+                self._field_values(mesh, chosen, frame)[where]
                 for frame in range(self.frame_count)
             ]
             self._probe_curve = (key, np.asarray(values, dtype=np.float32))
@@ -590,7 +617,7 @@ class VisualizeUSD(VisualizeBase):
                 color=_GHOST_COLOR,
                 opacity=_GHOST_OPACITY,
                 dynamic=True,
-                hidden=not (self.ghost_visible and mesh.visible),
+                hidden=not (self.ghost_visible and mesh.look.visible),
             )
         if self.arrows_visible or mesh.arrows_shown:
             mesh.arrows_shown = True
@@ -602,7 +629,7 @@ class VisualizeUSD(VisualizeBase):
                 wp.array(positions[picks], dtype=wp.vec3),
                 _ARROW_COLOR,
                 width=_ARROW_RADIUS * self._size,
-                hidden=not (self.arrows_visible and mesh.visible),
+                hidden=not (self.arrows_visible and mesh.look.visible),
             )
         return positions
 
@@ -643,31 +670,37 @@ class VisualizeUSD(VisualizeBase):
     def set_field(self, field: str, surface: Optional[str] = None) -> None:
         """Color surfaces by a field, or by their USD color with ``USD_COLOR``.
 
-        Changing the field also resets the range mode to the field's default:
-        ``"percentile"`` for the derived strains and curvature, whose extremes
-        come from a few badly shaped triangles, and ``"all frames"`` otherwise.
+        A surface whose field changes also gets the field's default range
+        mode: ``"percentile"`` for the derived strains and curvature, whose
+        extremes come from a few badly shaped triangles, and ``"all frames"``
+        otherwise.
 
         Args:
             field: A name in ``fields``.
-            surface: Prim path of the one surface to color; every surface
-                that carries the field when omitted. The others keep their
-                USD color.
+            surface: Prim path of the one surface to color; the others keep
+                what they show. When omitted, every surface that carries the
+                field is colored by it and the others get their USD color.
         """
-        changed = field != self.field
         super().set_field(field)
-        if surface is not None and surface not in self.surfaces(field):
+        meshes = self._named(surface)
+        if surface is not None and field != USD_COLOR and not meshes[0].has(field):
             raise ValueError(f"Surface {surface} has no field {field}")
-        self.surface = surface
-        if changed:
-            derived = any(field not in mesh.fields for mesh in self._colored(field))
-            robust = field in _ROBUST and derived
-            self.range_mode = "percentile" if robust else "all frames"
+        for mesh in meshes:
+            chosen = field if mesh.has(field) else USD_COLOR
+            if chosen != mesh.look.field:
+                mesh.look.field = chosen
+                robust = chosen in _ROBUST and chosen not in mesh.fields
+                mesh.look.range_mode = "percentile" if robust else "all frames"
 
-    def set_colormap(self, colormap: Optional[str]) -> None:
-        """Pick a matplotlib colormap, or ``None`` for the default of the range."""
+    def set_colormap(
+        self, colormap: Optional[str], surface: Optional[str] = None
+    ) -> None:
+        """Pick a matplotlib colormap, or ``None`` for the default of the
+        range, for one surface or for every surface when none is named."""
         if colormap is not None and colormap not in colormaps:
             raise ValueError(f"Unknown colormap: {colormap}")
-        self.colormap = colormap
+        for mesh in self._named(surface):
+            mesh.look.colormap = colormap
 
     def set_range(
         self,
@@ -675,42 +708,45 @@ class VisualizeUSD(VisualizeBase):
         low: Optional[float] = None,
         high: Optional[float] = None,
         percentile: Optional[float] = None,
+        surface: Optional[str] = None,
     ) -> None:
-        """Choose how the color range of the field is set.
+        """Choose how the color range of a surface's field is set.
 
         Args:
             mode: ``"all frames"`` spans the values of every frame, so colors
                 mean the same throughout playback; ``"current frame"`` spans
                 the shown frame; ``"percentile"`` spans the lower to the upper
                 percentile of every frame, which ignores outliers;
-                ``"manual"`` uses ``low`` and ``high``.
+                ``"manual"`` uses ``low`` and ``high``. Except with
+                ``"manual"``, the values are those of every surface colored
+                by the same field, so the same color means the same value on
+                all of them.
             low: Lower limit for ``"manual"``.
             high: Upper limit for ``"manual"``; above ``low``.
             percentile: Upper percentile (above 50, at most 100) for
                 ``"percentile"``; the lower one mirrors it.
+            surface: Prim path of the surface; every surface when omitted.
         """
         if mode not in self.RANGE_MODES:
             raise ValueError(f"Unknown range mode: {mode}")
-        if mode == "manual":
-            if low is None or high is None or not low < high:
-                raise ValueError("manual range needs low < high")
-            self.manual_limits = (float(low), float(high))
-        if percentile is not None:
-            if not 50.0 < percentile <= 100.0:
-                raise ValueError("percentile must be above 50 and at most 100")
-            self.range_percentile = float(percentile)
-        self.range_mode = mode
+        if mode == "manual" and (low is None or high is None or not low < high):
+            raise ValueError("manual range needs low < high")
+        if percentile is not None and not 50.0 < percentile <= 100.0:
+            raise ValueError("percentile must be above 50 and at most 100")
+        for mesh in self._named(surface):
+            if mode == "manual":
+                assert low is not None and high is not None
+                mesh.look.manual_limits = (float(low), float(high))
+            if percentile is not None:
+                mesh.look.range_percentile = float(percentile)
+            mesh.look.range_mode = mode
 
     def _colored(self, field: str) -> list[_Mesh]:
-        """Meshes colored by a field, given the chosen surface."""
-        return [
-            mesh
-            for mesh in self.meshes
-            if mesh.has(field) and self.surface in (None, mesh.name)
-        ]
+        """Meshes colored by a field."""
+        return [mesh for mesh in self.meshes if mesh.look.field == field]
 
     def _values(self, field: str, frames: NDArray[np.int64]) -> NDArray[np.float32]:
-        """Every value of a field on the colored surfaces over some frames."""
+        """Every value of a field on the surfaces colored by it over some frames."""
         return np.concatenate(
             [
                 self._field_values(mesh, field, int(frame))
@@ -722,39 +758,47 @@ class VisualizeUSD(VisualizeBase):
     def field_limits(
         self, field: str, frames: NDArray[np.int64]
     ) -> tuple[float, float]:
-        """Smallest and largest value of a field over the given frames."""
+        """Smallest and largest value of a field, on the surfaces colored by
+        it, over the given frames."""
         values = self._values(field, frames)
         return float(values.min()), float(values.max())
 
-    def display_limits(self) -> tuple[float, float]:
-        """Color range of the current field under the chosen range mode.
+    def display_limits(self, surface: Optional[str] = None) -> tuple[float, float]:
+        """Color range of a surface's field under its range mode.
 
         Except with ``"manual"``, a range that spans zero is made symmetric
         about it, so a diverging colormap has its middle color at zero.
+
+        Args:
+            surface: Prim path of the surface; when omitted, the first surface
+                that is colored by a value.
         """
-        if self.range_mode == "manual":
-            return self.manual_limits
+        look = self._first(surface).look
+        if look.field == USD_COLOR:
+            return 0.0, 1.0
+        if look.range_mode == "manual":
+            return look.manual_limits
         frames = np.arange(self.frame_count)
         key: tuple[object, ...] = (
-            self.field,
-            self.surface,
-            self.range_mode,
+            look.field,
+            tuple(mesh.name for mesh in self._colored(look.field)),
+            look.range_mode,
             self.reference_frame,
         )
-        if self.range_mode == "current frame":
-            low, high = self.field_limits(self.field, np.array([self.index]))
-        elif self.range_mode == "percentile":
-            key = (*key, self.range_percentile)
+        if look.range_mode == "current frame":
+            low, high = self.field_limits(look.field, np.array([self.index]))
+        elif look.range_mode == "percentile":
+            key = (*key, look.range_percentile)
             if key not in self._limits:
-                upper = self.range_percentile
+                upper = look.range_percentile
                 low, high = np.percentile(
-                    self._values(self.field, frames), [100.0 - upper, upper]
+                    self._values(look.field, frames), [100.0 - upper, upper]
                 )
                 self._limits[key] = (float(low), float(high))
             low, high = self._limits[key]
         else:
             if key not in self._limits:
-                self._limits[key] = self.field_limits(self.field, frames)
+                self._limits[key] = self.field_limits(look.field, frames)
             low, high = self._limits[key]
         if low < 0.0 < high:
             high = max(-low, high)
@@ -763,20 +807,19 @@ class VisualizeUSD(VisualizeBase):
             low, high = low - 1e-6, high + 1e-6
         return low, high
 
-    def colormap_name(self) -> str:
-        """The chosen colormap, else ``coolwarm`` for a range spanning zero and
-        ``viridis`` otherwise."""
-        if self.colormap is not None:
-            return self.colormap
-        low, high = self.display_limits()
+    def colormap_name(self, surface: Optional[str] = None) -> str:
+        """The colormap chosen for a surface (the first colored one when none
+        is named), else ``coolwarm`` for a range spanning zero and ``viridis``
+        otherwise."""
+        chosen = self._first(surface).look.colormap
+        if chosen is not None:
+            return chosen
+        low, high = self.display_limits(surface)
         return "coolwarm" if low < 0.0 < high else "viridis"
 
     def draw(self, target: DrawTarget) -> None:
-        """Send every mesh at the current frame, colored by the field if it has it."""
+        """Send every mesh at the current frame, colored by its field or USD color."""
         points = self._frame_points(self.index)
-        colored = {mesh.name for mesh in self._colored(self.field)}
-        low, high = self.display_limits() if colored else (0.0, 1.0)
-        colormap = self.colormap_name() if colored else None
         if self.probe is None and self._probe_shown:
             target.log_points(
                 "probe", wp.zeros(1, dtype=wp.vec3), 0.0, _PROBE_COLOR, hidden=True
@@ -796,11 +839,14 @@ class VisualizeUSD(VisualizeBase):
                 )
             opacity = self._opacity(mesh)
             shown = self._shown(mesh)
-            scalars = None
-            if mesh.name in colored:
-                values = self._field_values(mesh, self.field, self.index)
+            scalars = colormap = None
+            chosen = mesh.look.field
+            if chosen != USD_COLOR and shown:
+                low, high = self.display_limits(mesh.name)
+                colormap = self.colormap_name(mesh.name)
+                values = self._field_values(mesh, chosen, self.index)
                 scalars = np.clip((values - low) / (high - low), 0.0, 1.0)
-            field = mesh.fields.get(self.field)
+            field = mesh.fields.get(chosen)
             per_face = scalars is not None and field is not None and field.per_face
             if per_face:
                 assert mesh.faces is not None and scalars is not None

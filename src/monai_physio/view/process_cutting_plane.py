@@ -157,7 +157,8 @@ class ProcessCuttingPlane(MONAIPhysioBase):
         """Start disabled, facing +X through the origin."""
         super().__init__(class_name=self.__class__.__name__)
         self.enabled = False
-        self.show_plane = True
+        #: Transparency of the square that marks the plane: 0 is opaque, 1 hides it.
+        self.transparency = 0.5
         self.flipped = False
         self.azimuth = 0.0
         self.elevation = 0.0
@@ -370,7 +371,7 @@ class CuttingTarget:
         self.inner.log_arrows(*args, **kwargs)
 
     def draw_plane(self) -> None:
-        """Draw the plane's square, hidden unless enabled and shown."""
+        """Draw the plane's square, hidden unless enabled and not fully transparent."""
         points, indices = self.plane.quad()
         device = self._device if self._device is not None else wp.get_device()
         self.inner.log_mesh(
@@ -378,8 +379,8 @@ class CuttingTarget:
             wp.array(points, dtype=wp.vec3, device=device),
             wp.array(indices, dtype=wp.int32, device=device),
             color=(0.25, 0.6, 1.0),
-            opacity=0.5,
+            opacity=1.0 - self.plane.transparency,
             dynamic=True,
-            hidden=not (self.plane.enabled and self.plane.show_plane),
+            hidden=not self.plane.enabled or self.plane.transparency >= 1.0,
             backface_culling=False,
         )

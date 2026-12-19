@@ -52,12 +52,12 @@ _DOME_LIGHT, _DISTANT_LIGHT = "monai_physio_dome_light", "distant_light"
 _DOME_INTENSITY, _DISTANT_INTENSITY, _DISTANT_ANGLE = 150.0, 900.0, 0.53
 _DEFAULT_LIGHT_DIRECTION = (-0.35355339, -0.70710678, -0.61237244)
 _CARRIER_POINTS = np.array([[0, 0, 0], [1e-4, 0, 0], [0, 1e-4, 0]], dtype=np.float32)
+#: Color of a ViewerRTX mesh that is given none.
+_RTX_DEFAULT_COLOR = (0.7, 0.7, 0.7)
 #: Color of ViewerRTX arrows whose own colors are shown as spheres.
 _RTX_ARROW_COLOR = (0.9, 0.9, 0.9)
-#: Opacity of the USD surfaces while a flow is shown inside them. ViewerRTX
-#: dims what lies inside a translucent surface until it cannot be read, so
-#: there the surfaces are hidden.
-_FLOW_WALL_OPACITY = {"gl": 0.2, "rtx": 0.0}
+#: Opacity of the USD surfaces while a flow is shown inside them.
+_FLOW_WALL_OPACITY = 0.2
 
 #: Colormap texture size: height 16 because Newton ignores single-row textures.
 _COLORMAP_ROWS, _COLORMAP_COLUMNS = 16, 256
@@ -85,6 +85,9 @@ class _NewtonTarget:
         self._uvs: dict[str, Any] = {}
         #: Per mesh name: the colormap, scalars and texture object last sent to RTX.
         self._rtx_sent: dict[str, tuple[str, NDArray[np.float32], Any]] = {}
+        #: Per mesh name: the fixed color, opacity and texture object last sent
+        #: to RTX, and whether that was in the frame the mesh was first drawn.
+        self._rtx_flat: dict[str, tuple[Any, Any, NDArray[np.uint8], bool]] = {}
         #: Names drawn as colored spheres instead of colored segments with RTX.
         self._beads: set[str] = set()
 
@@ -111,6 +114,28 @@ class _NewtonTarget:
                 points.shape[0], dtype=wp.vec2, device=points.device
             )
         return uvs
+
+    def _rtx_color_texture(
+        self,
+        name: str,
+        color: Optional[tuple[float, float, float]],
+        opacity: Optional[float],
+    ) -> NDArray[np.uint8]:
+        """Texture of one color for a mesh drawn in a fixed color with ViewerRTX.
+
+        ViewerRTX applies a new color or opacity to a known mesh only when
+        the texture object changes, so the color is sent as a texture that is
+        replaced whenever the color or the opacity changes. It is also
+        replaced once after the mesh was first drawn: ViewerRTX draws a
+        translucent mesh black with the material of its first frame.
+        """
+        sent = self._rtx_flat.get(name)
+        if sent is None or sent[:2] != (color, opacity) or sent[3]:
+            rgb = np.asarray(_RTX_DEFAULT_COLOR if color is None else color)
+            texture = np.empty((_COLORMAP_ROWS, _COLORMAP_ROWS, 3), dtype=np.uint8)
+            texture[:] = (rgb * 255).astype(np.uint8)
+            sent = self._rtx_flat[name] = (color, opacity, texture, sent is None)
+        return sent[2]
 
     def _rtx_texture(self, name: str, colormap: str, scalars: Any) -> Any:
         """Return the texture object that makes ViewerRTX apply a mesh's new colors.
@@ -152,6 +177,9 @@ class _NewtonTarget:
                 points,
                 indices,
                 uvs=self._rtx_uvs(name, points) if self._rtx else None,
+                texture=(
+                    self._rtx_color_texture(name, color, opacity) if self._rtx else None
+                ),
                 color=color,
                 opacity=opacity,
                 dynamic=dynamic,
@@ -350,8 +378,7 @@ class ViewerNewton(ViewerBase):
         self._reveal_flow()
 
     def _reveal_flow(self) -> None:
-        """Make the USD surfaces translucent (hidden with ViewerRTX) while a
-        flow is shown inside them.
+        """Make the USD surfaces translucent while a flow is shown inside them.
 
         Called when a flow is turned on or off, so an opacity chosen
         afterwards in the scene panel is kept.
@@ -362,9 +389,7 @@ class ViewerNewton(ViewerBase):
         flowing = any(flow.mode != "none" for flow in flows)
         for layer in self.layers:
             if isinstance(layer, VisualizeUSD):
-                layer.set_opacity(
-                    _FLOW_WALL_OPACITY[self.renderer] if flowing else None
-                )
+                layer.set_opacity(_FLOW_WALL_OPACITY if flowing else None)
 
     def pick_camera(self, name: str) -> None:
         """Look through a named viewpoint of the layers."""
@@ -589,21 +614,26 @@ class ViewerNewton(ViewerBase):
     def _overlays(self, imgui: Any) -> None:
         """Probe on Ctrl+click, and draw the scalar bars.
 
-        One bar is that of the first USD layer that colors a visible surface
-        by a field, one the speed of the first flow layer that shows its flow.
+        One bar is that of the selected surface if it is colored by a value,
+        else of the first surface that is; one is the speed of the first flow
+        layer that shows its flow.
         """
         self._probe_on_click(imgui)
         bars: list[tuple[str, str, tuple[float, float]]] = []
-        for layer in self.layers:
-            if isinstance(layer, VisualizeUSD) and layer.shows_field():
-                bars.append(
-                    (
-                        layer.fields[layer.field][0],
-                        layer.colormap_name(),
-                        layer.display_limits(),
-                    )
+        layers = [layer for layer in self.layers if isinstance(layer, VisualizeUSD)]
+        colored: list[tuple[VisualizeUSD, Optional[str]]] = [
+            (usd, name) for usd in layers for name in usd.colored_surfaces()
+        ]
+        if colored:
+            chosen = (layers[self.selection[0]], self.selection[1])
+            usd, name = chosen if chosen in colored else colored[0]
+            bars.append(
+                (
+                    usd.fields[usd.look(name).field][0],
+                    usd.colormap_name(name),
+                    usd.display_limits(name),
                 )
-                break
+            )
         for layer in self.layers:
             if isinstance(layer, VisualizeFlowUSD) and layer.mode != "none":
                 label = layer.fields["speed"][0]

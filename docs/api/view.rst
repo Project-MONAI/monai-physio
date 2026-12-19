@@ -57,6 +57,9 @@ mesh in it, as ``monai-physio-view`` does; see :doc:`../viewing_usd`.
 .. autoclass:: monai_physio.view.visualize_usd.VisualizeUSD
    :members:
 
+.. autoclass:: monai_physio.view.visualize_usd.SurfaceLook
+   :members:
+
 .. autoclass:: monai_physio.view.viewer_base.ViewerBase
    :members:
 

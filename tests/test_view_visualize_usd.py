@@ -342,6 +342,34 @@ def test_one_surface_can_be_colored_while_the_others_keep_their_color(
         visualize.set_field("nope")
 
 
+def test_two_surfaces_can_show_different_values_with_their_own_range_and_colormap(
+    field_path: Path,
+) -> None:
+    visualize = VisualizeUSD(field_path)
+    visualize.set_field("Stretch", "/World/tet")
+    visualize.set_field("Motion", "/World/pair")
+    visualize.set_colormap("turbo", "/World/pair")
+    visualize.set_range("manual", 0.0, 20.0, surface="/World/pair")
+    assert visualize.look("/World/tet").field == "Stretch"
+    assert visualize.look("/World/pair").field == "Motion"
+    assert visualize.colored_surfaces() == ["/World/pair", "/World/tet"]
+    assert visualize.display_limits("/World/tet") == pytest.approx((9.0, 9.0), abs=1e-5)
+    assert visualize.display_limits("/World/pair") == (0.0, 20.0)
+    assert visualize.colormap_name("/World/tet") == "viridis"
+    visualize.set_time(1)
+    meshes = _draw(visualize)
+    assert meshes["/World/tet"]["colormap"] == "viridis"
+    assert meshes["/World/pair"]["colormap"] == "turbo"
+    # The motion is (3, 4, 0) at frame 1: 5 of the 20 at the top of the range.
+    np.testing.assert_allclose(meshes["/World/pair"]["scalars"], 0.25, atol=1e-6)
+    # Surfaces colored by the same value share its range.
+    visualize.set_field("Stretch", "/World/pair")
+    assert visualize.display_limits("/World/tet") == pytest.approx((0.0, 9.0))
+    # Naming no surface colors every surface that has the value.
+    visualize.set_field(USD_COLOR)
+    assert visualize.colored_surfaces() == []
+
+
 def test_range_modes(field_path: Path) -> None:
     """Current frame, percentile and manual ranges of Stretch on the pair."""
     visualize = VisualizeUSD(field_path)
@@ -465,7 +493,7 @@ def test_strain_is_measured_from_the_reference_frame(moving_path: Path) -> None:
     visualize.set_time(2)
     visualize.set_field("max principal strain")
     # Strains default to a percentile range, which a few bad triangles cannot stretch.
-    assert visualize.range_mode == "percentile"
+    assert visualize.look().range_mode == "percentile"
     visualize.set_range("current frame")
     assert visualize.display_limits() == pytest.approx((0.22, 0.22), abs=1e-4)
     visualize.set_field("min principal strain")
@@ -477,7 +505,7 @@ def test_strain_is_measured_from_the_reference_frame(moving_path: Path) -> None:
     visualize.set_reference_frame(2)
     assert visualize.display_limits() == pytest.approx((0.0, 0.0), abs=1e-4)
     visualize.set_field("speed")
-    assert visualize.range_mode == "all frames"
+    assert visualize.look().range_mode == "all frames"
 
 
 def test_the_ghost_stays_at_the_reference_frame_and_can_be_hidden(
@@ -647,12 +675,11 @@ def test_one_surface_can_be_hidden_or_given_its_own_opacity(stage_path: Path) ->
 
 def test_a_hidden_surface_is_not_probed_and_shows_no_field(field_path: Path) -> None:
     visualize = VisualizeUSD(field_path)
-    assert not visualize.shows_field()
-    field = next(name for name in visualize.fields if name != "usd color")
-    visualize.set_field(field)
-    assert visualize.shows_field()
+    assert visualize.colored_surfaces() == []
+    visualize.set_field("Stretch")
+    assert visualize.colored_surfaces() == visualize.surfaces("Stretch")
     visualize.set_visible(False)
-    assert not visualize.shows_field()
+    assert visualize.colored_surfaces() == []
     lower, upper = visualize.bounds()
     origin = (lower + upper) / 2.0 + np.array([0.0, 0.0, 10.0])
     assert not visualize.pick(origin, np.array([0.0, 0.0, -1.0]))

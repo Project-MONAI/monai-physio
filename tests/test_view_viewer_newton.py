@@ -179,7 +179,8 @@ def test_a_mesh_changes_between_a_fixed_color_and_changing_scalars(
     assert green[1] > 2 * max(green[0], green[2])
     assert red[0] > 2 * max(red[1], red[2])
     assert blue[2] > 2 * max(blue[0], blue[1])
-    np.testing.assert_array_equal(green_again, green)
+    # ViewerRTX sends the color as a texture, which differs by a rounding step.
+    np.testing.assert_allclose(green_again, green, atol=2)
 
 
 def test_the_viewer_draws_its_panels_and_picks_the_pressed_camera() -> None:
@@ -190,7 +191,7 @@ def test_the_viewer_draws_its_panels_and_picks_the_pressed_camera() -> None:
     try:
         viewer.pick_camera = lambda name: picked.append(name)  # type: ignore[method-assign]
         picked: list[str] = []
-        imgui = _Imgui(**{next(iter(viewer.cameras)): True, "play": True})
+        imgui = _Imgui(**{"Reset Camera": True, "play": True})
         viewer._panels(imgui)
         assert list(imgui.headers) == ["Time", "Cutting plane", "View", "About"]
         assert picked == [next(iter(viewer.cameras))]
@@ -252,7 +253,7 @@ def test_rtx_cutting_plane_and_light(tmp_path: Path) -> None:
         viewer.run(frames=3)
         before = np.asarray(viewer.pixels(), dtype=int)
         viewer.cutting_plane.enabled = True
-        viewer.cutting_plane.show_plane = False
+        viewer.cutting_plane.transparency = 1.0
         viewer.cutting_plane.set_axis("x")
         viewer.run(frames=3)
         cut = np.asarray(viewer.pixels(), dtype=int)
