@@ -15,7 +15,6 @@ from monai_physio.view.panels import (
     LINKS,
     about_panel,
     cutting_panel,
-    flow_panel,
     scalar_bar,
     scene_panel,
     surface_labels,
@@ -381,17 +380,56 @@ def test_the_opacity_slider_sets_the_opacity_of_the_surfaces(
     assert layer.shown_opacity("/World/a") == layer.shown_opacity("/World/b") == 0.6
 
 
-def test_the_flow_panel_offers_the_parameters_of_the_shown_mode(
+def _flow(imgui: _Imgui, flow: VisualizeFlowUSD) -> None:
+    """Draw the scene panel of one flow layer, which is selected."""
+    scene_panel(imgui, [flow], (0, None))
+
+
+def test_the_tree_lists_the_flow_field_of_a_file_under_it_and_selects_one_row(
+    layer: VisualizeUSD, tmp_path: Path
+) -> None:
+    """A flow field is a row under its file, or beside the files without one."""
+    path = write_flow_stage(tmp_path / "flow.usda")
+    wall, flow = VisualizeUSD(path), VisualizeFlowUSD(path)
+    name = flow.name.rsplit("/", 1)[-1]
+    imgui = _Imgui(clicked="flow")
+    assert scene_panel(imgui, [layer, wall, flow], (1, wall.surfaces()[0])) == (2, None)
+    assert imgui.rows == [
+        ("panel.usda", False),
+        ("a", False),
+        ("b", False),
+        ("flow.usda", False),
+        (surface_labels(wall.surfaces())[0], True),
+        (f"{name} (flow)", False),
+    ]
+    # The controls are those of the row that is now selected.
+    assert "show" in imgui.labels and "color by" not in imgui.labels
+    imgui = _Imgui()
+    scene_panel(imgui, [layer, flow], (1, None))
+    assert imgui.rows[-1] == (f"{name} (flow)", True)
+    assert [selected for _, selected in imgui.rows].count(True) == 1
+    assert _widgets(imgui) == ["show"]
+
+
+def test_the_checkbox_of_a_flow_field_shows_and_hides_it(tmp_path: Path) -> None:
+    flow = VisualizeFlowUSD(write_flow_stage(tmp_path / "flow.usda"))
+    _flow(_Imgui(**{"##visible": True}), flow)
+    assert flow.mode == "streamlines"
+    _flow(_Imgui(**{"##visible": False}), flow)
+    assert flow.mode == "none"
+
+
+def test_a_selected_flow_field_offers_the_parameters_of_the_shown_mode(
     tmp_path: Path,
 ) -> None:
     """Only the mode is offered while nothing is shown; then its parameters."""
     flow = VisualizeFlowUSD(write_flow_stage(tmp_path / "flow.usda"))
     imgui = _Imgui()
-    assert not flow_panel(imgui, flow)
-    assert imgui.labels == ["show"]
+    _flow(imgui, flow)
+    assert _widgets(imgui) == ["show"]
     imgui = _Imgui(show="streamlines", lines=40, colormap="gray")
-    assert flow_panel(imgui, flow)
-    assert imgui.labels == [
+    _flow(imgui, flow)
+    assert _widgets(imgui) == [
         "show",
         "seeds",
         "lines",
@@ -405,18 +443,18 @@ def test_the_flow_panel_offers_the_parameters_of_the_shown_mode(
         "gray",
     )
     imgui = _Imgui(show="arrows", seeds="whole lumen")
-    assert flow_panel(imgui, flow)
-    assert imgui.labels[2:4] == ["arrows", "length (mm per m/s)"]
+    _flow(imgui, flow)
+    assert _widgets(imgui)[2:4] == ["arrows", "length (mm per m/s)"]
     assert flow.seeding == "whole lumen"
     scale = {"length (mm per m/s)": 20.0, "max speed (m/s)": 3.0}
-    assert not flow_panel(_Imgui(**scale), flow)
+    _flow(_Imgui(**scale), flow)
     assert flow.arrow_scale_s == pytest.approx(0.02)
     assert flow.speed_limits() == (0.0, 3.0)
-    flow_panel(_Imgui(**{"max speed (m/s)": -1.0}), flow)  # Not positive: ignored.
+    _flow(_Imgui(**{"max speed (m/s)": -1.0}), flow)  # Not positive: ignored.
     assert flow.speed_limits() == (0.0, 3.0)
     imgui = _Imgui(show="particles", trail=0, particles=700)
-    flow_panel(imgui, flow)
-    assert imgui.labels[2:6] == ["particles", "step (ms)", "trail", "size (mm)"]
+    _flow(imgui, flow)
+    assert _widgets(imgui)[2:6] == ["particles", "step (ms)", "trail", "size (mm)"]
     assert (flow.particle_count, flow.trail_length) == (700, 0)
 
 
@@ -485,19 +523,15 @@ def test_the_about_panel_credits_the_developers_and_links_to_the_project() -> No
     assert "https://project-monai.github.io/monai-physio/" in urls
 
 
-def test_scene_flow_and_time_start_open_and_the_others_closed(
-    layer: VisualizeUSD, tmp_path: Path
-) -> None:
+def test_scene_and_time_start_open_and_the_others_closed(layer: VisualizeUSD) -> None:
     imgui = _Imgui()
     _scene(imgui, layer)
-    flow_panel(imgui, VisualizeFlowUSD(write_flow_stage(tmp_path / "flow.usda")))
     time_panel(imgui, ViewerBase([layer]))
     cutting_panel(imgui, ProcessCuttingPlane())
     view_panel(imgui, [])
     about_panel(imgui)
     assert imgui.headers == {
         "Scene": True,
-        "Flow": True,
         "Time": True,
         "Cutting plane": False,
         "View": False,

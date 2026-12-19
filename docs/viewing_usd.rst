@@ -30,12 +30,12 @@ For a quick look at the motion, without installing Omniverse, install the
    monai-physio-view path/to/scene.usd
 
 It opens a window titled *MONAI-Physio Viewer* that plays the meshes of the
-file. The file is only read. The panel at the left has these sections; *Scene*,
-*Flow* and *Time* start open, the others closed:
+file. The file is only read. The panel at the left has these sections; *Scene*
+and *Time* start open, the others closed:
 
-- *Scene*: a tree of the file and its surfaces, and the appearance of the
-  selected one (see `Coloring surfaces by a value`_);
-- *Flow*: how a velocity field is drawn, for a file that has one (see
+- *Scene*: a tree of the file with its surfaces and flow fields, and the
+  controls of the one that is selected: the appearance of a surface (see
+  `Coloring surfaces by a value`_) or how a flow field is drawn (see
   `Showing a flow field`_);
 - *Time*: the time slider; buttons to skip to the start, step back one frame,
   play or pause, step forward one frame and skip to the end; *loop*; and
@@ -95,9 +95,12 @@ opaque, 1 hides it; it starts at 0.5). Triangles the plane
 crosses are cut exactly on the GPU and the cut is open (not capped); points
 and lines are not cut. The plane works the same with ``--opengl``.
 
-Press the spacebar to move the light to the camera: it then shines along the
+With the RTX renderer the light starts at the camera. Press the spacebar to
+move the light to the camera again: it then shines along the
 camera's view direction and stays fixed while the camera moves, until the
 spacebar is pressed again, which places it at the camera's new position.
+Surfaces are drawn matte with the RTX renderer, so a highlight does not add
+white to their colors where they face the light.
 
 By default it draws each mesh in one flat color: the prim's ``displayColor``
 if it has one, otherwise the base color of its bound material (the tissue color
@@ -110,9 +113,10 @@ Coloring surfaces by a value
 ----------------------------
 
 The box at the top of the *Scene* section lists the file and, under it, its
-surfaces (their prim paths without the part they share). The checkbox of a
-row shows or hides that surface, or every surface for the row of the file.
-Click a row to select it: the controls below the tree then apply to that
+surfaces (their prim paths without the part they share) and its flow fields.
+The checkbox of a row shows or hides that surface, or every surface for the
+row of the file. Click a row to select it; one row is selected at a time.
+The controls below the tree then apply to that
 surface, or to every surface when the file is selected. *opacity* sets how
 transparent the selection is drawn (0 hides it).
 
@@ -204,7 +208,9 @@ Showing a flow field
 --------------------
 
 A tetrahedral mesh that carries a per-point vector whose name starts with
-``velocity`` gets a *Flow* section. Tutorials 20 and 21 write such a
+``velocity`` gets a row in the tree of the *Scene* section, named after the
+mesh and marked *(flow)*. Select that row for the controls below; its
+checkbox shows the flow as streamlines, or hides it. Tutorials 20 and 21 write such a
 file, ``aorta_flow.usd``, with
 :meth:`~monai_physio.aorta.AortaVisualizeFlowNS.save_flow_usd`: the lumen of
 the aorta with the blood velocity (``velocity_m_s``, metres per second, in the
@@ -243,7 +249,17 @@ What to know when reading these pictures:
 - While a flow is shown, the surfaces of the file are drawn translucent so
   the flow inside is visible (*opacity* in *Scene* changes that).
 
-The ray-traced renderer differs in two ways, because it takes seconds to
+The ray-traced renderer takes a few tenths of a second to apply new colors
+to a surface, so it keeps each coloring of a surface that it has drawn (up to
+64 per surface, fewer for surfaces of more than 125 000 points) and shows
+the kept one when the same frame is drawn again. A surface colored by a value
+that changes over time therefore plays slowly the first time through the
+cycle and at full speed afterwards (measured on five lung lobes of about 40 000
+points each over 10 frames: 1.4 frames per second in the first cycle, 21
+after, the same as in their USD color). Changing the value, the range, the
+colormap, the opacity or the cutting plane starts a new first cycle.
+
+The ray-traced renderer also draws a flow differently in two ways, because it takes seconds to
 recolor line segments but milliseconds to draw colored points (measured with
 2000 segments: 5 to 8 s per frame against about 30 ms in one color, and
 100 000 colored points in 26 to 57 ms). With it, streamlines and trails are

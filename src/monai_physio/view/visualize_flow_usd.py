@@ -103,6 +103,7 @@ class VisualizeFlowUSD(VisualizeBase):
         if prim_path is not None and prim_path not in prims:
             raise ValueError(f"{prim_path} is not one of: {', '.join(prims)}")
         self.stage = Usd.Stage.Open(str(path))
+        self.path = Path(path)
         self.prim = self.stage.GetPrimAtPath(prim_path or prims[0])
         self.name = str(self.prim.GetPath())
         primvar = _velocity_primvar(self.prim)

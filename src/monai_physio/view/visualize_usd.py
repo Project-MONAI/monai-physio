@@ -69,6 +69,11 @@ _CURVATURE = "mean curvature"
 #: default range is a percentile one, or those triangles flatten the colors.
 _ROBUST = (*ProcessSurfaceFields.STRAINS, _CURVATURE)
 
+#: Derived values are kept for the frames they were last computed for: at most
+#: this many frames, and fewer for a mesh so large that they would cover more
+#: than this many points together (but at least two).
+_KEPT_FRAMES, _KEPT_POINTS = 64, 8_000_000
+
 #: Prefixes the VTK-to-USD exporter adds to point and cell array names.
 _PREFIXES = ("vtk_point_", "vtk_cell_")
 #: Primvars that are appearance or VTK bookkeeping, not values to show.
@@ -160,11 +165,9 @@ class _Mesh:
         #: Whether the ghost and the arrows were drawn, so they can be hidden.
         self.ghost_shown = False
         self.arrows_shown = False
-        #: The derived values last computed, and the frames they belong to.
-        self.derived: tuple[tuple[object, ...], dict[str, NDArray[np.float32]]] = (
-            (),
-            {},
-        )
+        #: The derived values of the frames they were last computed for, by
+        #: frame and reference frame.
+        self.derived: dict[tuple[int, int], dict[str, NDArray[np.float32]]] = {}
         #: Per-face drawing arrays last sent, to hide that object again.
         self.face_arrays: Optional[tuple[wp.array, wp.array]] = None
 
@@ -184,10 +187,10 @@ class _Mesh:
         """
         samples = self.points.GetTimeSamples()
         time = Usd.TimeCode(samples[0]) if samples else Usd.TimeCode.Default()
-        point_count = len(self.points.Get(time))
+        self.point_count = len(self.points.Get(time))
         counts = {
-            UsdGeom.Tokens.vertex: point_count,
-            UsdGeom.Tokens.varying: point_count,
+            UsdGeom.Tokens.vertex: self.point_count,
+            UsdGeom.Tokens.varying: self.point_count,
             UsdGeom.Tokens.uniform: self.face_count,
         }
         fields: dict[str, _Field] = {}
@@ -634,13 +637,22 @@ class VisualizeUSD(VisualizeBase):
         return positions
 
     def _field_values(self, mesh: _Mesh, field: str, index: int) -> NDArray[np.float32]:
-        """Values of a field on a mesh at a frame, in the shown unit."""
+        """Values of a field on a mesh at a frame, in the shown unit.
+
+        Derived values are kept for the frames last asked for, so that a
+        cycle that plays again is not computed again and shows exactly the
+        same values (the GPU sums of strain and curvature differ in their
+        last digits from run to run).
+        """
         if field in mesh.fields:
             return mesh.fields[field].values(Usd.TimeCode(self.timecodes[index]))
         key = (index, self.reference_frame)
-        if mesh.derived[0] != key:
-            mesh.derived = (key, {})
-        values = mesh.derived[1]
+        if key not in mesh.derived:
+            limit = min(_KEPT_FRAMES, _KEPT_POINTS // max(mesh.point_count, 1))
+            while len(mesh.derived) >= max(limit, 2):
+                del mesh.derived[next(iter(mesh.derived))]
+            mesh.derived[key] = {}
+        values = mesh.derived[key]
         if field not in values:
             values.update(self._derive(mesh, field, index))
         return values[field] * np.float32(_DERIVED[field][1])

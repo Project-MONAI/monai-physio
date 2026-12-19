@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from importlib.util import find_spec
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 import numpy as np
 import pytest
@@ -238,6 +238,52 @@ def test_placing_the_light_puts_it_at_the_camera_and_holds_it(tmp_path: Path) ->
         np.testing.assert_allclose(
             viewer.viewer.renderer._sun_direction, sun, atol=1e-6
         )
+    finally:
+        viewer.close()
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(find_spec("ovrtx") is None, reason="needs the view-rtx extra")
+def test_rtx_starts_with_the_light_at_the_camera_and_keeps_colorings() -> None:
+    """ViewerRTX draws a coloring it has drawn before from the object it kept."""
+    strip = _Strip()
+    viewer = ViewerNewton([strip], renderer="rtx", headless=True, width=320, height=240)
+    try:
+        front = np.array(viewer.viewer.camera.get_front(), dtype=np.float64)
+        np.testing.assert_allclose(viewer._light_direction, front, atol=1e-6)
+        target = viewer._target
+        seen = []
+        for value in (1.0, 0.0, 1.0, None, 0.0):
+            scalars = None
+            if value is not None:
+                scalars = wp.full(strip.points.shape[0], value, dtype=wp.float32)
+
+            def draw(target: DrawTarget, scalars: Any = scalars) -> None:
+                target.log_mesh(
+                    "strip",
+                    strip.points,
+                    strip.indices,
+                    scalars=scalars,
+                    colormap="coolwarm" if scalars is not None else None,
+                    color=(0.0, 1.0, 0.0),
+                )
+
+            strip.draw = draw  # type: ignore[method-assign]
+            viewer.run(frames=3)
+            image = np.asarray(viewer.pixels(), dtype=int)
+            seen.append(image[image.shape[0] // 2, image.shape[1] // 2, :3])
+            shown = target._rtx_shown.get("strip")
+            assert (shown is None) == (value is None)
+        # Two colorings were sent; the repeated ones reused them.
+        assert [entry[0] for entry in target._rtx_kept["strip"].values()] == [
+            "colors0strip",
+            "colors1strip",
+        ]
+        red, blue, red_again, green, blue_again = seen
+        assert red[0] > 2 * blue[0] and blue[2] > 2 * red[2]
+        assert green[1] > 2 * max(green[0], green[2])
+        np.testing.assert_allclose(red_again, red, atol=2)
+        np.testing.assert_allclose(blue_again, blue, atol=2)
     finally:
         viewer.close()
 

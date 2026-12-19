@@ -10,11 +10,12 @@ compile; it is a separate window, so the renderer is chosen at construction.
 from __future__ import annotations
 
 import time
+from collections import OrderedDict
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from importlib.util import find_spec
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Optional, Union
 
 import numpy as np
 import warp as wp
@@ -24,7 +25,6 @@ from .interactor import TrackballInteractor, view_ray
 from .panels import (
     about_panel,
     cutting_panel,
-    flow_panel,
     scalar_bar,
     scene_panel,
     time_panel,
@@ -45,12 +45,11 @@ if find_spec("newton") is None:
 APP_NAME = "MONAI-Physio Viewer"
 
 #: ViewerRTX lights added by this module: a hidden carrier mesh instance whose
-#: transform aims its child distant light, and a dome light. Intensities, angle
-#: and starting direction are those of ViewerRTX's default environment.
+#: transform aims its child distant light, and a dome light. Intensities and
+#: angle are those of ViewerRTX's default environment.
 _CARRIER_MESH, _CARRIER = "monai_physio_light_carrier_mesh", "monai_physio_light"
 _DOME_LIGHT, _DISTANT_LIGHT = "monai_physio_dome_light", "distant_light"
 _DOME_INTENSITY, _DISTANT_INTENSITY, _DISTANT_ANGLE = 150.0, 900.0, 0.53
-_DEFAULT_LIGHT_DIRECTION = (-0.35355339, -0.70710678, -0.61237244)
 _CARRIER_POINTS = np.array([[0, 0, 0], [1e-4, 0, 0], [0, 1e-4, 0]], dtype=np.float32)
 #: Color of a ViewerRTX mesh that is given none.
 _RTX_DEFAULT_COLOR = (0.7, 0.7, 0.7)
@@ -61,6 +60,14 @@ _FLOW_WALL_OPACITY = 0.2
 
 #: Colormap texture size: height 16 because Newton ignores single-row textures.
 _COLORMAP_ROWS, _COLORMAP_COLUMNS = 16, 256
+
+#: ViewerRTX keeps the most recently drawn colorings of a mesh as objects of
+#: their own: at most this many, and fewer for a mesh so large that they would
+#: hold more than this many points together (but at least two).
+_RTX_KEPT_FRAMES, _RTX_KEPT_POINTS = 64, 8_000_000
+#: Roughness of ViewerRTX meshes: matte, because the light is at the camera
+#: and a highlight adds white to the colors where a surface faces it.
+_RTX_ROUGHNESS = 1.0
 
 
 @wp.kernel
@@ -83,8 +90,14 @@ class _NewtonTarget:
         self._rtx = rtx
         self._textures: dict[str, NDArray[np.uint8]] = {}
         self._uvs: dict[str, Any] = {}
-        #: Per mesh name: the colormap, scalars and texture object last sent to RTX.
-        self._rtx_sent: dict[str, tuple[str, NDArray[np.float32], Any]] = {}
+        #: Whether ViewerRTX has drawn its first frame, in which it builds its stage.
+        self.built = False
+        #: Per mesh name: the colorings ViewerRTX keeps, least recently drawn
+        #: first. Content key -> [object name, texture, sent in the first frame].
+        self._rtx_kept: dict[str, OrderedDict[int, list[Any]]] = {}
+        #: Per mesh name: the kept coloring that is shown, as the arguments
+        #: that hide it again (object name, points, indices, texture).
+        self._rtx_shown: dict[str, tuple[str, Any, Any, Any]] = {}
         #: Per mesh name: the fixed color, opacity and texture object last sent
         #: to RTX, and whether that was in the frame the mesh was first drawn.
         self._rtx_flat: dict[str, tuple[Any, Any, NDArray[np.uint8], bool]] = {}
@@ -137,24 +150,83 @@ class _NewtonTarget:
             sent = self._rtx_flat[name] = (color, opacity, texture, sent is None)
         return sent[2]
 
-    def _rtx_texture(self, name: str, colormap: str, scalars: Any) -> Any:
-        """Return the texture object that makes ViewerRTX apply a mesh's new colors.
+    def _rtx_log_colored(
+        self,
+        name: str,
+        points: Any,
+        indices: Any,
+        uvs: Any,
+        colormap: str,
+        scalars: Any,
+        opacity: Optional[float],
+        backface_culling: bool,
+    ) -> None:
+        """Draw a mesh colored by scalars with ViewerRTX, from kept colorings.
 
-        ViewerRTX updates the texture coordinates of a known mesh only when
-        the texture object changes, so a mesh whose scalars or colormap
-        changed gets a new copy of the colormap texture.
+        ViewerRTX applies new texture coordinates to a known mesh only with
+        a new texture object, and then rebuilds its scene, which takes a few
+        tenths of a second. So each coloring (points, triangles, scalars,
+        colormap and opacity) is sent once, as an object of its own, and kept;
+        drawing it again only shows that object and hides the one shown
+        before. Playing a cycle is slow the first time through and fast
+        after. The least recently drawn coloring is replaced when the limit
+        of ``_RTX_KEPT_FRAMES`` or ``_RTX_KEPT_POINTS`` is reached.
         """
-        values = scalars.numpy()
-        sent = self._rtx_sent.get(name)
-        if (
-            sent is None
-            or sent[0] != colormap
-            or sent[1].shape != values.shape
-            or not np.array_equal(sent[1], values)
-        ):
-            sent = (colormap, values, self._texture(colormap).copy())
-            self._rtx_sent[name] = sent
-        return sent[2]
+        key = hash(
+            (
+                colormap,
+                opacity,
+                backface_culling,
+                points.numpy().tobytes(),
+                indices.numpy().tobytes(),
+                scalars.numpy().tobytes(),
+            )
+        )
+        kept = self._rtx_kept.setdefault(name, OrderedDict())
+        entry = kept.get(key)
+        limit = max(2, min(_RTX_KEPT_FRAMES, _RTX_KEPT_POINTS // points.shape[0]))
+        send = entry is None
+        if entry is None:
+            if len(kept) < limit:
+                entry = [f"colors{len(kept)}{name}", None, not self.built]
+            else:
+                entry = kept.popitem(last=False)[1]
+                entry[2] = False
+            # A new texture object makes ViewerRTX apply the coloring.
+            entry[1] = self._texture(colormap).copy()
+            kept[key] = entry
+        elif entry[2] and self.built:
+            # ViewerRTX draws a translucent mesh black with the material of
+            # its first frame, so that material is sent once more.
+            entry[1], entry[2] = entry[1].copy(), False
+            send = True
+        kept.move_to_end(key)
+        shown = self._rtx_shown.get(name)
+        if shown is not None:
+            if shown[0] == entry[0] and not send:
+                return
+            if shown[0] != entry[0]:
+                self._rtx_hide_colored(name, uvs)
+        self.viewer.log_mesh(
+            entry[0],
+            points,
+            indices,
+            uvs=uvs,
+            texture=entry[1],
+            roughness=_RTX_ROUGHNESS,
+            opacity=opacity,
+            # A replaced coloring may have other triangles.
+            dynamic=send,
+            backface_culling=backface_culling,
+        )
+        self._rtx_shown[name] = (entry[0], points, indices, entry[1])
+
+    def _rtx_hide_colored(self, name: str, uvs: Any) -> None:
+        """Hide the kept coloring of a mesh that is shown."""
+        shown, points, indices, texture = self._rtx_shown.pop(name)
+        self.viewer.log_mesh(
+            shown, points, indices, uvs=uvs, texture=texture, hidden=True
+        )
 
     def log_mesh(
         self,
@@ -171,46 +243,71 @@ class _NewtonTarget:
         backface_culling: bool = True,
     ) -> None:
         """Draw a mesh, colored by ``scalars`` through ``colormap`` if given."""
-        if scalars is None:
-            self.viewer.log_mesh(
-                name,
-                points,
-                indices,
-                uvs=self._rtx_uvs(name, points) if self._rtx else None,
-                texture=(
-                    self._rtx_color_texture(name, color, opacity) if self._rtx else None
-                ),
-                color=color,
-                opacity=opacity,
-                dynamic=dynamic,
-                hidden=hidden,
-                backface_culling=backface_culling,
+        if scalars is not None and colormap is None:
+            raise ValueError("scalars need a colormap")
+        # With ViewerRTX, colorings are objects of their own beside the mesh.
+        kept = self._rtx and scalars is not None and not hidden and len(points) > 0
+        if scalars is None or (self._rtx and not kept):
+            if name in self._rtx_shown:
+                self._rtx_hide_colored(name, self._rtx_uvs(name, points))
+            self._log_flat(
+                name, points, indices, color, opacity, dynamic, hidden, backface_culling
             )
             return
-        if colormap is None:
-            raise ValueError("scalars need a colormap")
+        assert colormap is not None
         uvs = self._uvs.get(name)
         if uvs is None or uvs.shape[0] != scalars.shape[0]:
             uvs = self._uvs[name] = wp.empty(
                 scalars.shape[0], dtype=wp.vec2, device=scalars.device
             )
         wp.launch(_scalar_uv_kernel, dim=scalars.shape[0], inputs=[scalars, uvs])
+        if kept:
+            if name not in self._rtx_shown:
+                self._log_flat(name, points, indices, color, opacity, dynamic, True)
+            self._rtx_log_colored(
+                name, points, indices, uvs, colormap, scalars, opacity, backface_culling
+            )
+            return
         self.viewer.log_mesh(
             name,
             points,
             indices,
             uvs=uvs,
-            texture=(
-                self._rtx_texture(name, colormap, scalars)
-                if self._rtx
-                else self._texture(colormap)
-            ),
+            texture=self._texture(colormap),
             opacity=opacity,
             dynamic=dynamic,
             hidden=hidden,
             backface_culling=backface_culling,
         )
         self._enable_texture(name)
+
+    def _log_flat(
+        self,
+        name: str,
+        points: Any,
+        indices: Any,
+        color: Optional[tuple[float, float, float]],
+        opacity: Optional[float],
+        dynamic: bool,
+        hidden: bool,
+        backface_culling: bool = True,
+    ) -> None:
+        """Draw a mesh in one color."""
+        self.viewer.log_mesh(
+            name,
+            points,
+            indices,
+            uvs=self._rtx_uvs(name, points) if self._rtx else None,
+            texture=(
+                self._rtx_color_texture(name, color, opacity) if self._rtx else None
+            ),
+            color=color,
+            roughness=_RTX_ROUGHNESS if self._rtx else None,
+            opacity=opacity,
+            dynamic=dynamic,
+            hidden=hidden,
+            backface_culling=backface_culling,
+        )
 
     def _enable_texture(self, name: str) -> None:
         """Turn on the texture of an OpenGL mesh.
@@ -359,10 +456,10 @@ class ViewerNewton(ViewerBase):
         #: The interactor, ``None`` before it is installed, ``False`` if unsupported.
         self._interactor: Any = None
         self._paneled = False
-        #: The layer (its index among the USD layers) and the surface (``None``:
-        #: all of them) that the scene panel edits.
+        #: The row of the scene panel that is selected: the layer (its index
+        #: among the USD and flow layers) and the surface (``None``: the
+        #: whole file, or a flow field).
         self.selection: tuple[int, Optional[str]] = (0, None)
-        self._light_direction = np.array(_DEFAULT_LIGHT_DIRECTION)
         self._light_carrier: Optional[tuple[Any, Any]] = None
         self._light_authored = False
         self._light_warned = False
@@ -375,6 +472,9 @@ class ViewerNewton(ViewerBase):
             self.viewer.register_ui_callback(self._overlays, "free")
         if self.cameras:
             self.pick_camera(next(iter(self.cameras)))
+        if renderer == "rtx":
+            # ViewerRTX's own light direction leaves the front of a scene dark.
+            self.place_light()
         self._reveal_flow()
 
     def _reveal_flow(self) -> None:
@@ -427,6 +527,7 @@ class ViewerNewton(ViewerBase):
         if self.renderer == "rtx":
             self._log_rtx_light()
         self.viewer.end_frame()
+        self._target.built = True
 
     def run(self, frames: Optional[int] = None) -> None:
         """Draw until the window closes, or for a number of frames."""
@@ -506,6 +607,7 @@ class ViewerNewton(ViewerBase):
     def place_light(self) -> None:
         """Move the light to the camera and hold it there until the next call.
 
+        ViewerRTX starts with the light placed at its first camera.
         The light then shines along the camera's current view direction, from
         the camera's position (it is a distant light, so only the direction
         matters), and no longer follows the camera as it moves.
@@ -591,19 +693,23 @@ class ViewerNewton(ViewerBase):
         """Close the window."""
         self.viewer.close()
 
+    def _listed(self) -> list[Union[VisualizeUSD, VisualizeFlowUSD]]:
+        """The layers that the scene panel lists."""
+        return [
+            layer
+            for layer in self.layers
+            if isinstance(layer, (VisualizeUSD, VisualizeFlowUSD))
+        ]
+
     def _panels(self, imgui: Any) -> None:
-        """The scene, flow (one per flow layer), time, cutting plane, view and
-        about panels."""
-        layers = [layer for layer in self.layers if isinstance(layer, VisualizeUSD)]
-        if layers:
-            self.selection = scene_panel(imgui, layers, self.selection)
-        flows = [layer for layer in self.layers if isinstance(layer, VisualizeFlowUSD)]
-        changed = False
-        for number, flow in enumerate(flows, start=1):
-            suffix = f" {number}" if len(flows) > 1 else ""
-            changed |= flow_panel(imgui, flow, f"Flow{suffix}")
-        if changed:
-            self._reveal_flow()
+        """The scene, time, cutting plane, view and about panels."""
+        listed = self._listed()
+        if listed:
+            flows = [layer for layer in listed if isinstance(layer, VisualizeFlowUSD)]
+            modes = [flow.mode for flow in flows]
+            self.selection = scene_panel(imgui, listed, self.selection)
+            if modes != [flow.mode for flow in flows]:
+                self._reveal_flow()
         time_panel(imgui, self)
         cutting_panel(imgui, self.cutting_plane)
         camera = view_panel(imgui, list(self.cameras))
@@ -625,8 +731,8 @@ class ViewerNewton(ViewerBase):
             (usd, name) for usd in layers for name in usd.colored_surfaces()
         ]
         if colored:
-            chosen = (layers[self.selection[0]], self.selection[1])
-            usd, name = chosen if chosen in colored else colored[0]
+            chosen = (self._listed()[self.selection[0]], self.selection[1])
+            usd, name = ([pair for pair in colored if pair == chosen] or colored)[0]
             bars.append(
                 (
                     usd.fields[usd.look(name).field][0],

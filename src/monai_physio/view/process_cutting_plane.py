@@ -270,14 +270,12 @@ class ProcessCuttingPlane(MONAIPhysioBase):
                 wp.empty(6 * triangles, dtype=wp.int32, device=points.device),
                 wp.empty(
                     vertices + 3 * triangles, dtype=wp.float32, device=points.device
-                )
-                if scalars is not None
-                else None,
+                ),
             )
             self._buffers[name] = buffers
         out_points, out_indices, out_scalars = buffers
         wp.copy(out_points, points, count=vertices)
-        if scalars is not None and out_scalars is not None:
+        if scalars is not None:
             wp.copy(out_scalars, scalars, count=vertices)
         if self._unused is None or self._unused.device != points.device:
             self._unused = wp.zeros(1, dtype=wp.float32, device=points.device)
@@ -294,14 +292,10 @@ class ProcessCuttingPlane(MONAIPhysioBase):
                 wp.vec3(*normal),
                 vertices,
             ],
-            outputs=[
-                out_points,
-                out_scalars if out_scalars is not None else self._unused,
-                out_indices,
-            ],
+            outputs=[out_points, out_scalars, out_indices],
             device=points.device,
         )
-        return out_points, out_indices, out_scalars
+        return out_points, out_indices, out_scalars if scalars is not None else None
 
     def quad(self) -> tuple[NDArray[np.float32], NDArray[np.int32]]:
         """Return a square [m] on the plane, as points and triangle indices."""

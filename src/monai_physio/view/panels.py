@@ -3,13 +3,14 @@
 Each function draws with the Dear ImGui module the viewer passes to its UI
 callbacks and changes a visualizer only through its setters, so the
 visualizers stay independent of the window. A panel is a collapsing header;
-the scene, flow and time panels start open, the others closed.
+the scene and time panels start open, the others closed.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any, Optional
+from pathlib import Path
+from typing import Any, Optional, Union
 
 import numpy as np
 from matplotlib import colormaps
@@ -79,26 +80,33 @@ def _header(imgui: Any, title: str, opened: bool) -> bool:
 
 def scene_panel(
     imgui: Any,
-    layers: Sequence[VisualizeUSD],
+    layers: Sequence[Union[VisualizeUSD, VisualizeFlowUSD]],
     selection: tuple[int, Optional[str]],
     title: str = "Scene",
 ) -> tuple[int, Optional[str]]:
-    """Show the surfaces of the USD layers as a tree and edit the selected one.
+    """List the objects of the layers as a tree and edit the selected one.
 
-    The tree, in a box, lists each file and, under it, its surfaces; a
-    checkbox shows or hides each. Below the box are the controls of the
-    selected surface, or of every surface of the selected file: the value
-    that colors it (its USD color first) with the colormap and the range
-    mode, and its opacity. Each surface keeps its own choices, so surfaces
-    can show different values. A file with moving surfaces also offers the
-    ghost of the reference frame, displacement arrows and the amplification
-    of the motion, which apply to the whole file.
+    The tree, in a box, lists each file and, under it, its surfaces and its
+    flow fields; a flow field of a file that has no USD layer is listed
+    beside the files. A checkbox shows or hides each. One row is selected at
+    a time, and its controls are below the box.
+
+    For a surface, or for every surface of the selected file: the value that
+    colors it (its USD color first) with the colormap and the range mode,
+    and its opacity. Each surface keeps its own choices, so surfaces can show
+    different values. A file with moving surfaces also offers the ghost of
+    the reference frame, displacement arrows and the amplification of the
+    motion, which apply to the whole file.
+
+    For a flow field: nothing, streamlines, arrows or particles, and for the
+    chosen one its seeding and parameters, the speed colormap and the speed
+    at the upper end of the colormap.
 
     Args:
         imgui: The Dear ImGui module of the viewer.
-        layers: The USD layers of the viewer.
+        layers: The USD and flow layers of the viewer.
         selection: Index of the selected layer, and the prim path of the
-            selected surface or ``None`` for the whole file.
+            selected surface or ``None`` for a whole file or a flow field.
         title: Header of the panel.
 
     Returns:
@@ -108,8 +116,11 @@ def scene_panel(
         return selection
     imgui.push_id(title)
     try:
-        rows = min(sum(1 + len(layer.surfaces()) for layer in layers), _TREE_ROWS)
-        height = (rows + 0.5) * imgui.get_frame_height_with_spacing()
+        rows = sum(
+            1 + len(layer.surfaces()) if isinstance(layer, VisualizeUSD) else 1
+            for layer in layers
+        )
+        height = (min(rows, _TREE_ROWS) + 0.5) * imgui.get_frame_height_with_spacing()
         imgui.begin_child(
             "tree", imgui.ImVec2(0.0, height), imgui.ChildFlags_.borders.value
         )
@@ -118,6 +129,9 @@ def scene_panel(
         finally:
             imgui.end_child()
         layer, surface = layers[selection[0]], selection[1]
+        if isinstance(layer, VisualizeFlowUSD):
+            _flow_controls(imgui, layer)
+            return selection
         _color_controls(imgui, layer, surface)
         changed, opacity = imgui.slider_float(
             "opacity", layer.shown_opacity(surface), 0.0, 1.0
@@ -159,33 +173,68 @@ def _tree_row(
     return bool(opened), bool(imgui.is_item_clicked())
 
 
+def _flow_row(imgui: Any, layer: VisualizeFlowUSD, flags: int) -> bool:
+    """Draw the checkbox and the tree row of a flow field; return whether
+    the row was clicked. Checking the box shows the first way of drawing a
+    flow."""
+    changed, shown = imgui.checkbox("##visible", layer.mode != "none")
+    if changed:
+        layer.set_mode(layer.MODES[1] if shown else "none")
+    imgui.same_line()
+    label = layer.name.rsplit("/", 1)[-1]
+    imgui.tree_node_ex(f"{label} (flow)##flow", flags)
+    return bool(imgui.is_item_clicked())
+
+
 def _scene_tree(
-    imgui: Any, layers: Sequence[VisualizeUSD], selection: tuple[int, Optional[str]]
+    imgui: Any,
+    layers: Sequence[Union[VisualizeUSD, VisualizeFlowUSD]],
+    selection: tuple[int, Optional[str]],
 ) -> tuple[int, Optional[str]]:
-    """Draw a row per file with a row per surface under it; return the clicked row."""
+    """Draw a row per file, with a row per surface and per flow field of the
+    file under it, and a row per flow field of any other file; return the
+    clicked row."""
     flags = imgui.TreeNodeFlags_
     row = flags.span_avail_width.value
     group = row | flags.default_open.value | flags.open_on_arrow.value
     leaf = row | flags.leaf.value | flags.no_tree_push_on_open.value
     picked = selection
+
+    def chosen(index: int, surface: Optional[str] = None) -> int:
+        return int(flags.selected.value) if selection == (index, surface) else 0
+
+    def flow_rows(path: Optional[Path]) -> None:
+        """Rows of the flow fields of a file, or of those without a file row."""
+        nonlocal picked
+        for index, flow in enumerate(layers):
+            if isinstance(flow, VisualizeFlowUSD) and (
+                flow.path == path if path else flow.path not in files
+            ):
+                imgui.push_id(str(index))
+                if _flow_row(imgui, flow, leaf | chosen(index)):
+                    picked = (index, None)
+                imgui.pop_id()
+
+    files = [layer.path for layer in layers if isinstance(layer, VisualizeUSD)]
     for index, layer in enumerate(layers):
-
-        def chosen(surface: Optional[str], index: int = index) -> int:
-            return int(flags.selected.value) if selection == (index, surface) else 0
-
+        if not isinstance(layer, VisualizeUSD):
+            continue
         imgui.push_id(str(index))
         opened, clicked = _tree_row(
-            imgui, layer, None, layer.path.name, group | chosen(None)
+            imgui, layer, None, layer.path.name, group | chosen(index)
         )
         if clicked:
             picked = (index, None)
         if opened:
             names = layer.surfaces()
             for surface, label in zip(names, surface_labels(names)):
-                if _tree_row(imgui, layer, surface, label, leaf | chosen(surface))[1]:
+                flagged = leaf | chosen(index, surface)
+                if _tree_row(imgui, layer, surface, label, flagged)[1]:
                     picked = (index, surface)
+            flow_rows(layer.path)
             imgui.tree_pop()
         imgui.pop_id()
+    flow_rows(None)
     return picked
 
 
@@ -288,32 +337,14 @@ def _probe_curve(imgui: Any, layer: VisualizeUSD, limits: tuple[float, float]) -
         layer.clear_probe()
 
 
-def flow_panel(imgui: Any, layer: VisualizeFlowUSD, title: str = "Flow") -> bool:
-    """Choose how the velocity field of a flow layer is shown.
-
-    Offers nothing, streamlines, arrows or particles, and for the chosen one
-    its seeding and parameters, the speed colormap and the speed at the upper
-    end of the colormap.
-
-    Returns:
-        Whether what is shown (the mode) was changed.
-    """
-    if not _header(imgui, title, True):
-        return False
-    imgui.push_id(title)
-    try:
-        modes = list(layer.MODES)
-        mode_changed, picked = imgui.combo("show", modes.index(layer.mode), modes)
-        if mode_changed:
-            layer.set_mode(modes[picked])
-        if layer.mode != "none":
-            _flow_controls(imgui, layer)
-        return bool(mode_changed)
-    finally:
-        imgui.pop_id()
-
-
 def _flow_controls(imgui: Any, layer: VisualizeFlowUSD) -> None:
+    """How the velocity field of a flow layer is shown, and its parameters."""
+    modes = list(layer.MODES)
+    changed, picked = imgui.combo("show", modes.index(layer.mode), modes)
+    if changed:
+        layer.set_mode(modes[picked])
+    if layer.mode == "none":
+        return
     seedings = list(layer.SEEDINGS)
     changed, picked = imgui.combo("seeds", seedings.index(layer.seeding), seedings)
     if changed:

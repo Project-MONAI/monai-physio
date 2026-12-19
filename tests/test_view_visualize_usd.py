@@ -508,6 +508,23 @@ def test_strain_is_measured_from_the_reference_frame(moving_path: Path) -> None:
     assert visualize.look().range_mode == "all frames"
 
 
+def test_derived_values_of_a_frame_are_kept_and_given_again(moving_path: Path) -> None:
+    """A frame shown again has the very same values, not recomputed ones."""
+    visualize = VisualizeUSD(moving_path)
+    mesh = visualize.meshes[0]
+    first = visualize._field_values(mesh, "area strain", 1)
+    visualize._field_values(mesh, "area strain", 0)
+    assert set(mesh.derived) == {(1, 0), (0, 0)}
+    kept = mesh.derived[(1, 0)]["area strain"]
+    np.testing.assert_array_equal(
+        visualize._field_values(mesh, "area strain", 1), first
+    )
+    assert mesh.derived[(1, 0)]["area strain"] is kept
+    visualize.set_reference_frame(1)
+    again = visualize._field_values(mesh, "area strain", 1)
+    np.testing.assert_allclose(again, 0.0, atol=1e-4)
+
+
 def test_the_ghost_stays_at_the_reference_frame_and_can_be_hidden(
     moving_path: Path,
 ) -> None:

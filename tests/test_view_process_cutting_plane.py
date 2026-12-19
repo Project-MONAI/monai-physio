@@ -104,6 +104,19 @@ def test_scalars_are_interpolated_onto_the_cut(plane: ProcessCuttingPlane) -> No
     assert kept_vertices[used][:, 0].max() <= plane.origin[0] + 1e-5
 
 
+def test_scalars_are_returned_only_when_given(plane: ProcessCuttingPlane) -> None:
+    """A mesh can be cut without scalars, then with them, then without again."""
+    points, indices = _mesh(
+        np.array([[-1, 0, 0], [1, 0, 0], [0, 1, 0]], np.float32), np.array([[0, 1, 2]])
+    )
+    scalars = wp.array([0.0, 1.0, 2.0], dtype=wp.float32)
+    assert plane.clip("m", points, indices)[2] is None
+    cut = plane.clip("m", points, indices, scalars)[2]
+    assert cut is not None
+    np.testing.assert_allclose(cut.numpy()[:3], [0.0, 1.0, 2.0])
+    assert plane.clip("m", points, indices)[2] is None
+
+
 def test_flip_keeps_the_other_side_and_sizes_stay_constant(
     plane: ProcessCuttingPlane,
 ) -> None:
