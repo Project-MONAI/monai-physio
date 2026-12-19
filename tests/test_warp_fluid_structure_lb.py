@@ -242,10 +242,35 @@ def test_move_checks_the_margin_and_ports() -> None:
     with pytest.raises(ValueError, match="Port vertices"):
         solver.move(moved)
     # Narrowing the wall next to the still rims closes links through a port.
+    # The rejected move leaves the solver as it was, able to step and move.
+    # Fractions and triangles are compared on the wall links, the only ones
+    # the kernels read.
+    before = {
+        "fluid": solver.fluid_nodes(),
+        "neighbor": solver.neighbor.numpy(),
+        "fraction": solver.fraction.numpy(),
+        "face": solver.face.numpy(),
+        "points": solver.mesh.points.numpy(),
+        "mass": solver.mass,
+    }
+    crossing = (before["neighbor"] < 0) & before["fluid"]
     moved = points.copy()
     moved[wall] -= 0.9e-3 * radial(points[wall])
     with pytest.raises(ValueError, match="through a port"):
         solver.move(moved)
+    assert np.array_equal(solver.fluid_nodes(), before["fluid"])
+    assert np.array_equal(solver.neighbor.numpy(), before["neighbor"])
+    assert np.array_equal(
+        solver.fraction.numpy()[crossing], before["fraction"][crossing]
+    )
+    assert np.array_equal(solver.face.numpy()[crossing], before["face"][crossing])
+    assert np.array_equal(solver.mesh.points.numpy(), before["points"])
+    assert solver.mass == before["mass"]
+    assert solver.step(0.0)["residual"] < 1e-6
+    bulge = 7.5e-4 * np.sin(np.pi * points[:, 2] / LENGTH)[:, None] * radial(points)
+    bulge[solver.port_vertices] = 0.0
+    solver.move(points + bulge)
+    assert solver.fluid_nodes().sum() > before["fluid"].sum()
 
 
 @pytest.mark.requires_gpu

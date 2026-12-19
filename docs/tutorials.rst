@@ -2449,7 +2449,7 @@ What it does
    22; moving wall: 21 and 23): the last beat's root and outlet pressures
    and outlet flows, pressure and speed along the centerline at peak
    inflow, and the wall motion; the volume balance of every model; and
-   each solver's setup and stepping time, wall-clock per step, per
+   each solver's mesh, setup and stepping time, wall-clock per step, per
    simulated millisecond and per beat (over the last beat, after two beats
    of warm-up) and the GPU memory it held. The LB-over-NS speedup is
    reported at the tutorial defaults and, for the rigid pair, at matched
@@ -2471,15 +2471,16 @@ What it does
    moving-wall ones 21.1 and 12.0 GB.
 
    At matched accuracy the comparison changes. A rigid-wall refinement
-   study on this aorta (NS elements of 3 to 1 mm with the time step refined
-   with them, LB lattices of 2 to 0.5 mm) measured the errors in systolic
-   pressure, pulse pressure and the largest root-to-distal drop against the
-   NS solution extrapolated to zero element size and time step. For errors
-   up to 2 mmHg, LB took 1.7 s per beat and NS 4.0 s. At 1 mmHg, LB took
-   5.3 s and NS 4.0 s. At 0.5 mmHg, LB took 70.6 s and NS 12.0 s. Below
-   about 0.4 mmHg the lattice does not get there: at the default 20 m/s
-   sound speed, LB's systolic and pulse pressures converge about 0.4 mmHg
-   below the NS limit. At each target LB held 8 to 22 times less GPU memory.
+   study on this aorta (``experiments/BloodFlow-3D-NS-LB-Refinement``: NS
+   elements of 7 to 1 mm with the time step refined with them, LB lattices
+   of 2 to 0.5 mm) measured the errors in systolic pressure, pulse pressure
+   and the largest root-to-distal drop against the NS solution extrapolated
+   to zero element size and time step. For errors up to 2 mmHg, LB took
+   1.7 s per beat on a 1.5 mm lattice and NS 2.4 s on a 6 mm mesh. At
+   1 mmHg, LB took 5.3 s and NS 4.0 s. At 0.5 mmHg, LB took 70.6 s and NS
+   12.0 s. The tested lattices did not reach 0.25 mmHg: at the default
+   20 m/s sound speed the LB solution extrapolates to about 0.4 mmHg from
+   the NS limit. At each target LB held 8 to 17 times less GPU memory.
 
 Run
    .. code-block:: bash

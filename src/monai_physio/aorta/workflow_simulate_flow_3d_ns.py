@@ -157,7 +157,8 @@ class AortaWorkflowSimulateFlow3DNS(AortaWorkflowSimulateFlow3DBase):
               :meth:`ProcessVolumetricMesh.tetrahedron_edges`) and
               (F, points) ``'pressure_pa'`` at the mesh points.
             - ``'run'`` - solver settings, sizes, device, timings
-              (``setup_seconds``, ``stepping_seconds``) and the largest
+              (``domain_seconds`` for the mesh, ``setup_seconds`` for the
+              solver, ``stepping_seconds``) and the largest
               ``gpu_memory_gb``, ``peak_gpu_memory_gb``.
             - ``'summary'`` - the keys of
               :meth:`AortaWorkflowSimulateFlow3DBase._summarize`, with the 1D

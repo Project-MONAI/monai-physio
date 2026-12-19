@@ -2,7 +2,8 @@
 
 Each case is the Tutorial 20 (NS) or Tutorial 22 (LB) simulation of the
 Tutorial 13 aorta with one resolution changed: the NS element size and time
-step together, or the LB lattice spacing and sound speed. Every case runs in
+step together (the reference ladder and the coarse cases), or the LB
+lattice spacing and sound speed. Every case runs in
 a fresh process, so its timings and peak GPU memory are its own, and writes
 ``RUNS/<solver>_<a>_<b>.json`` with the last-beat summary, outlet flow shares
 and Tutorial 24's timing breakdown. Cases already written are skipped, so an
@@ -97,7 +98,10 @@ def run_case(solver: str, first: float, second: float, runs: Path) -> None:
     }
     runs.mkdir(parents=True, exist_ok=True)
     path = runs / f"{case_tag(solver, first, second)}.json"
-    path.write_text(json.dumps(record, indent=1), encoding="utf-8")
+    # Written whole or not at all: a ladder skips any record that exists.
+    partial = path.with_suffix(".json.partial")
+    partial.write_text(json.dumps(record, indent=1), encoding="utf-8")
+    partial.replace(path)
     print(
         f"{path.stem}: {record['speed']['seconds_per_beat']:.1f} s per beat, "
         f"{process_seconds:.0f} s in all, systolic "
@@ -108,7 +112,11 @@ def run_case(solver: str, first: float, second: float, runs: Path) -> None:
 def all_cases() -> list[tuple[str, float, float]]:
     """Return every configured case, LB first (the cheaper ladder)."""
     lb = [("lb", a, b) for a, b in CONFIG["lb_cases_spacing_mm_sound_m_s"]]
-    ns = [("ns", a, b) for a, b in CONFIG["ns_cases_element_mm_dt_ms"]]
+    ns = [
+        ("ns", a, b)
+        for a, b in CONFIG["ns_coarse_cases_element_mm_dt_ms"]
+        + CONFIG["ns_cases_element_mm_dt_ms"]
+    ]
     return lb + ns
 
 

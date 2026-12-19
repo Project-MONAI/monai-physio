@@ -40,7 +40,7 @@ All inputs and outputs are SI.
 from __future__ import annotations
 
 import time
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Optional
 
 import numpy as np
 import warp as wp
@@ -608,9 +608,10 @@ class WarpFlowLB(WarpFlowBase):
 
     #: Bytes of GPU memory per lattice node: two population sets, lattice
     #: and fluid neighbor, crossing fraction and triangle tables (19 entries
-    #: each), the two fluid flags, collision flag, relaxation time and
-    #: density, and the grid index, velocity and inlet profile.
-    NODE_BYTES: ClassVar[int] = 19 * 4 * 6 + 5 * 4 + 3 * 12
+    #: each), the three fluid flags (current, next and, once the wall
+    #: moves, previous), collision flag, relaxation time and density, and
+    #: the grid index, velocity and inlet profile.
+    NODE_BYTES: ClassVar[int] = 19 * 4 * 6 + 6 * 4 + 3 * 12
     #: Bytes per node of the dense grid while the lattice is built.
     GRID_BYTES: ClassVar[int] = 8
 
@@ -743,6 +744,8 @@ class WarpFlowLB(WarpFlowBase):
         dense[mask] = np.arange(self.n, dtype=np.int32)
         self.fluid_flag = wp.array((kinds[mask] == 1).astype(np.int32), dtype=wp.int32)
         self.next_fluid_flag = wp.clone(self.fluid_flag)
+        # The flags before a move, allocated by the first move.
+        self.previous_fluid_flag: Optional[wp.array] = None
         self.node_index = wp.array(self.nodes, dtype=wp.vec3i)
 
         self.velocities = wp.array(VELOCITIES.astype(np.float32), dtype=wp.vec3)
@@ -1215,7 +1218,8 @@ class WarpFlowLB(WarpFlowBase):
         Raises:
             ValueError: If the lattice has no margin, if a vertex moves
                 farther than the margin, if a port vertex moves, or if the
-                move changes the links through a port.
+                move changes the links through a port. The solver is then
+                as it was before the call, and can step or move again.
         """
         points = np.asarray(surface_points, dtype=np.float64)
         motion = np.linalg.norm(points - self.surface_points, axis=1)
@@ -1228,6 +1232,12 @@ class WarpFlowLB(WarpFlowBase):
             )
         if np.any(motion[self.port_vertices] > 0):
             raise ValueError("Port vertices must not move")
+        # Kept to undo a move the port check rejects. The CUDA graph holds
+        # the flag buffer, so the flags are copied back, not swapped.
+        previous_points = self.mesh.points.numpy()
+        if self.previous_fluid_flag is None:
+            self.previous_fluid_flag = wp.empty_like(self.fluid_flag)
+        wp.copy(self.previous_fluid_flag, self.fluid_flag)
         self.mesh.points.assign(points.astype(np.float32))
         self.mesh.refit()
         change = wp.zeros(1, dtype=wp.float64)
@@ -1253,12 +1263,20 @@ class WarpFlowLB(WarpFlowBase):
         )
         wp.copy(self.fluid_flag, self.next_fluid_flag)
         self._link(self.band)
-        self.mass += float(change.numpy()[0])
         if not np.array_equal(self._port_links(), self.port_links):
+            # Nodes the move made fluid are solid again, so the populations
+            # it wrote there are unused; the links are rebuilt from the
+            # previous surface and flags.
+            self.mesh.points.assign(previous_points)
+            self.mesh.refit()
+            wp.copy(self.fluid_flag, self.previous_fluid_flag)
+            wp.copy(self.next_fluid_flag, self.previous_fluid_flag)
+            self._link(self.band)
             raise ValueError(
                 "The wall move changed the lattice links through a port; "
                 "keep the wall still near the ports"
             )
+        self.mass += float(change.numpy()[0])
 
     def set_wall_velocity(self, face_velocity: np.ndarray) -> None:
         """Set the velocity in m/s of every surface triangle (zero on ports).

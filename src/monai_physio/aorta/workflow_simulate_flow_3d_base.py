@@ -186,7 +186,11 @@ class AortaWorkflowSimulateFlow3DBase(AortaWorkflowSimulateFlowBase):
         start_s = AortaProcessFlow.beat_start_s(inflow_series, inflow_interval_s)
         ports = geometry["ports"]
         outlets = [name for name, port in ports.items() if port["role"] == "outlet"]
+        started = time.perf_counter()
         domain = self._prepare_domain(geometry, **domain_options)
+        # Meshing (NS) or nothing (LB, which builds its lattice with the
+        # solver): counted with the setup for end-to-end comparisons.
+        domain_seconds = time.perf_counter() - started
         self._report_progress(0.2, "mesh ready")
 
         wp.init()
@@ -234,6 +238,7 @@ class AortaWorkflowSimulateFlow3DBase(AortaWorkflowSimulateFlowBase):
                 "frames": len(frames["times_s"]),
                 **self._run_sizes(fluid),
                 "device": wp.get_device().name,
+                "domain_seconds": domain_seconds,
                 "setup_seconds": setup_seconds,
                 "stepping_seconds": float(np.sum(series["step_seconds"])),
                 "peak_gpu_memory_gb": float(np.max(series["gpu_memory_gb"])),

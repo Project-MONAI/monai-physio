@@ -17,8 +17,10 @@ wall) and 21 (moving wall) against the lattice Boltzmann (LB) of Tutorials
    against the true flow.
 2. **Flow balance.** The inflow over the last beat against the outflow and
    the lumen's volume change, for every model.
-3. **Speed.** From each tutorial's run record and per-step timings: setup
-   against stepping, wall-clock per step, per simulated millisecond and per
+3. **Speed.** From each tutorial's run record and per-step timings: the
+   NS mesh, the solver setup (with the LB lattice) and the stepping, an
+   end-to-end time that adds the three, wall-clock per step, per simulated
+   millisecond and per
    beat (measured over the last beat, after two beats of warm-up), and the
    GPU memory each tutorial's solver held (not recorded for the coarser
    lattices run here).  The LB-over-NS speedup is reported two
@@ -34,17 +36,19 @@ wall) and 21 (moving wall) against the lattice Boltzmann (LB) of Tutorials
 
    Matched agreement is not matched accuracy: Tutorial 20's 2 mm mesh is
    itself about 0.3 mmHg from the converged NS root pressures.  A
-   refinement study on this aorta (rigid walls; NS elements of 3, 2, 1.5
-   and 1 mm with the time step refined with them, LB lattices from 2 to
-   0.5 mm; errors in systolic pressure, pulse pressure and the largest
+   refinement study on this aorta
+   (``experiments/BloodFlow-3D-NS-LB-Refinement``: rigid walls; NS elements
+   from 7 to 1 mm with the time step refined with them, LB lattices from 2
+   to 0.5 mm; errors in systolic pressure, pulse pressure and the largest
    root-to-distal drop against the NS solution extrapolated to zero element
    size and time step) found LB faster only for loose targets.  For errors
-   up to 2 mmHg LB took 1.7 s per beat and NS 4.0 s; at 1 mmHg LB took
-   5.3 s and NS 4.0 s; at 0.5 mmHg LB took 70.6 s and NS 12.0 s.  Below
-   about 0.4 mmHg LB does not get there: at its default 20 m/s sound speed
-   its systolic and pulse pressures converge about 0.4 mmHg below the NS
-   limit, and a faster sound brings tau closer to 1/2 and raises the error
-   on a given lattice.  At each target LB held 8 to 22 times less GPU memory.
+   up to 2 mmHg LB took 1.7 s per beat (1.5 mm lattice) and NS 2.4 s (6 mm
+   mesh); at 1 mmHg LB took 5.3 s and NS 4.0 s; at 0.5 mmHg LB took 70.6 s
+   and NS 12.0 s.  The tested lattices did not reach 0.25 mmHg: at its
+   default 20 m/s sound speed the LB solution extrapolates to about
+   0.4 mmHg from the NS limit, and a faster sound brings tau closer to 1/2
+   and raises the error on a given lattice.  At each target LB held 8 to 17
+   times less GPU memory.
 
 Timings are comparable only on one GPU with nothing else running on it:
 run Tutorials 20-23 and this one on the same machine.  The summary records
@@ -53,7 +57,7 @@ each run's device and whether they agree.
 Prerequisites
 -------------
 Tutorials 20, 21, 22 and 23, whose outputs this tutorial reads, run with
-this version (for the GPU memory record), and Tutorial 13, whose aorta gives
+this version (for the GPU memory and mesh time records), and Tutorial 13, whose aorta gives
 the centerline and the coarser LB runs.  A CUDA GPU.
 
 Data Required
@@ -206,13 +210,15 @@ def compare_series(
 ) -> dict[str, float]:
     """Return the last beat's LB - NS pressure and flow differences.
 
-    The LB series are interpolated to the NS times, shifted so that the two
-    last beats line up when the runs have different beat counts.  Pressures
+    The LB series are interpolated to the NS times, shifted by the whole
+    beats between the two runs' ends so that their last beats line up when
+    the runs have different beat counts.  Pressures
     are in mmHg (``_relative``: over the NS pulse range), flows over the
     peak inflow.
     """
     last = last_beat(ns["times_s"], beat_s)
-    times = ns["times_s"] + (lb["times_s"][-1] - ns["times_s"][-1])
+    beats = round((lb["times_s"][-1] - ns["times_s"][-1]) / beat_s)
+    times = ns["times_s"] + beats * beat_s
     peak_inflow = float(ns["inlet_flow_m3_s"][last].max())
     traces = {"root_pressure": (ns["root_pressure_pa"], lb["root_pressure_pa"])}
     traces.update(
@@ -263,7 +269,12 @@ def flow_balance(series: dict[str, Any], beat_s: float) -> dict[str, Any]:
 
 
 def speed(model: dict[str, Any], beat_s: float) -> dict[str, Any]:
-    """Return the setup, stepping and warm per-step, per-ms and per-beat times."""
+    """Return the setup, stepping and warm per-step, per-ms and per-beat times.
+
+    ``end_to_end_seconds`` adds the domain (NS mesh), solver setup (LB
+    lattice) and stepping times; the shared geometry preparation is not
+    counted.
+    """
     run, series = model["run"], model["series"]
     warm = series["step_seconds"][last_beat(series["times_s"], beat_s)]
     dt_s = float(run["dt_s"])
@@ -271,8 +282,12 @@ def speed(model: dict[str, Any], beat_s: float) -> dict[str, Any]:
         "device": run["device"],
         "dt_s": dt_s,
         "steps": run["steps"],
+        "domain_seconds": run["domain_seconds"],
         "setup_seconds": run["setup_seconds"],
         "stepping_seconds": run["stepping_seconds"],
+        "end_to_end_seconds": run["domain_seconds"]
+        + run["setup_seconds"]
+        + run["stepping_seconds"],
         "first_step_seconds": float(series["step_seconds"][0]),
         "seconds_per_step": float(warm.mean()),
         "seconds_per_simulated_ms": float(warm.mean() / (dt_s * 1e3)),
@@ -434,14 +449,8 @@ if __name__ == "__main__":
             pair: {
                 "per_beat": timings[ns_name]["seconds_per_beat"]
                 / timings[lb_name]["seconds_per_beat"],
-                "end_to_end": (
-                    timings[ns_name]["setup_seconds"]
-                    + timings[ns_name]["stepping_seconds"]
-                )
-                / (
-                    timings[lb_name]["setup_seconds"]
-                    + timings[lb_name]["stepping_seconds"]
-                ),
+                "end_to_end": timings[ns_name]["end_to_end_seconds"]
+                / timings[lb_name]["end_to_end_seconds"],
             }
             for pair, (ns_name, lb_name) in PAIRS.items()
         }
@@ -557,8 +566,10 @@ if __name__ == "__main__":
     for model, dashes in (("fsi_ns", "-"), ("fsi_lb", "--")):
         wall_series = models[model]["series"]
         last = last_beat(wall_series["times_s"], beat_s)
+        # Time within the last beat, so runs of different beat counts overlay.
+        in_beat = wall_series["times_s"][last] - (wall_series["times_s"][-1] - beat_s)
         motion_axis.plot(
-            wall_series["times_s"][last],
+            in_beat,
             wall_series["max_displacement_m"][last] * 1e3,
             color="C0",
             linestyle=dashes,
@@ -566,13 +577,13 @@ if __name__ == "__main__":
         )
         volume = wall_series["volume_m3"][last]
         motion_axis.plot(
-            wall_series["times_s"][last],
+            in_beat,
             (volume - volume.min()) * 1e6,
             color="C1",
             linestyle=dashes,
             label=f"{model} lumen volume change (mL)",
         )
-    motion_axis.set_xlabel("Time (s)")
+    motion_axis.set_xlabel("Time in the last beat (s)")
     motion_axis.legend(fontsize="small")
     ns_points, ns_moved = models["fsi_ns"]["wall"]
     lb_points, lb_moved = models["fsi_lb"]["wall"]

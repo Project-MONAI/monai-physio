@@ -101,7 +101,8 @@ class AortaVisualizeFlow(MONAIPhysioBase):
 
         The top panel shows each result's root and distal-outlet pressure,
         the bottom one each outlet's flow: one color per outlet, one line
-        style per result.
+        style per result. Times are from the start of each result's last
+        beat, so results of different beat counts overlay.
 
         Args:
             series: Result label -> its ``result["series"]`` (or the same
@@ -134,6 +135,7 @@ class AortaVisualizeFlow(MONAIPhysioBase):
         for (label, values), style in zip(series.items(), styles):
             times = np.asarray(values["times_s"])
             shown = AortaWorkflowSimulateFlowBase._last_beat(times, beat_s)
+            in_beat = times[shown] - (times[-1] - beat_s)
             for k, (name, pressure) in enumerate(
                 (
                     ("root", values["root_pressure_pa"]),
@@ -141,7 +143,7 @@ class AortaVisualizeFlow(MONAIPhysioBase):
                 )
             ):
                 top.plot(
-                    times[shown],
+                    in_beat,
                     np.asarray(pressure)[shown] / ProcessFlowBoundaries.MMHG_PA,
                     color=f"C{k}",
                     linestyle=style,
@@ -149,7 +151,7 @@ class AortaVisualizeFlow(MONAIPhysioBase):
                 )
             for name, flow in values["outlet_flow_m3_s"].items():
                 bottom.plot(
-                    times[shown],
+                    in_beat,
                     np.asarray(flow)[shown] * 1e6,
                     color=f"C{outlets.index(name)}",
                     linestyle=style,
@@ -158,7 +160,7 @@ class AortaVisualizeFlow(MONAIPhysioBase):
         top.set_ylabel("Pressure (mmHg)")
         top.legend(loc="upper right", fontsize="small")
         bottom.set_ylabel("Outlet flow (mL/s)")
-        bottom.set_xlabel("Time (s)")
+        bottom.set_xlabel("Time in the last beat (s)")
         bottom.legend(loc="upper right", fontsize="small", ncol=2)
         fig.tight_layout()
         fig.savefig(path, dpi=100)

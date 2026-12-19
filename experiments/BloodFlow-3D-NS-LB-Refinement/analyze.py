@@ -1,14 +1,17 @@
 """Estimate converged root pressures and the run time to reach a target error.
 
-For each fitted quantity Q (``config.json``), the NS and 20 m/s LB ladders
-are each fitted with Q(h) = Q_inf + A h^p (least squares, p in [0.5, 4]),
-once with every resolution and once without the coarsest. The reference is
-the mean of the two NS Q_inf values and its uncertainty half their
-difference; the two LB Q_inf values give the LB limit the same way. A run's
-error is its largest absolute difference from the reference over the error
-quantities. For each target error the cheapest NS and LB run within it (the
-coarsest, as the ladders run from coarse to fine) is reported with its
-per-beat and end-to-end times and peak GPU memory.
+For each fitted quantity Q (``config.json``), the NS reference ladder and
+the 20 m/s LB ladder are each fitted with Q(h) = Q_inf + A h^p (least
+squares, p in [0.5, 4]), once with every resolution and once without the
+coarsest. The reference is the mean of the two NS Q_inf values and its
+uncertainty half their difference; the two LB Q_inf values give the LB
+limit the same way. The coarse NS cases and the other LB sound speeds are
+compared with the reference but not fitted, and records of cases not in
+``config.json`` are ignored. A run's error is its largest absolute
+difference from the reference over the error quantities. For each target
+error the cheapest NS run (the coarsest within it, over both NS sets) and
+the cheapest 20 m/s LB run are reported with their per-beat and end-to-end
+times and peak GPU memory.
 
 Writes ``refinement.json``, ``refinement.md`` (target and run tables) and
 ``refinement.tex`` (target table rows) to the output folder.
@@ -27,6 +30,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 import numpy as np
+from run import case_tag
 from scipy.optimize import OptimizeWarning, curve_fit
 
 ROOT = Path(__file__).resolve().parent
@@ -90,22 +94,34 @@ def cheapest_within(
     return next((row for row in rows if row["error_mmhg"] <= target), None)
 
 
-def load_runs(runs: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Return the NS and LB records, each ordered coarse to fine."""
-    records = [
-        json.loads(path.read_text(encoding="utf-8"))
+def load_runs(runs: Path) -> dict[str, dict[str, Any]]:
+    """Return the records in *runs* by case tag."""
+    records = {
+        path.stem: json.loads(path.read_text(encoding="utf-8"))
         for path in sorted(runs.glob("*.json"))
-    ]
+    }
     if not records:
         raise SystemExit(f"Run run.py first: no records in {runs}")
-    ns = sorted(
-        (r for r in records if r["solver"] == "ns"), key=lambda r: -r["resolution_mm"]
-    )
-    lb = sorted(
-        (r for r in records if r["solver"] == "lb"),
-        key=lambda r: (r["second"], -r["resolution_mm"]),
-    )
-    return ns, lb
+    return records
+
+
+def select(
+    records: dict[str, dict[str, Any]],
+    solver: str,
+    cases: list[list[float]],
+    required: bool,
+) -> list[dict[str, Any]]:
+    """Return the records of the configured *cases*, coarse to fine.
+
+    Missing cases raise ``SystemExit`` when *required* and are skipped
+    otherwise.
+    """
+    tags = [case_tag(solver, first, second) for first, second in cases]
+    missing = [tag for tag in tags if tag not in records]
+    if required and missing:
+        raise SystemExit(f"Run run.py first: missing {', '.join(missing)}")
+    chosen = [records[tag] for tag in tags if tag in records]
+    return sorted(chosen, key=lambda r: (-r["resolution_mm"], r["second"]))
 
 
 def configuration(row: dict[str, Any]) -> str:
@@ -116,50 +132,61 @@ def configuration(row: dict[str, Any]) -> str:
 
 
 def analyze(runs: Path) -> dict[str, Any]:
-    """Return the reference, LB limit, per-run errors and target table."""
+    """Return the reference, LB limit, per-run errors and target table.
+
+    Only configured cases count: the NS reference ladder and the 20 m/s LB
+    ladder are fitted, and the coarse NS and other LB cases are only
+    compared with the reference. Records of other cases in *runs* are
+    listed under ``ignored_cases``.
+    """
     quantities: dict[str, str] = CONFIG["fitted_quantities"]
     error_names: list[str] = CONFIG["error_quantities"]
-    ns, lb = load_runs(runs)
-    ladder = [r for r in lb if r["second"] == CONFIG["lb_ladder_sound_speed_m_s"]]
+    records = load_runs(runs)
+    ns = select(records, "ns", CONFIG["ns_cases_element_mm_dt_ms"], True)
+    coarse = select(records, "ns", CONFIG["ns_coarse_cases_element_mm_dt_ms"], False)
+    sound = CONFIG["lb_ladder_sound_speed_m_s"]
+    lb_cases = CONFIG["lb_cases_spacing_mm_sound_m_s"]
+    ladder = select(records, "lb", [c for c in lb_cases if c[1] == sound], True)
+    others = select(records, "lb", [c for c in lb_cases if c[1] != sound], False)
+    used = ns + coarse + ladder + others
     reference, uncertainty, lb_limit = {}, {}, {}
     for name, key in quantities.items():
         reference[name], uncertainty[name] = extrapolate(ns, key)
         lb_limit[name] = extrapolate(ladder, key)[0]
     finest_shares = ns[-1]["flow_shares"]
-    rows = []
-    for record in ns + lb:
+
+    def row(record: dict[str, Any]) -> dict[str, Any]:
+        """Return one run's errors against the reference and its costs."""
         errors = {
             name: record["summary"][key] - reference[name]
             for name, key in quantities.items()
         }
-        rows.append(
-            {
-                "case": f"{record['solver']}_{record['resolution_mm']:g}"
-                f"_{record['second']:g}",
-                "solver": record["solver"],
-                "resolution_mm": record["resolution_mm"],
-                "second": record["second"],
-                "configuration": configuration(record),
-                "steps_per_beat": record["steps_per_beat"],
-                "errors_mmhg": errors,
-                "error_mmhg": max(abs(errors[name]) for name in error_names),
-                "flow_share_difference_points": 100
-                * max(
-                    abs(record["flow_shares"][n] - finest_shares[n])
-                    for n in finest_shares
-                ),
-                "seconds_per_beat": record["speed"]["seconds_per_beat"],
-                "process_seconds": record["process_seconds"],
-                "peak_gpu_memory_gb": record["run"]["peak_gpu_memory_gb"],
-            }
-        )
+        return {
+            "case": case_tag(
+                record["solver"], record["resolution_mm"], record["second"]
+            ),
+            "solver": record["solver"],
+            "resolution_mm": record["resolution_mm"],
+            "second": record["second"],
+            "configuration": configuration(record),
+            "steps_per_beat": record["steps_per_beat"],
+            "errors_mmhg": errors,
+            "error_mmhg": max(abs(errors[name]) for name in error_names),
+            "flow_share_difference_points": 100
+            * max(
+                abs(record["flow_shares"][n] - finest_shares[n]) for n in finest_shares
+            ),
+            "seconds_per_beat": record["speed"]["seconds_per_beat"],
+            "process_seconds": record["process_seconds"],
+            "peak_gpu_memory_gb": record["run"]["peak_gpu_memory_gb"],
+        }
+
+    # The NS rows run coarse to fine through both NS sets, so the first row
+    # within a target is the cheapest.
+    rows = [row(r) for r in sorted(coarse + ns, key=lambda r: -r["resolution_mm"])]
+    rows += [row(r) for r in ladder]
     ns_rows = [row for row in rows if row["solver"] == "ns"]
-    lb_rows = [
-        row
-        for row in rows
-        if row["solver"] == "lb"
-        and row["second"] == CONFIG["lb_ladder_sound_speed_m_s"]
-    ]
+    lb_rows = [row for row in rows if row["solver"] == "lb"]
     targets = [
         {
             "target_mmhg": target,
@@ -175,15 +202,19 @@ def analyze(runs: Path) -> dict[str, Any]:
         "lb_limit_error_mmhg": max(
             abs(lb_limit[name] - reference[name]) for name in error_names
         ),
-        "rows": rows,
+        "rows": rows + [row(record) for record in others],
         "targets": targets,
+        "ignored_cases": sorted(
+            set(records)
+            - {case_tag(r["solver"], r["resolution_mm"], r["second"]) for r in used}
+        ),
     }
 
 
-def target_cells(row: Optional[dict[str, Any]], limit: float) -> list[str]:
-    """Return one solver's cells of a target-table row."""
+def target_cells(row: Optional[dict[str, Any]], missing: str) -> list[str]:
+    """Return one solver's cells of a target-table row (*missing* if None)."""
     if row is None:
-        return [f"not reached (limit {limit:.2f})", "-", "-", "-", "-"]
+        return [missing, "-", "-", "-", "-"]
     return [
         row["configuration"],
         f"{row['error_mmhg']:.2f}",
@@ -195,7 +226,7 @@ def target_cells(row: Optional[dict[str, Any]], limit: float) -> list[str]:
 
 def tables(result: dict[str, Any]) -> tuple[str, str]:
     """Return the Markdown target and run tables and the LaTeX target rows."""
-    limit = result["lb_limit_error_mmhg"]
+    lb_missing = f"not reached (extrapolated limit {result['lb_limit_error_mmhg']:.2f})"
     lines = [
         (
             "| Target (mmHg) | NS configuration | NS error | NS s/beat | NS total (s) "
@@ -207,7 +238,7 @@ def tables(result: dict[str, Any]) -> tuple[str, str]:
     latex = []
     for entry in result["targets"]:
         ns, lb = entry["ns"], entry["lb"]
-        cells = target_cells(ns, limit) + target_cells(lb, limit)
+        cells = target_cells(ns, "not reached") + target_cells(lb, lb_missing)
         if ns is not None and lb is not None:
             cells += [
                 f"{ns['seconds_per_beat'] / lb['seconds_per_beat']:.2f}x",
@@ -272,6 +303,8 @@ def main() -> None:
         ("LB limit", result["lb_limit_mmhg"]),
     ):
         print(f"{label}: " + ", ".join(f"{k} {v:.2f}" for k, v in values.items()))
+    if result["ignored_cases"]:
+        print("Not configured, ignored: " + ", ".join(result["ignored_cases"]))
     print(markdown)
 
 

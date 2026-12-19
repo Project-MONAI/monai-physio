@@ -207,7 +207,9 @@ class AortaWorkflowSimulateFlow3DLB(AortaWorkflowSimulateFlow3DBase):
             - ``'frames'`` hold ``'velocity_m_s'`` and ``'pressure_pa'`` at
               the fluid nodes.
             - ``'run'`` holds the lattice settings and the lattice compliance
-              ``lattice_compliance_m3_pa`` counted by the calibration.
+              ``lattice_compliance_m3_pa`` counted by the calibration; the
+              lattice is built within ``setup_seconds``, so
+              ``domain_seconds`` is near zero.
             - ``'summary'`` ends with ``max_mach`` and
               ``max_mass_residual`` over the whole run.
 

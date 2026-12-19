@@ -13,7 +13,14 @@ from typing import Any
 
 import numpy as np
 import pytest
-from analyze import CONFIG, analyze, cheapest_within, extrapolate, fit_power_law
+from analyze import (
+    CONFIG,
+    analyze,
+    cheapest_within,
+    extrapolate,
+    fit_power_law,
+    select,
+)
 
 ROOT = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("NS_LB_REFINEMENT_RUNS", ROOT / "output" / "runs"))
@@ -54,6 +61,24 @@ def test_cheapest_within_takes_the_coarsest_run_meeting_the_target() -> None:
     assert cheapest_within(rows, 2.0) is rows[1]
     assert cheapest_within(rows, 0.3) is rows[3]
     assert cheapest_within(rows, 0.1) is None
+
+
+def test_select_keeps_configured_cases_coarse_to_fine() -> None:
+    """Configured pairs only, coarse to fine whatever the time steps."""
+    records = {
+        f"ns_{h:g}_{dt:g}": {"resolution_mm": h, "second": dt}
+        for h, dt in ((1.0, 2.5), (3.0, 7.5), (2.0, 5.0), (1.0, 5.0))
+    }
+    cases = [[3.0, 7.5], [2.0, 5.0], [1.0, 2.5]]
+    chosen = select(records, "ns", cases, True)
+    assert [(r["resolution_mm"], r["second"]) for r in chosen] == [
+        (3.0, 7.5),
+        (2.0, 5.0),
+        (1.0, 2.5),
+    ]
+    assert select(records, "ns", [*cases, [0.5, 1.25]], False) == chosen
+    with pytest.raises(SystemExit, match="ns_0.5_1.25"):
+        select(records, "ns", [*cases, [0.5, 1.25]], True)
 
 
 def test_saved_runs() -> None:
