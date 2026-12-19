@@ -292,7 +292,7 @@ def test_shared_fade_boundary_rejects_conflicting_or_missing_inputs(
             zero_displacement_distance_map=mask,
             **options,
         )
-    without_mask = {**options, "exterior_mask": None}
+    without_mask: dict[str, Any] = {**options, "exterior_mask": None}
     with pytest.raises(ValueError, match="needs exterior_mask"):
         workflow.process_time_series(
             output_directory=tmp_path / "no_mask",

@@ -639,7 +639,9 @@ class AortaProcessGeometry(MONAIPhysioBase):
         centerline: pv.PolyData,
     ) -> dict[str, dict[str, Any]]:
         """Return each port's label, role, center, normal, area and arc length."""
-        corners = np.asarray(surface.points)[surface.regular_faces]
+        corners = np.asarray(surface.points)[
+            np.asarray(surface.regular_faces, dtype=np.intp)
+        ]
         vector_areas = 0.5 * np.cross(
             corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]
         )

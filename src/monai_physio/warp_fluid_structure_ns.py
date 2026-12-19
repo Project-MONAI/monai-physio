@@ -56,7 +56,9 @@ class WarpFluidStructureNS(MONAIPhysioBase):
 
     A step converges when the RMS interface residual is at most
     ``tolerance`` times the RMS interface motion of the step (guess minus
-    the start-of-step displacement) plus ``absolute_tolerance``. The
+    the start-of-step displacement) plus ``absolute_tolerance`` and the
+    iterate's wall solve met its own tolerance (an unconverged wall solve
+    only warns, and its displacement is not an equilibrium). The
     reported coupling residual is the relative part only, so a converged
     step can report more than ``tolerance`` when its motion is small.
 
@@ -170,10 +172,12 @@ class WarpFluidStructureNS(MONAIPhysioBase):
         Returns:
             The last fluid step result plus coupling iterations (fluid and
             wall solves; ``max_iterations + 1`` for a capped step, whose
-            re-solve can still meet the criterion), whether the interface
-            converged, the relative and the RMS (m) residual of the kept
-            iterate, the summed GMRES and wall Newton iterations, the wall
-            tangent refactorizations, the interface displacement extremes in
+            re-solve can still meet the criterion), whether the step
+            converged (the interface criterion met and the last wall solve
+            within its tolerance), the relative and the RMS (m) residual of
+            the kept iterate, the summed GMRES and wall Newton iterations,
+            the last wall solve's relative residual, the wall tangent
+            refactorizations, the interface displacement extremes in
             m, and the fluid volume in m^3 and its rate of change in m^3/s.
         """
         fluid, wall, dt = self.fluid, self.wall, self.fluid.dt
@@ -211,7 +215,10 @@ class WarpFluidStructureNS(MONAIPhysioBase):
             size = np.sqrt(np.mean(residual**2))
             change = np.sqrt(np.mean((guess - current) ** 2))
             relative = float(size / max(change, 1e-300))
-            converged = size <= self.tolerance * change + self.absolute_tolerance
+            # The interface must agree and the wall must be in equilibrium.
+            converged = bool(solid["converged"]) and bool(
+                size <= self.tolerance * change + self.absolute_tolerance
+            )
             if (
                 converged
                 or iteration > self.max_iterations
@@ -248,6 +255,7 @@ class WarpFluidStructureNS(MONAIPhysioBase):
             "coupling_residual_m": float(size),
             "gmres_iterations": gmres,
             "wall_iterations": newton,
+            "wall_residual": float(solid["residual"]),
             "wall_tangent_updates": updates,
             "max_displacement_m": float(magnitude.max()),
             "mean_displacement_m": float(magnitude.mean()),

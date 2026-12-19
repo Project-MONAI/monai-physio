@@ -192,7 +192,7 @@ class WorkflowInferPhysicsNeMo(MONAIPhysioBase):
         node_feats = ProcessPhysicsNeMo.build_node_features(
             self._mean_coords_norm, pca_norm, stage
         )
-        return self.inference_method.predict(node_feats) * self.target_scale
+        return np.asarray(self.inference_method.predict(node_feats) * self.target_scale)
 
     def predicted_mesh(self, targets: np.ndarray) -> pv.DataSet:
         """Return a template copy carrying ``targets`` as its target array."""

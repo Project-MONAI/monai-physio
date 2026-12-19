@@ -68,7 +68,10 @@ dependencies = [
   # monai>=1.4 is required for monai.networks.nets.vista3d132 and
   # monai.apps.vista3d, used by the NV-Segment-CTMR bundle.
   "monai>=1.4.0",
-  "torch>=2.0.0",
+  # Below 2.16 until torch-geometric supports it: torch 2.16 removed
+  # torch.jit.script, which torch-geometric 2.8.1 calls on import (2.9 drops
+  # it), and data.pyg.org has no torch-scatter wheels for 2.16 yet.
+  "torch>=2.0.0,<2.16",
   "transformers>=4.21.0",
   "totalsegmentator>=2.12.0",
   "huggingface_hub>=0.24.0",

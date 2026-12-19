@@ -340,7 +340,10 @@ class ProcessSurfaceMesh(MONAIPhysioBase):
                     remeshed_pieces.append(clustering.create_mesh())
             conditioned = pv.merge(remeshed_pieces)
             if "SegmentationLabelIds" in original.cell_data:
-                nearest = original.find_closest_cell(conditioned.cell_centers().points)
+                nearest = np.asarray(
+                    original.find_closest_cell(conditioned.cell_centers().points),
+                    dtype=np.intp,
+                )
                 conditioned.cell_data["SegmentationLabelIds"] = np.asarray(
                     original.cell_data["SegmentationLabelIds"]
                 )[nearest]

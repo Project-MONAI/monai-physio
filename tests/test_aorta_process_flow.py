@@ -5,6 +5,8 @@ Requires the ``[aorta]`` extra (``monai-physio[aorta]``).
 
 from __future__ import annotations
 
+import itertools
+
 import itk
 import numpy as np
 import pytest
@@ -487,3 +489,92 @@ def test_calibrated_with_wall_compliance() -> None:
     last = np.asarray(pressure[-steps:]) / ProcessFlowBoundaries.MMHG_PA
     assert last.max() == pytest.approx(124.0, abs=0.1)
     assert last.min() == pytest.approx(82.0, abs=0.1)
+
+
+def substepped_root_pressure(
+    flow_parameters: AortaFlowParameters,
+    flux: np.ndarray,
+    interval_s: float,
+    dt_s: float,
+    substeps: int,
+    wall_c: float,
+    periods: int = 30,
+) -> np.ndarray:
+    """Replay the 0D model as the lattice steps its outlets; return mmHg.
+
+    Each *dt_s* step is *substeps* backward-Euler steps of the root pressure
+    ``P``, capacitor pressure ``P_d`` and outflow ``Q`` (solved together, as
+    in :func:`test_calibrated_with_wall_compliance`), with the inflow ramped
+    linearly between its values at the *dt_s* steps.  Returns the root
+    pressure at the end of each *dt_s* step of the last of *periods* periods.
+    """
+    period_s = len(flux) * interval_s
+    steps = round(period_s / dt_s)
+    dt_s = period_s / steps
+    times = (
+        AortaProcessFlow.beat_start_s(flux, interval_s)
+        + np.arange(periods * steps + 1) * dt_s
+    )
+    samples = ProcessFlowBoundaries.inlet_flow(
+        times, flux, interval_s, flow_parameters.inflow_smoothing_s
+    )[0]
+    proximal = (
+        flow_parameters.proximal_fraction * flow_parameters.total_resistance_pa_s_m3
+    )
+    distal = flow_parameters.total_resistance_pa_s_m3 - proximal
+    compliance = flow_parameters.total_compliance_m3_pa
+    fine_s = dt_s / substeps
+    matrix = np.array(
+        [
+            [wall_c / fine_s, 0.0, 1.0],
+            [1.0, -1.0, -proximal],
+            [0.0, compliance / fine_s + 1.0 / distal, -1.0],
+        ]
+    )
+    root = distal_pa = flow_parameters.initial_pressure_pa
+    pressure = []
+    for previous, current in itertools.pairwise(samples):
+        for weight in np.arange(1, substeps + 1) / substeps:
+            q_in = (1 - weight) * previous + weight * current
+            rhs = np.array(
+                [wall_c / fine_s * root + q_in, 0.0, compliance / fine_s * distal_pa]
+            )
+            root, distal_pa, _ = np.linalg.solve(matrix, rhs)
+        pressure.append(root)
+    return np.asarray(pressure[-steps:]) / ProcessFlowBoundaries.MMHG_PA
+
+
+@pytest.mark.parametrize("wall_c", [0.0, 3e-10])
+def test_calibrated_steps_the_outlets_like_the_lattice(wall_c: float) -> None:
+    """With *substeps*, the fit holds for outlets stepped every lattice step.
+
+    WarpFlowLB advances its Windkessels every lattice step, with the inflow
+    ramped between the series samples.  Calibrated at a 50 ms step of 40
+    substeps, a replay so stepped has the input extremes at the 50 ms
+    samples; calibrated without substeps, it misses them.  With one substep
+    the model is the plain backward-Euler one.
+    """
+    flow_parameters = AortaFlowParameters(
+        systolic_pressure_mmhg=124.0, diastolic_pressure_mmhg=82.0
+    )
+    flux, interval_s = AortaProcessFlow.lv_inflow(
+        lv_volume_curve(), flow_parameters.heart_rate_bpm
+    )
+    dt_s, substeps = 0.05, 40
+    flow_tools = AortaProcessFlow()
+    fit = flow_tools.calibrated(
+        flow_parameters, flux, interval_s, dt_s, wall_c, substeps=substeps
+    )
+    replay = substepped_root_pressure(fit, flux, interval_s, dt_s, substeps, wall_c)
+    assert replay.max() == pytest.approx(124.0, abs=0.05)
+    assert replay.min() == pytest.approx(82.0, abs=0.05)
+
+    coarse = flow_tools.calibrated(flow_parameters, flux, interval_s, dt_s, wall_c)
+    replay = substepped_root_pressure(coarse, flux, interval_s, dt_s, substeps, wall_c)
+    assert abs(replay.max() - 124.0) > 0.3
+
+    single = substepped_root_pressure(coarse, flux, interval_s, dt_s, 1, wall_c)
+    assert single.max() == pytest.approx(124.0, abs=0.05)
+    assert single.min() == pytest.approx(82.0, abs=0.05)
+    with pytest.raises(ValueError, match="substeps"):
+        flow_tools.calibrated(flow_parameters, flux, interval_s, substeps=0)

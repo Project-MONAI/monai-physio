@@ -91,10 +91,13 @@ from .train_physicsnemo_physics_informed_motion import (
 )
 from .visualize_flow_fields_1d_ns import VisualizeFlowFields1DNS
 from .visualize_flow_fields_base import VisualizeFlowFieldsBase
+from .visualize_flow_fields_lb import VisualizeFlowFieldsLB
 from .visualize_flow_fields_ns import VisualizeFlowFieldsNS
 from .warp_cudss_factor import WarpCuDssFactor
 from .warp_flow_base import WarpFlowBase
+from .warp_flow_lb import WarpFlowLB
 from .warp_flow_ns import WarpFlowNS
+from .warp_fluid_structure_lb import WarpFluidStructureLB
 from .warp_fluid_structure_ns import WarpFluidStructureNS
 from .warp_hyperelastic_wall import WarpHyperelasticWall
 from .workflow_convert_image_to_usd import WorkflowConvertImageToUSD
@@ -169,10 +172,13 @@ __all__ = [
     "TrainPhysicsNeMoPhysicsInformedMotion",
     "VisualizeFlowFields1DNS",
     "VisualizeFlowFieldsBase",
+    "VisualizeFlowFieldsLB",
     "VisualizeFlowFieldsNS",
     "WarpCuDssFactor",
     "WarpFlowBase",
+    "WarpFlowLB",
     "WarpFlowNS",
+    "WarpFluidStructureLB",
     "WarpFluidStructureNS",
     "WarpHyperelasticWall",
     "Windkessel",
