@@ -1091,14 +1091,16 @@ class ProcessVolumetricMesh(MONAIPhysioBase):
 
         Returns:
             (n, 3) float64 points and (m, 4) int64 tetrahedra, each reordered
-            where needed so that its signed volume is positive.
+            where needed so that its signed volume is positive.  The points
+            are a copy: a view would keep the grid's VTK points array alive
+            for as long as the returned array is.
 
         Raises:
             ValueError: If a tetrahedron's determinant is exactly zero, so it
                 has no orientation.  Slivers of tiny but nonzero volume are
                 oriented by their sign and kept.
         """
-        points = np.asarray(mesh.points, dtype=np.float64)
+        points = np.array(mesh.points, dtype=np.float64)
         tetrahedra = np.array(mesh.cells.reshape(-1, 5)[:, 1:], dtype=np.int64)
         corners = points[tetrahedra]
         determinant = np.linalg.det(corners[:, 1:] - corners[:, :1])
