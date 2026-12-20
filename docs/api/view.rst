@@ -69,7 +69,26 @@ when it is imported, which this documentation is built without, so it is
 described by its docstrings: ``ViewerNewton(layers, renderer="gl", headless=False,
 width=1280, height=720, loop=True)``, with ``run``, ``frame``, ``pick_camera``,
 ``screenshot``, ``pixels``, ``close`` and the ``cutting_plane`` it applies to
-every surface.
+every surface. ``open_usd`` shows another USD file in place of the shown one,
+and ``command`` obeys a command of another program.
+
+Starting and driving the viewer from another program
+====================================================
+
+See :doc:`../viewing_usd` for how these are used together.
+
+.. autofunction:: launch
+
+.. autofunction:: launch_command
+
+.. automodule:: monai_physio.view.process_control
+   :members: send_command, ProcessControl
+
+.. autoclass:: monai_physio.view.VisualizeArrays
+   :members:
+
+.. autoclass:: monai_physio.view.process_usd_source.ProcessUSDSource
+   :members:
 
 Processing on the GPU
 =====================

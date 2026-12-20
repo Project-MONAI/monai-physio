@@ -556,36 +556,16 @@ class ViewerNewton(ViewerBase):
         message: Mapping[str, Any],
         arrays: Optional[Mapping[str, NDArray[Any]]] = None,
     ) -> None:
-        """Obey one command of another program; see :mod:`process_control`.
+        """Obey one command of another program.
 
-        The commands, by their ``"command"`` name, and their values:
+        The commands and their values are listed in
+        :mod:`monai_physio.view.process_control`. A command that is unknown
+        or cannot be obeyed is skipped with a warning, so one mistake of the
+        other program does not end the viewer.
 
-        - ``time``: ``seconds``, the clock time to show.
-        - ``play`` and ``pause``.
-        - ``rate``: ``factor``, the playback speed (1 is that of the file).
-        - ``camera``: ``name``, a viewpoint of the layers.
-        - ``color_by``: ``field``, a value of the USD file (``"usd color"``
-          for none); optionally ``surface`` (a prim path; every surface when
-          omitted), ``colormap`` and ``range`` (lower and upper limit).
-        - ``flow``: ``mode``, one of ``VisualizeFlowUSD.MODES``.
-        - ``cut``: ``axis``, ``"x"``, ``"y"`` or ``"z"`` to cut there, or
-          ``null`` to stop cutting; optionally ``offset`` [m].
-        - ``open``: ``path``, a USD file to show in place of the shown one.
-        - ``surface``: ``name`` and the arrays ``points`` and ``triangles``,
-          optionally the array ``scalars`` and ``colormap``, ``range``,
-          ``color`` and ``opacity``: a surface held in memory, as
-          :meth:`VisualizeArrays.set_surface` takes it. Sending a name again
-          replaces that surface.
-        - ``points``: ``name``, ``radius`` and the array ``points``,
-          optionally the array ``colors`` and ``color``: a point cloud, as
-          :meth:`VisualizeArrays.set_points` takes it.
-        - ``times``: ``seconds``, the frame times of surfaces and point
-          clouds that have several frames.
-        - ``remove``: ``name``, a surface or point cloud to stop drawing.
-        - ``close``: close the window.
-
-        A command that is unknown or cannot be obeyed is skipped with a
-        warning, so one mistake of the other program does not end the viewer.
+        Args:
+            message: The values of the command, with its ``"command"`` name.
+            arrays: The arrays of the command, by name.
         """
         try:
             self._obey(message, arrays or {})

@@ -59,26 +59,91 @@ environment that has the extra installed.
 Launching from another program
 ------------------------------
 
-The command surface a host such as the MONAI Physio Slicer extension relies on
-is one command line, started detached so the host stays responsive:
+A host such as the MONAI Physio Slicer extension or a Simpleware plugin starts
+the viewer as a process of its own, so the host stays responsive and a viewer
+failure cannot affect it:
 
 .. code-block:: python
 
-   import subprocess
+   from monai_physio.view import launch
 
-   subprocess.Popen(
-       [viewer_python, "-m", "monai_physio.cli.view", usd_path],
-       creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,  # Windows only
+   viewer = launch(usd_path, python=viewer_python, cut="x", play=True)
+
+:func:`monai_physio.view.launch` returns at once with the ``subprocess.Popen``
+of the viewer, which keeps running when the host exits. Its keyword arguments
+are the options of the command line; :func:`monai_physio.view.launch_command`
+returns that command line instead, for a host that starts processes its own
+way (``QProcess`` in Slicer) or whose Python has no ``monai_physio``
+(Simpleware's embedded Python). Neither function needs the viewer's packages
+in the host's Python.
+
+``python`` must be a Python with ``monai-physio[view]`` installed; the running
+one is used when it is omitted. Running the viewer with the Python bundled in
+3D Slicer has not been tested. The command returns exit code 1 with an
+``Error:`` line on stderr for a missing file, an unreadable scene or a missing
+install, which the host can show. Add ``opengl=True`` (``--opengl``) on a
+machine without the ``view-rtx`` extra or an RTX-capable GPU.
+
+**Rewriting the file.** The viewer opens a private copy of the file, so the
+host can write the file again while it is shown (USD would otherwise keep a
+binary file mapped, which on Windows blocks overwriting it). The viewer looks
+at the file twice a second and shows it again once it has stopped changing.
+The clock, the camera and the cutting plane are kept; a surface keeps its
+visibility, opacity and coloring when the new file has a surface of the same
+name that carries the value. A file with sublayers, references or payloads is
+opened in place, without a copy. A file that cannot be read leaves the shown
+one in the window.
+
+**Driving a running viewer.** With ``control=True`` (``--control``) the viewer
+obeys commands written to its standard input:
+
+.. code-block:: python
+
+   from monai_physio.view import launch, send_command
+
+   viewer = launch(usd_path, control=True)
+   send_command(viewer.stdin, "time", seconds=0.4)
+   send_command(viewer.stdin, "color_by", field="displacement")
+   send_command(viewer.stdin, "close")
+
+A command is one line of JSON, ``{"command": "time", "seconds": 0.4}``, so a
+host without ``monai_physio`` can write it itself. The commands are ``time``,
+``play``, ``pause``, ``rate``, ``camera``, ``color_by``, ``flow``, ``cut``,
+``open`` (another USD file), ``surface``, ``points``, ``times``, ``remove``
+and ``close``; their values are listed at
+:mod:`monai_physio.view.process_control`. A command that
+is unknown or cannot be obeyed is skipped with a warning. The viewer stays
+open when the host closes the pipe. The viewer sends nothing back.
+
+**Data from memory.** The ``surface`` and ``points`` commands show geometry
+the host holds in memory, with no file. The arrays follow the command line on
+the same pipe as bytes (the format is described in
+:mod:`monai_physio.view.process_control`); positions are metres, Z up:
+
+.. code-block:: python
+
+   viewer = launch(control=True)          # no file
+   send_command(
+       viewer.stdin,
+       "surface",
+       {"points": points, "triangles": triangles, "scalars": pressure},
+       name="wall",
+       colormap="turbo",
    )
 
-``viewer_python`` must be a Python with ``monai-physio[view]`` installed. 3D
-Slicer's bundled Python is not suitable (it carries its own VTK and has no
-CUDA PyTorch/Warp stack), so a host should take this path from a user setting
-and report a clear message when it is empty or lacks the extra. The command
-returns exit code 1 with an ``Error:`` line on stderr for a missing file, an
-unreadable scene or a missing install, which the host can show. Add
-``--opengl`` on a machine without the ``view-rtx`` extra or an RTX-capable
-GPU.
+``points`` is ``(points, 3)``, or ``(frames, points, 3)`` for a surface that
+moves over the frame times set by the ``times`` command. Sending a name again
+replaces that surface, which is how a running simulation shows each step.
+These surfaces and point clouds are cut by the cutting plane, but are not
+listed in the *Scene* section and have no color bar. With ``--screenshot``
+the viewer waits for the host to close the pipe, renders what was sent
+offscreen and exits. In one Python process,
+:class:`monai_physio.view.VisualizeArrays` is the layer these commands fill.
+
+**Streaming.** ``monai-physio-view`` has no remote streaming. Its RTX renderer
+is a rendering library without the WebRTC streaming of Omniverse Kit. To view
+a scene from another machine, open the USD file in an Omniverse Kit
+application that streams.
 
 Mouse controls follow the VTK trackball-camera style of 3D Slicer's 3D view,
 in both renderers: left drag rotates about the center of the scene, middle drag
