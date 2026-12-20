@@ -1957,3 +1957,51 @@ class TestTutorial24CompareAortaFlowNSLBChest3DCT:
         out_dir = _TUTORIAL_OUTPUT / self._class_name
         tt = _baseline_tools(self._class_name, out_dir, test_directories["baselines"])
         _compare_screenshots(results["screenshots"], tt)
+
+
+def test_tutorial_24_compares_flows_sampled_alike() -> None:
+    """Tutorial 24 matches LB step-mean flows to NS end-of-step flows.
+
+    The same 1 Hz outlet flow, sampled at the end of each 1 ms step as NS
+    reports it and averaged over each 2.5 ms step as LB reports it, should
+    agree to well within the half-step lag that matching the step means at
+    the step ends would leave.
+    """
+    pytest.importorskip("monai_physio.aorta")
+    tutorials_dir = str(_REPO_ROOT / "tutorials")
+    sys.path.insert(0, tutorials_dir)
+    try:
+        namespace = runpy.run_path(
+            str(
+                _REPO_ROOT
+                / "tutorials"
+                / "tutorial_24_compare_aorta_flow_ns_lb_chest_3d_ct.py"
+            ),
+            run_name="tutorial_24",
+        )
+    finally:
+        sys.path.remove(tutorials_dir)
+    omega = 2.0 * np.pi
+
+    def series(dt_s: float, step_mean: bool) -> dict[str, Any]:
+        times = np.arange(1, round(2.0 / dt_s) + 1) * dt_s
+        flow = np.sin(omega * times)
+        if step_mean:
+            flow = (np.cos(omega * (times - dt_s)) - np.cos(omega * times)) / (
+                omega * dt_s
+            )
+        pressure = 1e4 + 1e3 * np.sin(omega * times)
+        return {
+            "times_s": times,
+            "inlet_flow_m3_s": np.sin(omega * times),
+            "root_pressure_pa": pressure,
+            "outlet_pressure_pa": {"outlet": pressure},
+            "outlet_flow_m3_s": {"outlet": flow},
+        }
+
+    differences = namespace["compare_series"](
+        series(0.001, step_mean=False), series(0.0025, step_mean=True), 1.0
+    )
+    # Matching the step means at the step ends would lag them by half a
+    # step, an RMS difference of 0.56% of the peak flow here.
+    assert differences["outlet_flow_rms_relative"] < 5e-4

@@ -212,9 +212,10 @@ def compare_series(
 
     The LB series are interpolated to the NS times, shifted by the whole
     beats between the two runs' ends so that their last beats line up when
-    the runs have different beat counts.  Pressures
-    are in mmHg (``_relative``: over the NS pulse range), flows over the
-    peak inflow.
+    the runs have different beat counts.  NS reports each outlet flow at
+    the end of its step and LB the mean over its step, so the LB flows are
+    placed at the middle of their steps.  Pressures are in mmHg
+    (``_relative``: over the NS pulse range), flows over the peak inflow.
     """
     last = last_beat(ns["times_s"], beat_s)
     beats = round((lb["times_s"][-1] - ns["times_s"][-1]) / beat_s)
@@ -236,8 +237,10 @@ def compare_series(
         differences[f"{name}_rms_relative"] = float(
             np.sqrt(np.mean(difference**2)) / np.ptp(reference)
         )
+    lb_dt_s = float(lb["times_s"][1] - lb["times_s"][0])
+    flow_times = lb["times_s"] - 0.5 * lb_dt_s
     for name, values in ns["outlet_flow_m3_s"].items():
-        other = np.interp(times[last], lb["times_s"], lb["outlet_flow_m3_s"][name])
+        other = np.interp(times[last], flow_times, lb["outlet_flow_m3_s"][name])
         difference = other - values[last]
         differences[f"{name}_flow_rms_relative"] = float(
             np.sqrt(np.mean(difference**2)) / peak_inflow
