@@ -27,8 +27,8 @@ repos:
       # isolated hook env: the GPU modules are typed against the installed
       # torch, warp and pyvista, which an isolated env would lack.
       # Pass only the staged files pre-commit selects (via the files regex);
-      # do not scan whole src/ and tutorials/ trees, which would include
-      # untracked files.
+      # do not scan whole src/, tests/ and tutorials/ trees, which would include
+      # untracked files. CI checks the same trees with "mypy src/ tests/".
       - id: mypy
         name: mypy
         entry: mypy
@@ -37,7 +37,7 @@ repos:
         args: [--config-file=pyproject.toml, --no-warn-unused-configs]
         language: system
         types: [python]
-        files: ^(src/|tutorials/)
+        files: ^(src/|tests/|tutorials/)
 
       # Local tests (optional - can be disabled if too slow)
       - id: fast-unit-tests

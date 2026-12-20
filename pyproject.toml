@@ -249,10 +249,13 @@ push = false
 
 [tool.mypy]
 python_version = "3.11"
-# The tutorials' parameter modules are plain sibling modules rather than a
-# package, so tests that import them need this on the search path, the same
-# way pythonpath does it for pytest.
-mypy_path = "tutorials"
+# src: a test file checked without the sources it imports (as pre-commit does,
+# which passes only the staged files) reads monai_physio from this tree rather
+# than from an installed copy, which ships no py.typed marker.
+# tutorials: the tutorials' parameter modules are plain sibling modules rather
+# than a package, so tests that import them need this on the search path, the
+# same way pythonpath does it for pytest.
+mypy_path = "src,tutorials"
 warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = true
