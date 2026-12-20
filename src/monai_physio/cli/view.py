@@ -16,8 +16,8 @@ from pathlib import Path
 from typing import Optional
 
 
-def main() -> int:
-    """Open the viewer, or save one screenshot with ``--screenshot``."""
+def build_parser() -> argparse.ArgumentParser:
+    """The command-line options of the viewer."""
     parser = argparse.ArgumentParser(
         description="View a time-sampled USD file written by MONAI Physio."
     )
@@ -69,7 +69,12 @@ def main() -> int:
         type=Path,
         help="Render one frame offscreen to this image and exit",
     )
-    args = parser.parse_args()
+    return parser
+
+
+def main() -> int:
+    """Open the viewer, or save one screenshot with ``--screenshot``."""
+    args = build_parser().parse_args()
     screenshot: Optional[Path] = args.screenshot
 
     try:
