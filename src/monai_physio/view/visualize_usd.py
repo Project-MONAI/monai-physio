@@ -27,7 +27,7 @@ field there over all frames. USD cameras are offered as named viewpoints, or a
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Optional
 
@@ -456,6 +456,31 @@ class VisualizeUSD(VisualizeBase):
             for mesh in self.meshes
             if mesh.look.field != USD_COLOR and self._shown(mesh)
         ]
+
+    def adopt(self, other: VisualizeUSD) -> None:
+        """Draw as another file was drawn, for a file that replaces it.
+
+        A surface takes the look of the other file's surface of the same
+        name, unless it lacks the value that one was colored by. The ghost,
+        arrows, amplification and reference frame are taken over too.
+        """
+        looks = {mesh.name: mesh.look for mesh in other.meshes}
+        for mesh in self.meshes:
+            look = looks.get(mesh.name)
+            if look is not None and (look.field == USD_COLOR or mesh.has(look.field)):
+                mesh.look = replace(look)
+        self.reference_frame = min(other.reference_frame, self.frame_count - 1)
+        self.ghost_visible, self.arrows_visible = (
+            other.ghost_visible,
+            other.arrows_visible,
+        )
+        self.arrow_count, self.amplification = other.arrow_count, other.amplification
+
+    def retire(self) -> None:
+        """Hide everything this file drew, at its next :meth:`draw`."""
+        self.set_visible(False)
+        self.ghost_visible = self.arrows_visible = False
+        self.probe = None
 
     def set_reference_frame(self, index: int) -> None:
         """Measure displacement and strain from this frame (the first by default)."""

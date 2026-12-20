@@ -31,6 +31,7 @@ from .panels import (
     view_panel,
 )
 from .process_cutting_plane import CuttingTarget, ProcessCuttingPlane
+from .process_usd_source import ProcessUSDSource
 from .viewer_base import ViewerBase
 from .visualize_base import VisualizeBase
 from .visualize_flow_usd import VisualizeFlowUSD
@@ -460,6 +461,11 @@ class ViewerNewton(ViewerBase):
         #: among the USD and flow layers) and the surface (``None``: the
         #: whole file, or a flow field).
         self.selection: tuple[int, Optional[str]] = (0, None)
+        #: The USD file whose layers are shown, reloaded when it is rewritten;
+        #: set by :meth:`open_usd`.
+        self.source: Optional[ProcessUSDSource] = None
+        #: Replaced layers, which hide what they drew at the next frame.
+        self._retired: list[Union[VisualizeUSD, VisualizeFlowUSD]] = []
         self._light_carrier: Optional[tuple[Any, Any]] = None
         self._light_authored = False
         self._light_warned = False
@@ -491,6 +497,55 @@ class ViewerNewton(ViewerBase):
             if isinstance(layer, VisualizeUSD):
                 layer.set_opacity(_FLOW_WALL_OPACITY if flowing else None)
 
+    def open_usd(self, source: ProcessUSDSource) -> None:
+        """Show a USD file in place of the USD file that is shown.
+
+        The surfaces and flow fields of the new file are drawn as those of
+        the same names were; the clock, the camera and the cutting plane are
+        kept. The file is shown again whenever it is rewritten. Nothing
+        changes if the file cannot be read.
+
+        Args:
+            source: The file; this viewer closes it.
+        """
+        self._show_usd(source.layers(loop=self.loop))
+        if self.source is not None and self.source is not source:
+            self.source.close()
+        self.source = source
+
+    def _show_usd(self, layers: list[VisualizeBase]) -> None:
+        """Replace the USD and flow layers by those of a file just opened."""
+        old = self._listed()
+        for layer, before in zip(layers, old):
+            if isinstance(layer, VisualizeUSD) and isinstance(before, VisualizeUSD):
+                layer.adopt(before)
+            elif isinstance(layer, VisualizeFlowUSD) and isinstance(
+                before, VisualizeFlowUSD
+            ):
+                layer.set_mode(before.mode)
+                layer.set_seeding(before.seeding)
+        for before in old:
+            if isinstance(before, VisualizeUSD):
+                before.retire()
+            else:
+                before.set_mode("none")
+        self._retired += old
+        kept = [layer for layer in self.layers if layer not in old]
+        self.set_layers([*layers, *kept])
+        self.selection = (0, None)
+        self._reveal_flow()
+        if self.camera_name not in self.cameras:
+            self.pick_camera(next(iter(self.cameras)))
+
+    def _reload(self) -> None:
+        """Show the USD file again if it was rewritten."""
+        if self.source is None or not self.source.changed():
+            return
+        try:
+            self._show_usd(self.source.layers(loop=self.loop))
+        except (OSError, ValueError, RuntimeError) as error:
+            self.log_warning("Cannot reload %s: %s", self.source.path, error)
+
     def pick_camera(self, name: str) -> None:
         """Look through a named viewpoint of the layers."""
         camera = self.cameras.get(name)
@@ -511,10 +566,16 @@ class ViewerNewton(ViewerBase):
             if not self._paneled:
                 self._install_panel()
             self._poll_spacebar()
+        self._reload()
         now = time.perf_counter()
         self.step(now - self._last_frame_s)
         self._last_frame_s = now
         self.viewer.begin_frame(self.time_s)
+        if self._retired:
+            for retired in self._retired:
+                retired.draw(self._cut_target)
+            self._retired.clear()
+            self.cutting_plane.forget()
         # The plane places the seeds of a flow field even when it cuts nothing.
         plane = self.cutting_plane
         seeding = False
@@ -690,8 +751,13 @@ class ViewerNewton(ViewerBase):
         Image.fromarray(self.pixels()).save(path)
 
     def close(self) -> None:
-        """Close the window."""
+        """Close the window and discard the layers."""
         self.viewer.close()
+        self.layers.clear()
+        self._retired.clear()
+        if self.source is not None:
+            self.source.close()
+            self.source = None
 
     def _listed(self) -> list[Union[VisualizeUSD, VisualizeFlowUSD]]:
         """The layers that the scene panel lists."""

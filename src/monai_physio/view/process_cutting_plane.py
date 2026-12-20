@@ -242,6 +242,12 @@ class ProcessCuttingPlane(MONAIPhysioBase):
         self.azimuth, self.elevation = _AXES[axis]
         self.offset = 0.0
 
+    def forget(self) -> None:
+        """Start the box of seen meshes anew, for a scene that was replaced."""
+        self._lower = np.full(3, np.inf)
+        self._upper = np.full(3, -np.inf)
+        self._seen.clear()
+
     def observe(self, name: str, points: Any) -> None:
         """Grow the box of seen meshes by a mesh, the first time its name is seen."""
         if name in self._seen:

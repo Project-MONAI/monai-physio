@@ -27,17 +27,25 @@ class ViewerBase(MONAIPhysioBase):
             loop: Wrap around at the end of the clock while playing.
         """
         super().__init__(class_name=self.__class__.__name__)
+        self.loop = bool(loop)
+        self.playing = False
+        #: Seconds of the clock per second of real time while playing.
+        self.rate = 1.0
+        self.time_s = float("-inf")
+        self.set_layers(layers)
+
+    def set_layers(self, layers: Sequence[VisualizeBase]) -> None:
+        """Draw these layers from now on; the clock keeps its time if it can.
+
+        The clock spans the earliest to the latest frame of the layers, and
+        its time is clipped to that span.
+        """
         if not layers:
             raise ValueError("At least one layer is required")
         self.layers = list(layers)
         self.start_s = min(float(layer.times[0]) for layer in self.layers)
         self.end_s = max(float(layer.times[-1]) for layer in self.layers)
-        self.loop = bool(loop)
-        self.playing = False
-        #: Seconds of the clock per second of real time while playing.
-        self.rate = 1.0
-        self.time_s = self.start_s
-        self.set_time(self.start_s)
+        self.set_time(self.time_s)
 
     @property
     def cameras(self) -> dict[str, Camera]:

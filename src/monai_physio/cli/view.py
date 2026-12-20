@@ -10,10 +10,16 @@ arrows or particles. The file is only read. The default ray-traced RTX renderer 
 example from Slicer, so a viewer failure cannot affect the caller.
 """
 
+from __future__ import annotations
+
 import argparse
 import sys
 from pathlib import Path
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
+
+if TYPE_CHECKING:
+    from monai_physio.view.process_usd_source import ProcessUSDSource
+    from monai_physio.view.visualize_base import VisualizeBase
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -72,44 +78,52 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _layers(source: ProcessUSDSource, args: argparse.Namespace) -> list[VisualizeBase]:
+    """Open the file and apply the options that choose what is shown."""
+    from monai_physio.view.visualize_flow_usd import VisualizeFlowUSD
+    from monai_physio.view.visualize_usd import VisualizeUSD
+
+    layers = source.layers(loop=not args.no_loop)
+    layer = layers[0]
+    assert isinstance(layer, VisualizeUSD)
+    if args.color_by is not None:
+        if args.color_by not in layer.fields:
+            raise ValueError(
+                f"Unknown field {args.color_by}; the file has: "
+                + ", ".join(layer.fields)
+            )
+        layer.set_field(args.color_by)
+        layer.set_colormap(args.colormap)
+        if args.range is not None:
+            layer.set_range("manual", *args.range)
+    if args.flow is not None:
+        if len(layers) == 1:
+            raise ValueError(
+                f"--flow needs a tetrahedral mesh with a velocity; {args.usd} has none"
+            )
+        for flow in layers[1:]:
+            assert isinstance(flow, VisualizeFlowUSD)
+            flow.set_mode(args.flow)
+    return layers
+
+
 def main() -> int:
     """Open the viewer, or save one screenshot with ``--screenshot``."""
     args = build_parser().parse_args()
     screenshot: Optional[Path] = args.screenshot
 
     try:
+        from monai_physio.view.process_usd_source import ProcessUSDSource
         from monai_physio.view.viewer_newton import ViewerNewton
-        from monai_physio.view.visualize_base import VisualizeBase
-        from monai_physio.view.visualize_flow_usd import VisualizeFlowUSD
-        from monai_physio.view.visualize_usd import VisualizeUSD
 
-        layer = VisualizeUSD(args.usd, loop=not args.no_loop)
-        if args.color_by is not None:
-            if args.color_by not in layer.fields:
-                raise ValueError(
-                    f"Unknown field {args.color_by}; the file has: "
-                    + ", ".join(layer.fields)
-                )
-            layer.set_field(args.color_by)
-            layer.set_colormap(args.colormap)
-            if args.range is not None:
-                layer.set_range("manual", *args.range)
-        layers: list[VisualizeBase] = [layer]
-        for prim_path in VisualizeFlowUSD.flow_prims(args.usd):
-            flow = VisualizeFlowUSD(args.usd, prim_path, loop=not args.no_loop)
-            if args.flow is not None:
-                flow.set_mode(args.flow)
-            layers.append(flow)
-        if args.flow is not None and len(layers) == 1:
-            raise ValueError(
-                f"--flow needs a tetrahedral mesh with a velocity; {args.usd} has none"
-            )
+        source = ProcessUSDSource(args.usd)
         viewer = ViewerNewton(
-            layers,
+            _layers(source, args),
             renderer="gl" if args.opengl else "rtx",
             headless=screenshot is not None,
             loop=not args.no_loop,
         )
+        viewer.source = source
         try:
             if args.camera is not None:
                 viewer.pick_camera(args.camera)
