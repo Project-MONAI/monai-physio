@@ -27,12 +27,14 @@ The commands, by their ``"command"`` name, and their values:
   stop cutting; optionally ``offset`` [m].
 - ``open``: ``path``, a USD file to show in place of the shown one.
 - ``surface``: ``name`` and the arrays ``points`` and ``triangles``,
-  optionally the array ``scalars`` and ``colormap``, ``range``, ``color`` and
-  ``opacity``: a surface held in memory, as
+  optionally the array ``scalars`` with ``label`` (what the scalars are,
+  for the color bar; ``name`` when omitted), ``colormap`` and ``range``, and
+  ``color`` and ``opacity``: a surface held in memory, as
   :meth:`~monai_physio.view.VisualizeArrays.set_surface` takes it. Sending a
   name again replaces that surface.
 - ``points``: ``name``, ``radius`` and the array ``points``, optionally the
-  array ``colors`` and ``color``: a point cloud, as
+  array ``scalars`` with ``label``, ``colormap`` and ``range``, or the array
+  ``colors``, and ``color``: a point cloud, as
   :meth:`~monai_physio.view.VisualizeArrays.set_points` takes it.
 - ``times``: ``seconds``, the frame times of surfaces and point clouds that
   have several frames.

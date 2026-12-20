@@ -38,7 +38,14 @@ from numpy.typing import NDArray
 from pxr import Gf, Usd, UsdGeom, UsdShade
 
 from .process_surface_fields import ProcessSurfaceFields
-from .visualize_base import Camera, DrawTarget, VisualizeBase
+from .visualize_base import (
+    PROBE_COLOR,
+    PROBE_RADIUS,
+    Camera,
+    DrawTarget,
+    VisualizeBase,
+    ray_triangles,
+)
 
 # What is drawn besides a mesh (its ghost, arrows, per-face copy) is named
 # "<kind><prim path>", not "<prim path>/<kind>": ViewerRTX makes a prim of
@@ -50,8 +57,6 @@ _GHOST_COLOR, _GHOST_OPACITY = (0.85, 0.85, 0.85), 0.25
 _ARROW_COLOR = (1.0, 1.0, 1.0)
 #: Arrow shaft radius as a fraction of the size of the scene.
 _ARROW_RADIUS = 0.001
-#: Color of the probe marker, and its radius as a fraction of the scene size.
-_PROBE_COLOR, _PROBE_RADIUS = (1.0, 0.0, 1.0), 0.01
 
 #: The field that shows every surface in its USD color.
 USD_COLOR = "usd color"
@@ -577,24 +582,10 @@ class VisualizeUSD(VisualizeBase):
                 mesh, self._mesh_points(mesh, self.index).astype(np.float32)
             ).astype(np.float64)
             corners = points[mesh.triangles.reshape(-1, 3)]
-            # Moller-Trumbore intersection of the ray with every triangle.
-            edge1 = corners[:, 1] - corners[:, 0]
-            edge2 = corners[:, 2] - corners[:, 0]
-            across = np.cross(direction, edge2)
-            determinant = np.einsum("ij,ij->i", edge1, across)
-            with np.errstate(divide="ignore", invalid="ignore"):
-                offset = origin - corners[:, 0]
-                u = np.einsum("ij,ij->i", offset, across) / determinant
-                around = np.cross(offset, edge1)
-                v = np.einsum("j,ij->i", direction, around) / determinant
-                distance = np.einsum("ij,ij->i", edge2, around) / determinant
-            inside = (u >= 0) & (v >= 0) & (u + v <= 1) & (distance >= start)
-            inside &= distance < best
-            if inside.any():
-                triangle = int(np.argmin(np.where(inside, distance, np.inf)))
-                best = float(distance[triangle])
-                weights = (1 - u[triangle] - v[triangle], u[triangle], v[triangle])
-                corner = mesh.triangles[3 * triangle + int(np.argmax(weights))]
+            found = ray_triangles(origin, direction, corners, start, best)
+            if found is not None:
+                best, triangle, nearest = found
+                corner = mesh.triangles[3 * triangle + nearest]
                 hit = (mesh.name, int(corner), triangle)
         if hit is not None:
             self.probe = hit
@@ -862,7 +853,7 @@ class VisualizeUSD(VisualizeBase):
         points = self._frame_points(self.index)
         if self.probe is None and self._probe_shown:
             target.log_points(
-                "probe", wp.zeros(1, dtype=wp.vec3), 0.0, _PROBE_COLOR, hidden=True
+                "probe", wp.zeros(1, dtype=wp.vec3), 0.0, PROBE_COLOR, hidden=True
             )
         for mesh in self.meshes:
             positions = points[mesh.name].astype(np.float32)
@@ -874,8 +865,8 @@ class VisualizeUSD(VisualizeBase):
                 target.log_points(
                     "probe",
                     wp.array(marker, dtype=wp.vec3),
-                    _PROBE_RADIUS * self._size,
-                    _PROBE_COLOR,
+                    PROBE_RADIUS * self._size,
+                    PROBE_COLOR,
                 )
             opacity = self._opacity(mesh)
             shown = self._shown(mesh)

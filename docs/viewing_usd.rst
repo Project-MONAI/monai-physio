@@ -128,14 +128,36 @@ the same pipe as bytes (the format is described in
        "surface",
        {"points": points, "triangles": triangles, "scalars": pressure},
        name="wall",
+       label="pressure (Pa)",
        colormap="turbo",
+   )
+   send_command(
+       viewer.stdin,
+       "points",
+       {"points": particles, "scalars": speed},
+       name="blood",
+       radius=0.0005,
+       label="speed (m/s)",
    )
 
 ``points`` is ``(points, 3)``, or ``(frames, points, 3)`` for a surface that
 moves over the frame times set by the ``times`` command. Sending a name again
 replaces that surface, which is how a running simulation shows each step.
-These surfaces and point clouds are cut by the cutting plane, but are not
-listed in the *Scene* section and have no color bar. With ``--screenshot``
+``scalars`` is a value per point, ``(points,)`` or ``(frames, points)``, that
+colors a surface or a point cloud; ``label`` names it on the color bar and is
+the item's name when omitted, and ``range`` gives the values at the ends of
+the colormap, the lowest and highest sent value when omitted. A simulation
+that sends every step should send ``range``, so that the colors keep their
+meaning from step to step.
+
+The *Scene* section lists these surfaces and point clouds under a *Sent data*
+row, each with a checkbox that shows or hides it. The selected one offers the
+opacity of a surface and, with scalars, the colormap and the values at its
+ends; its color bar is shown, and Ctrl+click on it plots the value at the
+clicked point over the frames (see *Value over time* below). What is chosen
+there is kept when the name is sent again. They are cut by the cutting plane.
+The curve is shown with the item that was clicked.
+With ``--screenshot``
 the viewer waits for the host to close the pipe, renders what was sent
 offscreen and exits. In one Python process,
 :class:`monai_physio.view.VisualizeArrays` is the layer these commands fill.
@@ -263,7 +285,9 @@ surface. The viewer marks the point of the surface nearest the click (for a
 value stored per face, the clicked face) and the panel plots the value there
 over all frames, with the shown frame marked and its value printed. A part
 removed by the cutting plane cannot be clicked. The curve follows the chosen
-value and reference frame; *clear probe* removes it.
+value and reference frame; *clear probe* removes it. A surface or a point
+cloud sent from memory with scalars is probed the same way; for a point
+cloud the clicked point is marked.
 
 The same choice can be made when starting the viewer, also for a screenshot::
 

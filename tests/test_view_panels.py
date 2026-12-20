@@ -13,6 +13,7 @@ from monai_physio.view.panels import (
     COLORMAPS,
     CREDIT,
     LINKS,
+    SENT_DATA,
     about_panel,
     cutting_panel,
     scalar_bar,
@@ -23,6 +24,7 @@ from monai_physio.view.panels import (
 )
 from monai_physio.view.process_cutting_plane import ProcessCuttingPlane
 from monai_physio.view.viewer_base import ViewerBase
+from monai_physio.view.visualize_arrays import VisualizeArrays
 from monai_physio.view.visualize_flow_usd import VisualizeFlowUSD
 from monai_physio.view.visualize_usd import USD_COLOR, VisualizeUSD
 from tests.test_view_visualize_flow_usd import write_flow_stage
@@ -380,6 +382,57 @@ def test_the_opacity_slider_sets_the_opacity_of_the_surfaces(
     assert layer.shown_opacity("/World/a") == 1.0
     _scene(_Imgui(opacity=0.6), layer)
     assert layer.shown_opacity("/World/a") == layer.shown_opacity("/World/b") == 0.6
+
+
+def test_items_held_in_memory_are_listed_and_the_selected_one_is_edited(
+    layer: VisualizeUSD,
+) -> None:
+    square = np.array([[-1, 0, -1], [1, 0, -1], [1, 0, 1], [-1, 0, 1]], np.float32)
+    sent = VisualizeArrays([0.0, 1.0])
+    pressure = np.array([[0.0, 1.0, 2.0, 3.0], [4.0, 5.0, 6.0, 7.0]], np.float32)
+    sent.set_surface(
+        "wall", square, [[0, 1, 2], [0, 2, 3]], scalars=pressure, label="pressure (Pa)"
+    )
+    sent.set_points("cells", square, 0.1)
+
+    imgui = _Imgui(clicked="wall")
+    assert scene_panel(imgui, [layer, sent], (0, None)) == (1, "wall")
+    assert imgui.rows[-3:] == [(SENT_DATA, False), ("wall", False), ("cells", False)]
+
+    picks = {"opacity": 0.5, "colormap": "plasma", "low": 1.0, "high": 5.0}
+    imgui = _Imgui(**picks)
+    scene_panel(imgui, [layer, sent], (1, "wall"))
+    assert imgui.rows[-2] == ("wall", True)
+    assert "colored by pressure (Pa)" in imgui.texts
+    assert sent.shown_opacity("wall") == 0.5
+    assert sent.colormap_name("wall") == "plasma"
+    assert sent.display_limits("wall") == (1.0, 5.0)
+    assert any("Ctrl+click" in text for text in imgui.texts)
+
+    # The probe curve of a probed point, and the checkbox that hides an item.
+    assert sent.pick(np.array([0.7, -5.0, -0.8]), np.array([0.0, 1.0, 0.0]))
+    imgui = _Imgui(**{"##visiblecells": False})
+    scene_panel(imgui, [layer, sent], (1, "wall"))
+    ((values, overlay),) = imgui.plots
+    np.testing.assert_array_equal(values, [1.0, 5.0])
+    assert overlay == "1"
+    assert not sent.is_visible("cells")
+
+    # The curve is shown with the probed item only.
+    sent.set_points("blood", square, 0.1, scalars=[1.0, 2.0, 3.0, 4.0])
+    imgui = _Imgui()
+    scene_panel(imgui, [layer, sent], (1, "blood"))
+    assert imgui.plots == [] and "The probe is on wall" in imgui.texts
+
+    # A point cloud without scalars offers nothing; a removed item is deselected.
+    imgui = _Imgui()
+    scene_panel(imgui, [layer, sent], (1, "cells"))
+    assert _widgets(imgui) == []
+    sent.remove("cells")
+    assert scene_panel(_Imgui(), [layer, sent], (1, "cells")) == (1, None)
+    imgui = _Imgui()
+    scene_panel(imgui, [layer, sent], (1, None))
+    assert any("sent by another program" in text for text in imgui.texts)
 
 
 def _flow(imgui: _Imgui, flow: VisualizeFlowUSD) -> None:

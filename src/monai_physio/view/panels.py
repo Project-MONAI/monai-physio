@@ -17,6 +17,7 @@ from matplotlib import colormaps
 
 from .process_cutting_plane import ProcessCuttingPlane
 from .viewer_base import ViewerBase
+from .visualize_arrays import VisualizeArrays
 from .visualize_flow_usd import VisualizeFlowUSD
 from .visualize_usd import USD_COLOR, VisualizeUSD
 
@@ -78,9 +79,16 @@ def _header(imgui: Any, title: str, opened: bool) -> bool:
     return bool(imgui.collapsing_header(title))
 
 
+#: A layer that the scene panel lists.
+Listed = Union[VisualizeUSD, VisualizeFlowUSD, VisualizeArrays]
+
+#: Row of the surfaces and point clouds that another program sent.
+SENT_DATA = "Sent data"
+
+
 def scene_panel(
     imgui: Any,
-    layers: Sequence[Union[VisualizeUSD, VisualizeFlowUSD]],
+    layers: Sequence[Listed],
     selection: tuple[int, Optional[str]],
     title: str = "Scene",
 ) -> tuple[int, Optional[str]]:
@@ -88,8 +96,9 @@ def scene_panel(
 
     The tree, in a box, lists each file and, under it, its surfaces and its
     flow fields; a flow field of a file that has no USD layer is listed
-    beside the files. A checkbox shows or hides each. One row is selected at
-    a time, and its controls are below the box.
+    beside the files. Surfaces and point clouds held in memory are listed
+    under a "Sent data" row. A checkbox shows or hides each. One row is
+    selected at a time, and its controls are below the box.
 
     For a surface, or for every surface of the selected file: the value that
     colors it (its USD color first) with the colormap and the range mode,
@@ -102,11 +111,16 @@ def scene_panel(
     chosen one its seeding and parameters, the speed colormap and the speed
     at the upper end of the colormap.
 
+    For a surface or point cloud held in memory: the opacity of a surface
+    and, when it has a value per point, the colormap, the values at its ends
+    and the value over time at the probed point.
+
     Args:
         imgui: The Dear ImGui module of the viewer.
-        layers: The USD and flow layers of the viewer.
+        layers: The USD, flow and in-memory layers of the viewer.
         selection: Index of the selected layer, and the prim path of the
-            selected surface or ``None`` for a whole file or a flow field.
+            selected surface or the name of the selected in-memory item;
+            ``None`` for a whole file, a flow field or the "Sent data" row.
         title: Header of the panel.
 
     Returns:
@@ -117,7 +131,14 @@ def scene_panel(
     imgui.push_id(title)
     try:
         rows = sum(
-            1 + len(layer.surfaces()) if isinstance(layer, VisualizeUSD) else 1
+            1
+            + (
+                len(layer.surfaces())
+                if isinstance(layer, VisualizeUSD)
+                else len(layer.names())
+                if isinstance(layer, VisualizeArrays)
+                else 0
+            )
             for layer in layers
         )
         height = (min(rows, _TREE_ROWS) + 0.5) * imgui.get_frame_height_with_spacing()
@@ -131,6 +152,12 @@ def scene_panel(
         layer, surface = layers[selection[0]], selection[1]
         if isinstance(layer, VisualizeFlowUSD):
             _flow_controls(imgui, layer)
+            return selection
+        if isinstance(layer, VisualizeArrays):
+            # The selected item may have been removed since the last frame.
+            if surface is not None and surface not in layer.names():
+                return (selection[0], None)
+            _sent_controls(imgui, layer, surface)
             return selection
         _color_controls(imgui, layer, surface)
         changed, opacity = imgui.slider_float(
@@ -158,9 +185,14 @@ def surface_labels(names: Sequence[str]) -> list[str]:
 
 
 def _tree_row(
-    imgui: Any, layer: VisualizeUSD, surface: Optional[str], label: str, flags: int
+    imgui: Any,
+    layer: Union[VisualizeUSD, VisualizeArrays],
+    surface: Optional[str],
+    label: str,
+    flags: int,
 ) -> tuple[bool, bool]:
-    """Draw the visibility checkbox and the tree row of a file or a surface.
+    """Draw the visibility checkbox and the tree row of a file, a surface, the
+    in-memory items or one of them.
 
     Returns:
         Whether the row is open, and whether it was clicked.
@@ -188,12 +220,13 @@ def _flow_row(imgui: Any, layer: VisualizeFlowUSD, flags: int) -> bool:
 
 def _scene_tree(
     imgui: Any,
-    layers: Sequence[Union[VisualizeUSD, VisualizeFlowUSD]],
+    layers: Sequence[Listed],
     selection: tuple[int, Optional[str]],
 ) -> tuple[int, Optional[str]]:
     """Draw a row per file, with a row per surface and per flow field of the
-    file under it, and a row per flow field of any other file; return the
-    clicked row."""
+    file under it, a row per flow field of any other file, and the row of
+    the in-memory items with a row per item under it; return the clicked
+    row."""
     flags = imgui.TreeNodeFlags_
     row = flags.span_avail_width.value
     group = row | flags.default_open.value | flags.open_on_arrow.value
@@ -235,7 +268,56 @@ def _scene_tree(
             imgui.tree_pop()
         imgui.pop_id()
     flow_rows(None)
+    for index, layer in enumerate(layers):
+        if not isinstance(layer, VisualizeArrays):
+            continue
+        imgui.push_id(str(index))
+        opened, clicked = _tree_row(
+            imgui, layer, None, SENT_DATA, group | chosen(index)
+        )
+        if clicked:
+            picked = (index, None)
+        if opened:
+            for name in layer.names():
+                if _tree_row(imgui, layer, name, name, leaf | chosen(index, name))[1]:
+                    picked = (index, name)
+            imgui.tree_pop()
+        imgui.pop_id()
     return picked
+
+
+def _sent_controls(imgui: Any, layer: VisualizeArrays, name: Optional[str]) -> None:
+    """How the selected surface or point cloud held in memory is shown."""
+    if name is None:
+        imgui.text("Surfaces and points sent by another program")
+        return
+    if layer.is_surface(name):
+        changed, opacity = imgui.slider_float(
+            "opacity", layer.shown_opacity(name), 0.0, 1.0
+        )
+        if changed:
+            layer.set_opacity(opacity, name)
+    if not layer.has_scalars(name):
+        return
+    imgui.text(f"colored by {layer.label(name)}")
+    maps = list(COLORMAPS)
+    if layer.colormap_name(name) not in maps:
+        maps.append(layer.colormap_name(name))
+    changed, picked = imgui.combo(
+        "colormap", maps.index(layer.colormap_name(name)), maps
+    )
+    if changed:
+        layer.set_colormap(maps[picked], name)
+    low, high = layer.display_limits(name)
+    low_changed, new_low = imgui.input_float("low", low)
+    high_changed, new_high = imgui.input_float("high", high)
+    if (low_changed or high_changed) and new_low < new_high:
+        layer.set_limits(new_low, new_high, name)
+    if layer.probe is not None and layer.probe[0] != name:
+        # The curve belongs to the controls of the probed item.
+        imgui.text(f"The probe is on {layer.probe[0]}")
+        return
+    _probe_curve(imgui, layer, layer.display_limits(name))
 
 
 def _motion_controls(imgui: Any, layer: VisualizeUSD) -> None:
@@ -310,8 +392,12 @@ def _color_controls(imgui: Any, layer: VisualizeUSD, surface: Optional[str]) -> 
     _probe_curve(imgui, layer, (low, high))
 
 
-def _probe_curve(imgui: Any, layer: VisualizeUSD, limits: tuple[float, float]) -> None:
-    """Plot the field at the probed point over all frames, marking the shown one."""
+def _probe_curve(
+    imgui: Any,
+    layer: Union[VisualizeUSD, VisualizeArrays],
+    limits: tuple[float, float],
+) -> None:
+    """Plot the value at the probed point over all frames, marking the shown one."""
     values = layer.probe_values()
     if values is None:
         imgui.text("Ctrl+click a colored surface to plot its value over time")

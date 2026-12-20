@@ -23,6 +23,7 @@ from numpy.typing import NDArray
 
 from .interactor import TrackballInteractor, view_ray
 from .panels import (
+    Listed,
     about_panel,
     cutting_panel,
     scalar_bar,
@@ -520,7 +521,11 @@ class ViewerNewton(ViewerBase):
 
     def _show_usd(self, layers: list[VisualizeBase]) -> None:
         """Replace the USD and flow layers by those of a file just opened."""
-        old = self._listed()
+        old = [
+            layer
+            for layer in self.layers
+            if isinstance(layer, (VisualizeUSD, VisualizeFlowUSD))
+        ]
         for layer, before in zip(layers, old):
             if isinstance(layer, VisualizeUSD) and isinstance(before, VisualizeUSD):
                 layer.adopt(before)
@@ -634,15 +639,15 @@ class ViewerNewton(ViewerBase):
             layer = VisualizeArrays(loop=self.loop)
             self.layers.append(layer)
         look = {key: message[key] for key in ("color", "opacity") if key in message}
+        look.update(
+            scalars=arrays.get("scalars"),
+            label=message.get("label"),
+            colormap=message.get("colormap", "viridis"),
+            limits=message.get("range"),
+        )
         if name == "surface":
             layer.set_surface(
-                message["name"],
-                arrays["points"],
-                arrays["triangles"],
-                scalars=arrays.get("scalars"),
-                colormap=message.get("colormap", "viridis"),
-                limits=message.get("range"),
-                **look,
+                message["name"], arrays["points"], arrays["triangles"], **look
             )
         elif name == "points":
             look.pop("opacity", None)
@@ -881,12 +886,12 @@ class ViewerNewton(ViewerBase):
             self.source.close()
             self.source = None
 
-    def _listed(self) -> list[Union[VisualizeUSD, VisualizeFlowUSD]]:
+    def _listed(self) -> list[Listed]:
         """The layers that the scene panel lists."""
         return [
             layer
             for layer in self.layers
-            if isinstance(layer, (VisualizeUSD, VisualizeFlowUSD))
+            if isinstance(layer, (VisualizeUSD, VisualizeFlowUSD, VisualizeArrays))
         ]
 
     def _panels(self, imgui: Any) -> None:
@@ -908,26 +913,32 @@ class ViewerNewton(ViewerBase):
     def _overlays(self, imgui: Any) -> None:
         """Probe on Ctrl+click, and draw the scalar bars.
 
-        One bar is that of the selected surface if it is colored by a value,
-        else of the first surface that is; one is the speed of the first flow
-        layer that shows its flow.
+        One bar is that of the selected surface or in-memory item if it is
+        colored by a value, else of the first that is; one is the speed of
+        the first flow layer that shows its flow.
         """
         self._probe_on_click(imgui)
         bars: list[tuple[str, str, tuple[float, float]]] = []
-        layers = [layer for layer in self.layers if isinstance(layer, VisualizeUSD)]
-        colored: list[tuple[VisualizeUSD, Optional[str]]] = [
-            (usd, name) for usd in layers for name in usd.colored_surfaces()
-        ]
+        colored: list[tuple[Union[VisualizeUSD, VisualizeArrays], Optional[str]]] = []
+        for layer in self.layers:
+            if isinstance(layer, VisualizeUSD):
+                colored += [(layer, name) for name in layer.colored_surfaces()]
+            elif isinstance(layer, VisualizeArrays):
+                colored += [(layer, name) for name in layer.colored()]
         if colored:
             chosen = (self._listed()[self.selection[0]], self.selection[1])
-            usd, name = ([pair for pair in colored if pair == chosen] or colored)[0]
-            bars.append(
-                (
-                    usd.fields[usd.look(name).field][0],
-                    usd.colormap_name(name),
-                    usd.display_limits(name),
+            shown, name = ([pair for pair in colored if pair == chosen] or colored)[0]
+            if isinstance(shown, VisualizeUSD):
+                label = shown.fields[shown.look(name).field][0]
+                bar = (label, shown.colormap_name(name), shown.display_limits(name))
+            else:
+                assert name is not None
+                bar = (
+                    shown.label(name),
+                    shown.colormap_name(name),
+                    shown.display_limits(name),
                 )
-            )
+            bars.append(bar)
         for layer in self.layers:
             if isinstance(layer, VisualizeFlowUSD) and layer.mode != "none":
                 label = layer.fields["speed"][0]
@@ -937,7 +948,8 @@ class ViewerNewton(ViewerBase):
             scalar_bar(imgui, label, colormap, limits, self._viewport(imgui), column)
 
     def _probe_on_click(self, imgui: Any) -> None:
-        """Probe the surface under the mouse when it is clicked with Ctrl held.
+        """Probe the surface or point under the mouse when it is clicked with
+        Ctrl held.
 
         The ray stops at the cutting plane, so a removed part cannot be hit.
         """
@@ -956,7 +968,9 @@ class ViewerNewton(ViewerBase):
         if span is None:
             return
         for layer in self.layers:
-            if isinstance(layer, VisualizeUSD) and layer.pick(origin, direction, *span):
+            if isinstance(layer, (VisualizeUSD, VisualizeArrays)) and layer.pick(
+                origin, direction, *span
+            ):
                 return
 
     def _viewport(self, imgui: Any) -> tuple[float, float, float, float]:

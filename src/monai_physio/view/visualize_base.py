@@ -29,6 +29,50 @@ if TYPE_CHECKING:
 _FIELD_OF_VIEW_DEGREES = 45.0
 _ZOOM = 0.85
 
+#: Color of the marker of a probed point, and its radius as a fraction of the
+#: scene size.
+PROBE_COLOR, PROBE_RADIUS = (1.0, 0.0, 1.0), 0.01
+
+
+def ray_triangles(
+    origin: NDArray[np.float64],
+    direction: NDArray[np.float64],
+    corners: NDArray[np.float64],
+    start: float,
+    reach: float,
+) -> Optional[tuple[float, int, int]]:
+    """Find the triangle that a ray hits first.
+
+    Args:
+        origin: Start of the ray [m].
+        direction: Unit direction of the ray.
+        corners: Corner positions [m], ``(triangles, 3, 3)``.
+        start: Distance [m] along the ray from which hits count.
+        reach: Distance [m] along the ray before which hits count.
+
+    Returns:
+        The distance [m] of the hit, the triangle, and which of its three
+        corners is nearest the hit; ``None`` when nothing is hit.
+    """
+    # Moller-Trumbore intersection of the ray with every triangle.
+    edge1 = corners[:, 1] - corners[:, 0]
+    edge2 = corners[:, 2] - corners[:, 0]
+    across = np.cross(direction, edge2)
+    determinant = np.einsum("ij,ij->i", edge1, across)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        offset = origin - corners[:, 0]
+        u = np.einsum("ij,ij->i", offset, across) / determinant
+        around = np.cross(offset, edge1)
+        v = np.einsum("j,ij->i", direction, around) / determinant
+        distance = np.einsum("ij,ij->i", edge2, around) / determinant
+    inside = (u >= 0) & (v >= 0) & (u + v <= 1) & (distance >= start)
+    inside &= distance < reach
+    if not inside.any():
+        return None
+    triangle = int(np.argmin(np.where(inside, distance, np.inf)))
+    weights = (1 - u[triangle] - v[triangle], u[triangle], v[triangle])
+    return float(distance[triangle]), triangle, int(np.argmax(weights))
+
 
 @dataclass(frozen=True)
 class Camera:
