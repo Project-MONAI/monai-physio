@@ -187,6 +187,13 @@ def test_target_passes_meshes_through_until_enabled() -> None:
     assert recorder.meshes["t"]["points"] is points
     assert "backface_culling" not in recorder.meshes["t"]
     assert recorder.meshes["cutting_plane"]["hidden"] is True
+    # A flow field seeded on the plane shows its square, unless fully transparent.
+    target.draw_plane(seeding=True)
+    assert recorder.meshes["cutting_plane"]["hidden"] is False
+    plane.transparency = 1.0
+    target.draw_plane(seeding=True)
+    assert recorder.meshes["cutting_plane"]["hidden"] is True
+    plane.transparency = 0.5
     plane.enabled = True
     target.log_mesh("t", points, indices, color=(1.0, 0.0, 0.0))
     target.draw_plane()

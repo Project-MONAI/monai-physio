@@ -438,14 +438,16 @@ def cutting_panel(
     imgui: Any, plane: ProcessCuttingPlane, title: str = "Cutting plane"
 ) -> None:
     """Enable the cutting plane, move, turn and flip it, and set how transparent
-    the square that marks it is (1 hides the square)."""
+    the square that marks it is (1 hides the square).
+
+    Every control is offered whether or not the plane is enabled: a plane that
+    cuts nothing still places the seeds of a flow field.
+    """
     if not _header(imgui, title, False):
         return
     imgui.push_id(title)
     try:
         _, plane.enabled = imgui.checkbox("enabled", plane.enabled)
-        if not plane.enabled:
-            return
         _, plane.transparency = imgui.slider_float(
             "transparency", plane.transparency, 0.0, 1.0
         )

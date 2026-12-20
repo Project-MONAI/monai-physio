@@ -515,15 +515,15 @@ class ViewerNewton(ViewerBase):
         self.step(now - self._last_frame_s)
         self._last_frame_s = now
         self.viewer.begin_frame(self.time_s)
+        # The plane places the seeds of a flow field even when it cuts nothing.
         plane = self.cutting_plane
+        seeding = False
         for layer in self.layers:
             if isinstance(layer, VisualizeFlowUSD):
-                if plane.enabled:
-                    layer.set_seed_plane(plane.origin, plane.normal)
-                else:
-                    layer.set_seed_plane(None)
+                layer.set_seed_plane(plane.origin, plane.normal)
+                seeding |= layer.mode != "none" and layer.seeding == layer.SEEDINGS[0]
         self.draw(self._cut_target)
-        self._cut_target.draw_plane()
+        self._cut_target.draw_plane(seeding)
         if self.renderer == "rtx":
             self._log_rtx_light()
         self.viewer.end_frame()

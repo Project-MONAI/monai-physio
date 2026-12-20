@@ -319,7 +319,7 @@ class CuttingTarget:
     """A draw target that clips meshes by a plane before passing them on.
 
     Points and lines are passed through unclipped. The plane's own square is
-    drawn translucent when the plane is enabled and shown.
+    drawn translucent when the plane is enabled or seeds a flow field.
     """
 
     def __init__(self, inner: Any, plane: ProcessCuttingPlane) -> None:
@@ -364,8 +364,13 @@ class CuttingTarget:
         """Draw arrows, unclipped."""
         self.inner.log_arrows(*args, **kwargs)
 
-    def draw_plane(self) -> None:
-        """Draw the plane's square, hidden unless enabled and not fully transparent."""
+    def draw_plane(self, seeding: bool = False) -> None:
+        """Draw the plane's square, hidden when it is fully transparent.
+
+        Args:
+            seeding: Whether a flow field is seeded on the plane, which shows
+                the square of a plane that is not enabled.
+        """
         points, indices = self.plane.quad()
         device = self._device if self._device is not None else wp.get_device()
         self.inner.log_mesh(
@@ -375,6 +380,7 @@ class CuttingTarget:
             color=(0.25, 0.6, 1.0),
             opacity=1.0 - self.plane.transparency,
             dynamic=True,
-            hidden=not self.plane.enabled or self.plane.transparency >= 1.0,
+            hidden=self.plane.transparency >= 1.0
+            or not (self.plane.enabled or seeding),
             backface_culling=False,
         )

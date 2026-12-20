@@ -483,11 +483,12 @@ def test_the_time_panel_scrubs_plays_steps_and_sets_the_rate(
     assert viewer.rate == 0.25
 
 
-def test_the_cutting_panel_offers_its_controls_once_enabled() -> None:
+def test_the_cutting_panel_offers_its_controls_whether_or_not_enabled() -> None:
     plane = ProcessCuttingPlane()
-    imgui = _Imgui()
+    imgui = _Imgui(**{"offset (m)": 0.0})
     cutting_panel(imgui, plane)
-    assert imgui.labels == ["enabled"]
+    assert not plane.enabled
+    assert imgui.labels[:3] == ["enabled", "transparency", "offset (m)"]
     picks = {"enabled": True, "transparency": 0.8, "Y": True, "offset (m)": 0.0}
     imgui = _Imgui(flip=True, **picks)
     cutting_panel(imgui, plane)

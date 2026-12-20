@@ -300,11 +300,12 @@ def test_the_viewer_draws_each_flow_mode_inside_the_surface(
             viewer.close()
 
     plain, surface, flow = render("none")
-    assert surface.shown_opacity() == 1.0 and flow.seed_plane is None
+    assert surface.shown_opacity() == 1.0
     for mode in ("streamlines", "arrows", "particles"):
         pixels, surface, flow = render(mode)
         assert surface.shown_opacity() == 0.2
-        assert (flow.seed_plane is not None) == (mode == "arrows")
+        # The plane places the seeds whether or not it cuts the surfaces.
+        assert flow.seed_plane is not None
         assert np.abs(pixels - plain).max(axis=2).astype(bool).mean() > 0.01, mode
 
 
