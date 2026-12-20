@@ -176,6 +176,21 @@ class _Recorder:
         }
 
 
+def test_the_rectangle_spans_the_box_of_the_scene() -> None:
+    """Facing +X it covers the y and z extent of the meshes, plus a tenth."""
+    plane = ProcessCuttingPlane()
+    np.testing.assert_allclose(np.ptp(plane.quad()[0], axis=0), [0.0, 2.0, 2.0])
+    points, _ = _mesh([[0, -1, 0], [3, 1, 0], [0, 0, 4]], [[0, 1, 2]])
+    plane.observe("t", points)
+    corners, _ = plane.quad()
+    np.testing.assert_allclose(corners.mean(axis=0), [1.5, 0.0, 2.0], atol=1e-6)
+    np.testing.assert_allclose(np.ptp(corners, axis=0), [0.0, 2.2, 4.4], atol=1e-6)
+    plane.set_axis("z")
+    np.testing.assert_allclose(
+        np.ptp(plane.quad()[0], axis=0), [3.3, 2.2, 0.0], atol=1e-6
+    )
+
+
 def test_target_passes_meshes_through_until_enabled() -> None:
     """Disabled: the mesh is untouched and the plane square is hidden; enabled: clipped."""
     recorder = _Recorder()

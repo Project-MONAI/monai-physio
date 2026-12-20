@@ -438,7 +438,7 @@ def cutting_panel(
     imgui: Any, plane: ProcessCuttingPlane, title: str = "Cutting plane"
 ) -> None:
     """Enable the cutting plane, move, turn and flip it, and set how transparent
-    the square that marks it is (1 hides the square).
+    the rectangle that marks it is (1 hides the rectangle).
 
     Every control is offered whether or not the plane is enabled: a plane that
     cuts nothing still places the seeds of a flow field.

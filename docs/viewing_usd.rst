@@ -91,8 +91,9 @@ plane* section (or start with ``--cut x``, ``--cut y`` or ``--cut z``). Its
 controls are offered whether or not it is enabled:
 use the X, Y and Z buttons to face the plane along an axis, the *offset*,
 *azimuth* and *elevation* sliders to move and turn it, *flip* to keep the
-other side, and *transparency* for the square that marks the plane (0 is
-opaque, 1 hides it; it starts at 0.5). Triangles the plane
+other side, and *transparency* for the rectangle that marks the plane (0 is
+opaque, 1 hides it; it starts at 0.5). The rectangle is as large as the box
+around the scene, plus a tenth. Triangles the plane
 crosses are cut exactly on the GPU and the cut is open (not capped); points
 and lines are not cut. The plane works the same with ``--opengl``.
 
@@ -234,7 +235,7 @@ frame. The pressure, and the speed, can color the lumen surface through the
 
 *seeds* places the seed points over the *whole lumen* or on its cross-section
 with the *cutting plane*, so moving the plane moves the seeds. The plane need
-not be enabled for that: its square is shown while a flow field is seeded on
+not be enabled for that: its rectangle is shown while a flow field is seeded on
 it. Everything is colored by speed through *colormap* over the range from
 zero to *max speed*, shown on a second scalar bar; the default maximum is the
 99th percentile of the speeds at the mesh points over all frames.

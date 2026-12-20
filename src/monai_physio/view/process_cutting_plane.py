@@ -144,6 +144,10 @@ def _clip_triangles_kernel(
     out_indices[6 * t + 5] = f  # type: ignore[operator]
 
 
+#: Size of the rectangle that marks the plane, as a multiple of the scene's box.
+_QUAD_MARGIN = 1.1
+
+
 class ProcessCuttingPlane(MONAIPhysioBase):
     """An adjustable plane that clips meshes on the GPU.
 
@@ -157,7 +161,7 @@ class ProcessCuttingPlane(MONAIPhysioBase):
         """Start disabled, facing +X through the origin."""
         super().__init__(class_name=self.__class__.__name__)
         self.enabled = False
-        #: Transparency of the square that marks the plane: 0 is opaque, 1 hides it.
+        #: Transparency of the rectangle that marks the plane: 0 is opaque, 1 hides it.
         self.transparency = 0.5
         self.flipped = False
         self.azimuth = 0.0
@@ -298,7 +302,11 @@ class ProcessCuttingPlane(MONAIPhysioBase):
         return out_points, out_indices, out_scalars if scalars is not None else None
 
     def quad(self) -> tuple[NDArray[np.float32], NDArray[np.int32]]:
-        """Return a square [m] on the plane, as points and triangle indices."""
+        """Return a rectangle [m] on the plane, as points and triangle indices.
+
+        The rectangle spans the box around every mesh seen, measured along its
+        two sides, plus a margin; it is 2 m wide before any mesh is seen.
+        """
         normal = self.direction
         helper = (
             np.array([0.0, 0.0, 1.0])
@@ -308,17 +316,19 @@ class ProcessCuttingPlane(MONAIPhysioBase):
         u = np.cross(normal, helper)
         u /= np.linalg.norm(u)
         v = np.cross(normal, u)
-        half = 0.6 * self.radius
+        if np.all(np.isfinite(self._lower)):
+            box = _QUAD_MARGIN * (self._upper - self._lower) / 2.0
+            u, v = u * (np.abs(u) @ box), v * (np.abs(v) @ box)
         origin = self.origin
         corners = [-u - v, u - v, u + v, -u + v]
-        points = np.array([origin + half * corner for corner in corners], np.float32)
+        points = np.array([origin + corner for corner in corners], np.float32)
         return points, np.array([0, 1, 2, 0, 2, 3], np.int32)
 
 
 class CuttingTarget:
     """A draw target that clips meshes by a plane before passing them on.
 
-    Points and lines are passed through unclipped. The plane's own square is
+    Points and lines are passed through unclipped. The plane's own rectangle is
     drawn translucent when the plane is enabled or seeds a flow field.
     """
 
@@ -365,11 +375,11 @@ class CuttingTarget:
         self.inner.log_arrows(*args, **kwargs)
 
     def draw_plane(self, seeding: bool = False) -> None:
-        """Draw the plane's square, hidden when it is fully transparent.
+        """Draw the plane's rectangle, hidden when it is fully transparent.
 
         Args:
             seeding: Whether a flow field is seeded on the plane, which shows
-                the square of a plane that is not enabled.
+                the rectangle of a plane that is not enabled.
         """
         points, indices = self.plane.quad()
         device = self._device if self._device is not None else wp.get_device()
