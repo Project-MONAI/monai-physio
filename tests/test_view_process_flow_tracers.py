@@ -132,8 +132,8 @@ def test_tetrahedra_are_sampled_as_their_linear_interpolant() -> None:
     assert tracers.velocity is not None and tracers.mask is not None
     xyz = _grid()
     inside = np.all(np.abs(xyz) <= 0.5 + 1e-6, axis=-1)
-    np.testing.assert_array_equal(tracers.mask.numpy() > 0.5, inside)
-    velocity = tracers.velocity.numpy()
+    np.testing.assert_array_equal(tracers.mask.numpy() > 0.5, inside)  # type: ignore[attr-defined]
+    velocity = tracers.velocity.numpy()  # type: ignore[attr-defined]
     np.testing.assert_allclose(
         velocity[inside], xyz[inside] @ gradient.T + offset, atol=2e-5
     )

@@ -609,7 +609,8 @@ def test_a_ray_probes_the_nearest_corner_of_the_triangle_it_hits(
     down = np.array([0.0, 0.0, -1.0])
     assert visualize.probe_values() is None
     assert not visualize.pick(np.array([5.0, 5.0, 3.0]), down)
-    assert visualize.probe is None
+    # Through getattr, so that mypy does not take the probe to stay ``None``.
+    assert getattr(visualize, "probe") is None  # noqa: B009
     assert visualize.pick(np.array([0.9, 0.1, 3.0]), down)
     assert visualize.probe == ("/World/pair", 1, 0)
     # Hits outside the allowed part of the ray are ignored and keep the probe.
@@ -623,6 +624,13 @@ def test_a_ray_probes_the_nearest_corner_of_the_triangle_it_hits(
     assert visualize.probe is not None and visualize.probe[0] == "/World/tet"
 
 
+def _probe_values(visualize: VisualizeUSD) -> np.ndarray:
+    """The values at the probe, which must be set and have a field."""
+    values = visualize.probe_values()
+    assert values is not None
+    return values
+
+
 def test_probe_values_are_the_field_at_the_probe_over_all_frames(
     field_path: Path,
 ) -> None:
@@ -632,11 +640,11 @@ def test_probe_values_are_the_field_at_the_probe_over_all_frames(
     visualize.pick(np.array([0.9, 0.1, 3.0]), down)
     assert visualize.probe_values() is None  # USD color has no values.
     visualize.set_field("Stretch")
-    np.testing.assert_allclose(visualize.probe_values(), [0.0, 1.0, 2.0])
+    np.testing.assert_allclose(_probe_values(visualize), [0.0, 1.0, 2.0])
     visualize.set_field("Label")
-    np.testing.assert_allclose(visualize.probe_values(), [1.0, 1.0, 1.0])
+    np.testing.assert_allclose(_probe_values(visualize), [1.0, 1.0, 1.0])
     visualize.pick(np.array([0.1, 0.9, 3.0]), down)
-    np.testing.assert_allclose(visualize.probe_values(), [5.0, 5.0, 5.0])
+    np.testing.assert_allclose(_probe_values(visualize), [5.0, 5.0, 5.0])
     recorder = _Recorder()
     visualize.draw(recorder)  # type: ignore[arg-type]
     np.testing.assert_allclose(recorder.points["probe"]["points"], [[0.0, 1.0, 0.0]])

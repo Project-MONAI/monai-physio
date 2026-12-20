@@ -315,13 +315,13 @@ def test_the_command_shows_a_flow_or_says_that_the_file_has_none(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     pytest.importorskip("newton")
-    from monai_physio.cli import view
+    from monai_physio.cli.view import main
 
     path = write_flow_stage(tmp_path / "flow.usda")
     image = tmp_path / "flow.png"
     arguments = ["--flow", "streamlines", "--opengl", "--screenshot", str(image)]
     monkeypatch.setattr("sys.argv", ["monai-physio-view", str(path), *arguments])
-    assert view.main() == 0
+    assert main() == 0
     assert image.is_file()
 
     stage = Usd.Stage.Open(str(path))
@@ -329,5 +329,5 @@ def test_the_command_shows_a_flow_or_says_that_the_file_has_none(
     plain = tmp_path / "plain.usda"
     stage.GetRootLayer().Export(str(plain))
     monkeypatch.setattr("sys.argv", ["monai-physio-view", str(plain), *arguments])
-    assert view.main() == 1
+    assert main() == 1
     assert "--flow needs a tetrahedral mesh with a velocity" in capsys.readouterr().err

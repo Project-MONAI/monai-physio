@@ -50,12 +50,13 @@ class _Imgui:
 
     ImVec2 = ImVec4 = _Vector
 
-    def __init__(
-        self, clicked: str = "", closed: tuple[str, ...] = (), **picks: Any
-    ) -> None:
+    def __init__(self, clicked: Any = "", closed: Any = (), **picks: Any) -> None:
+        # ``clicked`` (a label) and ``closed`` (labels) are ``Any`` so that a
+        # dictionary of picks can be unpacked into the call.
         self.picks = picks
         #: The tree row that is clicked, and the headers that are closed.
-        self.clicked, self.closed = clicked, closed
+        self.clicked: str = clicked
+        self.closed: tuple[str, ...] = closed
         self.Cond_ = self.TreeNodeFlags_ = self.SliderFlags_ = self._Flag()
         self.ChildFlags_ = self._Flag()
         self.headers: dict[str, bool] = {}
@@ -361,6 +362,7 @@ def test_the_probe_curve_is_plotted_with_the_shown_frame_marked(
     assert imgui.plots == []
     assert layer.pick(np.array([0.001, 0.001, 1.0]), np.array([0.0, 0.0, -1.0]))
     expected = layer.probe_values()
+    assert expected is not None
     imgui = _Imgui(**{"clear probe": True})
     _scene(imgui, layer)
     ((values, overlay),) = imgui.plots
@@ -474,7 +476,7 @@ def test_the_time_panel_scrubs_plays_steps_and_sets_the_rate(
     time_panel(_Imgui(**{"time (s)": 1.5, "play": True}), viewer)
     assert viewer.time_s == 1.5 and viewer.playing
     time_panel(_Imgui(**{"pause": True, "loop": False, "rate (x)": 0.25}), viewer)
-    assert not viewer.playing and not viewer.loop and viewer.rate == 0.25
+    assert (viewer.playing, viewer.loop, viewer.rate) == (False, False, 0.25)
     time_panel(_Imgui(**{"|<": True}), viewer)
     assert viewer.time_s == 0.0
     time_panel(_Imgui(**{">|": True}), viewer)
@@ -492,7 +494,7 @@ def test_the_cutting_panel_offers_its_controls_whether_or_not_enabled() -> None:
     picks = {"enabled": True, "transparency": 0.8, "Y": True, "offset (m)": 0.0}
     imgui = _Imgui(flip=True, **picks)
     cutting_panel(imgui, plane)
-    assert plane.enabled and plane.flipped and plane.transparency == 0.8
+    assert (plane.enabled, plane.flipped, plane.transparency) == (True, True, 0.8)
     assert plane.azimuth == 90.0
     assert imgui.labels == [
         "enabled",

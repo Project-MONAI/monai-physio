@@ -38,6 +38,10 @@ class _Recorder:
                   width: float = 0.01, hidden: bool = False) -> None:  # fmt: skip
         self._record("lines", name, starts=starts, ends=ends, hidden=hidden)
 
+    def log_arrows(self, name: str, starts: Any, ends: Any, colors: Any,
+                   width: float = 0.01, hidden: bool = False) -> None:  # fmt: skip
+        self._record("arrows", name, starts=starts, ends=ends, hidden=hidden)
+
     def hidden(self, name: str) -> bool:
         return bool(self.last[name]["hidden"])
 
