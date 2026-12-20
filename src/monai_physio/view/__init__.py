@@ -10,6 +10,7 @@ the visualizers load it, for screenshots and movies, only when those are made.
 """
 
 from .launch import launch, launch_command
+from .process_control import send_command
 from .visualize_base import Camera, DrawTarget, VisualizeBase
 from .visualize_flow_fields_1d_ns import VisualizeFlowFields1DNS
 from .visualize_flow_fields_base import VisualizeFlowFieldsBase
@@ -28,4 +29,5 @@ __all__ = [
     "VisualizeFlowUSD",
     "launch",
     "launch_command",
+    "send_command",
 ]

@@ -71,6 +71,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Show the velocity field of the file's tetrahedral meshes this way",
     )
     parser.add_argument(
+        "--control",
+        action="store_true",
+        help="Obey the commands another program writes to standard input "
+        "(see monai_physio.view.process_control)",
+    )
+    parser.add_argument(
         "--screenshot",
         type=Path,
         help="Render one frame offscreen to this image and exit",
@@ -124,6 +130,10 @@ def main() -> int:
             loop=not args.no_loop,
         )
         viewer.source = source
+        if args.control:
+            from monai_physio.view.process_control import ProcessControl
+
+            viewer.control = ProcessControl(sys.stdin.buffer)
         try:
             if args.camera is not None:
                 viewer.pick_camera(args.camera)

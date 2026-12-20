@@ -28,6 +28,7 @@ def test_the_command_line_is_one_the_viewer_parses(tmp_path: Path) -> None:
         colormap="viridis",
         color_range=(0.0, 2.5),
         flow="particles",
+        control=True,
     )
     assert command[:3] == ["viewer_python", "-m", "monai_physio.cli.view"]
     args = build_parser().parse_args(command[3:])
@@ -38,7 +39,7 @@ def test_the_command_line_is_one_the_viewer_parses(tmp_path: Path) -> None:
         "viridis",
         [0.0, 2.5],
     )
-    assert args.flow == "particles"
+    assert args.flow == "particles" and args.control
 
 
 def test_the_default_command_line_has_the_file_alone(tmp_path: Path) -> None:
@@ -64,6 +65,9 @@ def test_launch_starts_the_command_without_waiting(
     ((command, how),) = started
     assert command == launch_command(usd, cut="x")
     assert how["stdin"] == subprocess.DEVNULL
+    launch(usd, control=True)
+    assert started[1][0][-1] == "--control"
+    assert started[1][1]["stdin"] == subprocess.PIPE
 
 
 def test_launch_refuses_a_missing_file(tmp_path: Path) -> None:

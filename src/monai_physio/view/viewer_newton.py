@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import time
 from collections import OrderedDict
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from importlib.util import find_spec
 from pathlib import Path
@@ -30,6 +30,7 @@ from .panels import (
     time_panel,
     view_panel,
 )
+from .process_control import ProcessControl
 from .process_cutting_plane import CuttingTarget, ProcessCuttingPlane
 from .process_usd_source import ProcessUSDSource
 from .viewer_base import ViewerBase
@@ -464,6 +465,9 @@ class ViewerNewton(ViewerBase):
         #: The USD file whose layers are shown, reloaded when it is rewritten;
         #: set by :meth:`open_usd`.
         self.source: Optional[ProcessUSDSource] = None
+        #: Commands of another program, obeyed at each frame; set by the caller.
+        self.control: Optional[ProcessControl] = None
+        self._closed = False
         #: Replaced layers, which hide what they drew at the next frame.
         self._retired: list[Union[VisualizeUSD, VisualizeFlowUSD]] = []
         self._light_carrier: Optional[tuple[Any, Any]] = None
@@ -546,6 +550,84 @@ class ViewerNewton(ViewerBase):
         except (OSError, ValueError, RuntimeError) as error:
             self.log_warning("Cannot reload %s: %s", self.source.path, error)
 
+    def command(
+        self,
+        message: Mapping[str, Any],
+        arrays: Optional[Mapping[str, NDArray[Any]]] = None,
+    ) -> None:
+        """Obey one command of another program; see :mod:`process_control`.
+
+        The commands, by their ``"command"`` name, and their values:
+
+        - ``time``: ``seconds``, the clock time to show.
+        - ``play`` and ``pause``.
+        - ``rate``: ``factor``, the playback speed (1 is that of the file).
+        - ``camera``: ``name``, a viewpoint of the layers.
+        - ``color_by``: ``field``, a value of the USD file (``"usd color"``
+          for none); optionally ``surface`` (a prim path; every surface when
+          omitted), ``colormap`` and ``range`` (lower and upper limit).
+        - ``flow``: ``mode``, one of ``VisualizeFlowUSD.MODES``.
+        - ``cut``: ``axis``, ``"x"``, ``"y"`` or ``"z"`` to cut there, or
+          ``null`` to stop cutting; optionally ``offset`` [m].
+        - ``open``: ``path``, a USD file to show in place of the shown one.
+        - ``close``: close the window.
+
+        A command that is unknown or cannot be obeyed is skipped with a
+        warning, so one mistake of the other program does not end the viewer.
+        """
+        try:
+            self._obey(message, arrays or {})
+        except (KeyError, TypeError, ValueError, OSError, RuntimeError) as error:
+            self.log_warning(
+                "Skipped command %s: %s: %s",
+                message.get("command"),
+                type(error).__name__,
+                error,
+            )
+
+    def _obey(
+        self, message: Mapping[str, Any], arrays: Mapping[str, NDArray[Any]]
+    ) -> None:
+        name = message["command"]
+        usd = [layer for layer in self.layers if isinstance(layer, VisualizeUSD)]
+        if name == "time":
+            self.set_time(float(message["seconds"]))
+        elif name in ("play", "pause"):
+            self.set_playing(name == "play")
+        elif name == "rate":
+            self.set_rate(float(message["factor"]))
+        elif name == "camera":
+            self.pick_camera(message["name"])
+        elif name == "color_by":
+            if not usd:
+                raise ValueError("no USD file is shown")
+            surface = message.get("surface")
+            usd[0].set_field(message["field"], surface)
+            usd[0].set_colormap(message.get("colormap"), surface)
+            if message.get("range") is not None:
+                low, high = message["range"]
+                usd[0].set_range("manual", float(low), float(high), surface=surface)
+        elif name == "flow":
+            flows = [
+                layer for layer in self.layers if isinstance(layer, VisualizeFlowUSD)
+            ]
+            if not flows:
+                raise ValueError("the shown file has no flow field")
+            for flow in flows:
+                flow.set_mode(message["mode"])
+            self._reveal_flow()
+        elif name == "cut":
+            if message["axis"] is not None:
+                self.cutting_plane.set_axis(message["axis"])
+                self.cutting_plane.offset = float(message.get("offset", 0.0))
+            self.cutting_plane.enabled = message["axis"] is not None
+        elif name == "open":
+            self.open_usd(ProcessUSDSource(message["path"]))
+        elif name == "close":
+            self._closed = True
+        else:
+            raise ValueError("unknown command")
+
     def pick_camera(self, name: str) -> None:
         """Look through a named viewpoint of the layers."""
         camera = self.cameras.get(name)
@@ -566,6 +648,9 @@ class ViewerNewton(ViewerBase):
             if not self._paneled:
                 self._install_panel()
             self._poll_spacebar()
+        if self.control is not None:
+            for message, arrays in self.control.poll():
+                self.command(message, arrays)
         self._reload()
         now = time.perf_counter()
         self.step(now - self._last_frame_s)
@@ -593,7 +678,11 @@ class ViewerNewton(ViewerBase):
     def run(self, frames: Optional[int] = None) -> None:
         """Draw until the window closes, or for a number of frames."""
         count = 0
-        while self.viewer.is_running() and (frames is None or count < frames):
+        while (
+            self.viewer.is_running()
+            and not self._closed
+            and (frames is None or count < frames)
+        ):
             self.frame()
             count += 1
 

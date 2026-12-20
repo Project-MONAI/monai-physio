@@ -28,6 +28,7 @@ def launch_command(
     colormap: Optional[str] = None,
     color_range: Optional[tuple[float, float]] = None,
     flow: Optional[str] = None,
+    control: bool = False,
 ) -> list[str]:
     """Return the command line that opens a USD file in the viewer.
 
@@ -46,9 +47,16 @@ def launch_command(
         color_range: Lower and upper color limits for ``color_by``.
         flow: Show the velocity field as ``"streamlines"``, ``"arrows"`` or
             ``"particles"``.
+        control: Obey the commands written to the viewer's standard input;
+            see :mod:`monai_physio.view.process_control`.
     """
     command = [str(python or sys.executable), "-m", "monai_physio.cli.view", str(usd)]
-    flags = {"--opengl": opengl, "--play": play, "--no-loop": not loop}
+    flags = {
+        "--opengl": opengl,
+        "--play": play,
+        "--no-loop": not loop,
+        "--control": control,
+    }
     command += [flag for flag, chosen in flags.items() if chosen]
     values = {
         "--camera": camera,
@@ -80,12 +88,15 @@ def launch(
     colormap: Optional[str] = None,
     color_range: Optional[tuple[float, float]] = None,
     flow: Optional[str] = None,
+    control: bool = False,
 ) -> subprocess.Popen[bytes]:
     """Open a USD file in a viewer process and return at once.
 
     The viewer keeps running when the caller exits. Its messages go to the
     caller's output; it exits with code 1 and an ``Error:`` line when it
     cannot show the file. The arguments are those of :func:`launch_command`.
+    With ``control``, the returned process has a ``stdin`` to give to
+    :func:`~monai_physio.view.process_control.send_command`.
 
     Raises:
         FileNotFoundError: If ``usd`` is not a file.
@@ -105,6 +116,11 @@ def launch(
         colormap=colormap,
         color_range=color_range,
         flow=flow,
+        control=control,
     )
     # A session of its own, so closing the caller's terminal leaves the viewer.
-    return subprocess.Popen(command, stdin=subprocess.DEVNULL, start_new_session=True)
+    return subprocess.Popen(
+        command,
+        stdin=subprocess.PIPE if control else subprocess.DEVNULL,
+        start_new_session=True,
+    )
