@@ -10,7 +10,34 @@ memory to memory; no file is written.
 
 :func:`send_command` writes a command and needs only NumPy, so the sending
 program needs none of the viewer's packages. :class:`ProcessControl` reads
-them in the viewer. The commands are those of ``ViewerNewton.command``.
+them in the viewer, where ``ViewerNewton.command`` obeys them.
+
+The commands, by their ``"command"`` name, and their values:
+
+- ``time``: ``seconds``, the clock time to show.
+- ``play`` and ``pause``.
+- ``rate``: ``factor``, the playback speed (1 is that of the file).
+- ``camera``: ``name``, a viewpoint of what is shown.
+- ``color_by``: ``field``, a value of the USD file (``"usd color"`` for
+  none); optionally ``surface`` (a prim path; every surface when omitted),
+  ``colormap`` and ``range`` (lower and upper limit).
+- ``flow``: ``mode``, ``"none"``, ``"streamlines"``, ``"arrows"`` or
+  ``"particles"``.
+- ``cut``: ``axis``, ``"x"``, ``"y"`` or ``"z"`` to cut there, or ``null`` to
+  stop cutting; optionally ``offset`` [m].
+- ``open``: ``path``, a USD file to show in place of the shown one.
+- ``surface``: ``name`` and the arrays ``points`` and ``triangles``,
+  optionally the array ``scalars`` and ``colormap``, ``range``, ``color`` and
+  ``opacity``: a surface held in memory, as
+  :meth:`~monai_physio.view.VisualizeArrays.set_surface` takes it. Sending a
+  name again replaces that surface.
+- ``points``: ``name``, ``radius`` and the array ``points``, optionally the
+  array ``colors`` and ``color``: a point cloud, as
+  :meth:`~monai_physio.view.VisualizeArrays.set_points` takes it.
+- ``times``: ``seconds``, the frame times of surfaces and point clouds that
+  have several frames.
+- ``remove``: ``name``, a surface or point cloud to stop drawing.
+- ``close``: close the window.
 """
 
 from __future__ import annotations
@@ -67,8 +94,10 @@ class ProcessControl(MONAIPhysioBase):
         """Start reading.
 
         Args:
-            stream: The pipe, such as ``sys.stdin.buffer``. Reading ends when
-                the other side closes it.
+            stream: The pipe. Reading ends when the other side closes it.
+                Give the standard input unbuffered,
+                ``io.FileIO(sys.stdin.fileno(), closefd=False)``: Python
+                cannot exit while a thread waits in the buffered ``sys.stdin``.
         """
         super().__init__(class_name=self.__class__.__name__)
         self._stream = stream
@@ -87,7 +116,7 @@ class ProcessControl(MONAIPhysioBase):
                 for item in message.pop("arrays", []):
                     dtype = np.dtype(item["dtype"]).newbyteorder("<")
                     count = int(np.prod(item["shape"], dtype=np.int64))
-                    data = self._stream.read(count * dtype.itemsize)
+                    data = self._exactly(count * dtype.itemsize)
                     arrays[item["name"]] = np.frombuffer(data, dtype).reshape(
                         item["shape"]
                     )
@@ -96,6 +125,16 @@ class ProcessControl(MONAIPhysioBase):
                 self.log_warning("Ignored a command that cannot be read: %s", error)
                 continue
             self._commands.put((message, arrays))
+
+    def _exactly(self, size: int) -> bytes:
+        """Read ``size`` bytes; an unbuffered pipe gives them in pieces."""
+        data = bytearray()
+        while len(data) < size:
+            piece = self._stream.read(size - len(data))
+            if not piece:
+                raise ValueError("the pipe ended inside an array")
+            data += piece
+        return bytes(data)
 
     def wait(self, timeout_s: Optional[float] = None) -> bool:
         """Wait until the other side closes the pipe.

@@ -13,6 +13,7 @@ example from Slicer, so a viewer failure cannot affect the caller.
 from __future__ import annotations
 
 import argparse
+import io
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
@@ -144,7 +145,10 @@ def main() -> int:
         if args.control:
             from monai_physio.view.process_control import ProcessControl
 
-            viewer.control = ProcessControl(sys.stdin.buffer)
+            # Unbuffered: Python cannot exit while a thread waits in sys.stdin.
+            viewer.control = ProcessControl(
+                io.FileIO(sys.stdin.fileno(), closefd=False)
+            )
         try:
             if args.camera is not None:
                 viewer.pick_camera(args.camera)

@@ -6,6 +6,7 @@ import io
 import os
 import time
 from pathlib import Path
+from typing import Optional
 
 import numpy as np
 import pytest
@@ -43,6 +44,27 @@ def test_commands_and_their_arrays_cross_a_pipe() -> None:
     np.testing.assert_array_equal(second[1]["triangles"], triangles)
     assert second[1]["points"].dtype == np.float32
     assert third[0]["command"] == "close"
+    assert control.wait(10.0) and control.poll() == []
+
+
+def test_arrays_that_arrive_in_pieces_are_read_whole() -> None:
+    class _Pieces(io.BytesIO):
+        """A stream that gives at most 5 bytes at a time, as a pipe may."""
+
+        def read(self, size: Optional[int] = -1) -> bytes:
+            return super().read(min(size or 5, 5))
+
+    stream = _Pieces()
+    values = np.arange(100, dtype=np.float64)
+    send_command(stream, "surface", {"points": values}, name="wall")
+    stream.write(
+        b'{"command": "cut", "arrays": [{"name": "a", "dtype": "f4", "shape": [9]}]}\n'
+    )
+    stream.seek(0)
+    control = ProcessControl(stream)
+    ((_, arrays),) = _commands(control, 1)
+    np.testing.assert_array_equal(arrays["points"], values)
+    # The second command's array is missing: it is skipped, and reading ends.
     assert control.wait(10.0) and control.poll() == []
 
 
