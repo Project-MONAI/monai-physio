@@ -186,10 +186,15 @@ class AortaWorkflowSimulateFlow3DBase(AortaWorkflowSimulateFlowBase):
         start_s = AortaProcessFlow.beat_start_s(inflow_series, inflow_interval_s)
         ports = geometry["ports"]
         outlets = [name for name, port in ports.items() if port["role"] == "outlet"]
+        started = time.perf_counter()
         domain = self._prepare_domain(geometry, **domain_options)
+        # Meshing (NS) or nothing (LB, which builds its lattice with the
+        # solver): counted with the setup for end-to-end comparisons.
+        domain_seconds = time.perf_counter() - started
         self._report_progress(0.2, "mesh ready")
 
         wp.init()
+        free_bytes = wp.get_device().free_memory
         started = time.perf_counter()
         stepper, flow_parameters, run_extras = self._build_stepper(
             geometry,
@@ -214,6 +219,7 @@ class AortaWorkflowSimulateFlow3DBase(AortaWorkflowSimulateFlowBase):
                     inflow=(inflow_series, inflow_interval_s, start_s),
                     beats=beats,
                     frame_interval_s=frame_interval_s,
+                    free_bytes=free_bytes,
                 )
         finally:
             stepper.close()
@@ -232,8 +238,10 @@ class AortaWorkflowSimulateFlow3DBase(AortaWorkflowSimulateFlowBase):
                 "frames": len(frames["times_s"]),
                 **self._run_sizes(fluid),
                 "device": wp.get_device().name,
+                "domain_seconds": domain_seconds,
                 "setup_seconds": setup_seconds,
                 "stepping_seconds": float(np.sum(series["step_seconds"])),
+                "peak_gpu_memory_gb": float(np.max(series["gpu_memory_gb"])),
             },
         }
         outlet_distance_mm = cKDTree(
@@ -326,8 +334,15 @@ class AortaWorkflowSimulateFlow3DBase(AortaWorkflowSimulateFlowBase):
         inflow: tuple[np.ndarray, float, float],
         beats: int,
         frame_interval_s: float,
+        free_bytes: int,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
-        """Step the solver; return the per-step series and last-beat frames."""
+        """Step the solver; return the per-step series and last-beat frames.
+
+        ``gpu_memory_gb`` is the device memory in use after each step beyond
+        the *free_bytes* free before the solver was built, in GiB: the
+        solver's footprint, plus that of any other process on the device.
+        """
+        device = wp.get_device()
         dt_s = fluid.dt
         beat_s = 60.0 / flow_parameters.heart_rate_bpm
         count = round(beats * beat_s / dt_s)
@@ -342,6 +357,9 @@ class AortaWorkflowSimulateFlow3DBase(AortaWorkflowSimulateFlowBase):
 
         root_region = ports["root"]["label_id"]
         root_weights = self._root_pressure_weights(fluid, domain, ports)
+        # Only the weighted values: a moving wall's solid nodes have none.
+        root_nodes = np.flatnonzero(root_weights)
+        root_weights = root_weights[root_nodes]
 
         stride = max(1, round(frame_interval_s / dt_s))
         last_beat = self._last_beat(times, beat_s)
@@ -357,6 +375,7 @@ class AortaWorkflowSimulateFlow3DBase(AortaWorkflowSimulateFlowBase):
                 for key, (_, kind) in self.STEP_KEYS.items()
             },
             "step_seconds": np.zeros(count),
+            "gpu_memory_gb": np.zeros(count),
         }
         frame_index: list[int] = []
         fields: dict[str, list[np.ndarray]] = {}
@@ -364,13 +383,14 @@ class AortaWorkflowSimulateFlow3DBase(AortaWorkflowSimulateFlowBase):
             tic = time.perf_counter()
             step = stepper.step(float(inlet))
             if not np.isfinite(step["residual"]):
-                raise RuntimeError(f"Linear solve diverged at step {index}: {step}")
+                raise RuntimeError(f"The solver diverged at step {index}: {step}")
             pressure = fluid.pressure()
             series["step_seconds"][index] = time.perf_counter() - tic
+            series["gpu_memory_gb"][index] = (free_bytes - device.free_memory) / 2**30
             for key, (step_key, _) in self.STEP_KEYS.items():
                 series[key][index] = step[step_key]
             series["root_flow_m3_s"][index] = -step["flows_m3_s"][root_region]
-            series["root_pressure_pa"][index] = root_weights @ pressure
+            series["root_pressure_pa"][index] = root_weights @ pressure[root_nodes]
             for name in outlets:
                 region = ports[name]["label_id"]
                 series["outlet_flow_m3_s"][name][index] = step["flows_m3_s"][region]

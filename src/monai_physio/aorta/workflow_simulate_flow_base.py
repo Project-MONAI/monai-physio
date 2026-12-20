@@ -242,11 +242,13 @@ class AortaWorkflowSimulateFlowBase(MONAIPhysioBase):
         dt_s: float,
         calibrate: bool,
         wall_compliance_m3_pa: float = 0.0,
+        substeps: int = 1,
     ) -> AortaFlowParameters:
         """Return :attr:`flow_parameters`, calibrated to this inflow if *calibrate*.
 
         See :meth:`AortaProcessFlow.calibrated`; *wall_compliance_m3_pa* is
-        the compliance of an elastic aorta in front of the outlets.
+        the compliance of an elastic aorta in front of the outlets and
+        *substeps* the outlet steps per time step.
         """
         flow_parameters = self.flow_parameters
         if calibrate:
@@ -256,6 +258,7 @@ class AortaWorkflowSimulateFlowBase(MONAIPhysioBase):
                 interval_s,
                 dt_s,
                 wall_compliance_m3_pa=wall_compliance_m3_pa,
+                substeps=substeps,
             )
         self.log_info(
             "Input patient pressure %.0f/%.0f mmHg (mean %.1f); outlets %s: "

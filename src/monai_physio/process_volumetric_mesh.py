@@ -815,13 +815,16 @@ class ProcessVolumetricMesh(MONAIPhysioBase):
         inside = self._kernels.points_inside_surface(
             surface_mesh, np.asarray(tetrahedra.points)
         )
-        kept = inside[tetrahedra.cells.reshape(-1, 5)[:, 1:]].any(axis=1)
+        cells = np.asarray(tetrahedra.cells, dtype=np.intp).reshape(-1, 5)[:, 1:]
+        kept = np.asarray(inside[cells].any(axis=1), dtype=bool)
         crinkled = tetrahedra.copy(deep=False)
         scalars = crinkled.active_scalars_info
         crinkled.cell_data["cell_ids"] = np.arange(tetrahedra.n_cells, dtype=np.int64)
         relaxed = cast(
             pv.UnstructuredGrid,
-            crinkled.extract_cells(kept, pass_cell_ids=False, pass_point_ids=False),
+            crinkled.extract_cells(
+                np.flatnonzero(kept).tolist(), pass_cell_ids=False, pass_point_ids=False
+            ),
         )
         if relaxed.n_cells == 0:
             self.log_warning("Trimming against the surface removed every cell")
