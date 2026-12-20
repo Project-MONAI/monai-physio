@@ -19,7 +19,7 @@ import json
 import queue
 import threading
 from collections.abc import Mapping
-from typing import Any, BinaryIO, Optional
+from typing import IO, Any, Optional
 
 import numpy as np
 from numpy.typing import NDArray
@@ -30,7 +30,7 @@ Command = tuple[dict[str, Any], dict[str, NDArray[Any]]]
 
 
 def send_command(
-    stream: BinaryIO,
+    stream: IO[bytes],
     command: str,
     arrays: Optional[Mapping[str, NDArray[Any]]] = None,
     **values: Any,
@@ -63,7 +63,7 @@ def send_command(
 class ProcessControl(MONAIPhysioBase):
     """Read the commands of a pipe on a thread; the viewer takes them each frame."""
 
-    def __init__(self, stream: BinaryIO) -> None:
+    def __init__(self, stream: IO[bytes]) -> None:
         """Start reading.
 
         Args:
@@ -97,9 +97,14 @@ class ProcessControl(MONAIPhysioBase):
                 continue
             self._commands.put((message, arrays))
 
-    @property
-    def ended(self) -> bool:
-        """Whether the pipe was closed; queued commands may remain."""
+    def wait(self, timeout_s: Optional[float] = None) -> bool:
+        """Wait until the other side closes the pipe.
+
+        Returns:
+            Whether it did within ``timeout_s`` seconds (forever when omitted);
+            the commands read are then all ready for :meth:`poll`.
+        """
+        self._thread.join(timeout_s)
         return not self._thread.is_alive()
 
     def poll(self) -> list[Command]:

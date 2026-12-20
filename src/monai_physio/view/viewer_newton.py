@@ -34,6 +34,7 @@ from .process_control import ProcessControl
 from .process_cutting_plane import CuttingTarget, ProcessCuttingPlane
 from .process_usd_source import ProcessUSDSource
 from .viewer_base import ViewerBase
+from .visualize_arrays import VisualizeArrays
 from .visualize_base import VisualizeBase
 from .visualize_flow_usd import VisualizeFlowUSD
 from .visualize_usd import VisualizeUSD
@@ -570,6 +571,17 @@ class ViewerNewton(ViewerBase):
         - ``cut``: ``axis``, ``"x"``, ``"y"`` or ``"z"`` to cut there, or
           ``null`` to stop cutting; optionally ``offset`` [m].
         - ``open``: ``path``, a USD file to show in place of the shown one.
+        - ``surface``: ``name`` and the arrays ``points`` and ``triangles``,
+          optionally the array ``scalars`` and ``colormap``, ``range``,
+          ``color`` and ``opacity``: a surface held in memory, as
+          :meth:`VisualizeArrays.set_surface` takes it. Sending a name again
+          replaces that surface.
+        - ``points``: ``name``, ``radius`` and the array ``points``,
+          optionally the array ``colors`` and ``color``: a point cloud, as
+          :meth:`VisualizeArrays.set_points` takes it.
+        - ``times``: ``seconds``, the frame times of surfaces and point
+          clouds that have several frames.
+        - ``remove``: ``name``, a surface or point cloud to stop drawing.
         - ``close``: close the window.
 
         A command that is unknown or cannot be obeyed is skipped with a
@@ -625,8 +637,49 @@ class ViewerNewton(ViewerBase):
             self.open_usd(ProcessUSDSource(message["path"]))
         elif name == "close":
             self._closed = True
+        elif name in ("surface", "points", "times", "remove"):
+            self._obey_arrays(name, message, arrays)
         else:
             raise ValueError("unknown command")
+
+    def _obey_arrays(
+        self, name: str, message: Mapping[str, Any], arrays: Mapping[str, NDArray[Any]]
+    ) -> None:
+        """Change the layer of surfaces and point clouds held in memory."""
+        layer = next(
+            (layer for layer in self.layers if isinstance(layer, VisualizeArrays)),
+            None,
+        )
+        if layer is None:
+            layer = VisualizeArrays(loop=self.loop)
+            self.layers.append(layer)
+        look = {key: message[key] for key in ("color", "opacity") if key in message}
+        if name == "surface":
+            layer.set_surface(
+                message["name"],
+                arrays["points"],
+                arrays["triangles"],
+                scalars=arrays.get("scalars"),
+                colormap=message.get("colormap", "viridis"),
+                limits=message.get("range"),
+                **look,
+            )
+        elif name == "points":
+            look.pop("opacity", None)
+            layer.set_points(
+                message["name"],
+                arrays["points"],
+                float(message["radius"]),
+                colors=arrays.get("colors"),
+                **look,
+            )
+        elif name == "times":
+            layer.set_times(message["seconds"])
+        else:
+            layer.remove(message["name"])
+        self.set_layers(self.layers)
+        if self.camera_name is None and self.cameras:
+            self.pick_camera(next(iter(self.cameras)))
 
     def pick_camera(self, name: str) -> None:
         """Look through a named viewpoint of the layers."""

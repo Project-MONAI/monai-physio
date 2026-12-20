@@ -15,7 +15,7 @@ from typing import Optional, Union
 
 
 def launch_command(
-    usd: Union[str, Path],
+    usd: Union[str, Path, None] = None,
     *,
     python: Union[str, Path, None] = None,
     opengl: bool = False,
@@ -33,7 +33,8 @@ def launch_command(
     """Return the command line that opens a USD file in the viewer.
 
     Args:
-        usd: USD file to show.
+        usd: USD file to show; may be omitted with ``control``, to show only
+            what is sent to the viewer.
         python: Python with ``monai-physio[view]`` installed; the running one
             when omitted.
         opengl: Use the OpenGL renderer instead of the ray-traced RTX one.
@@ -50,7 +51,9 @@ def launch_command(
         control: Obey the commands written to the viewer's standard input;
             see :mod:`monai_physio.view.process_control`.
     """
-    command = [str(python or sys.executable), "-m", "monai_physio.cli.view", str(usd)]
+    command = [str(python or sys.executable), "-m", "monai_physio.cli.view"]
+    if usd is not None:
+        command.append(str(usd))
     flags = {
         "--opengl": opengl,
         "--play": play,
@@ -75,7 +78,7 @@ def launch_command(
 
 
 def launch(
-    usd: Union[str, Path],
+    usd: Union[str, Path, None] = None,
     *,
     python: Union[str, Path, None] = None,
     opengl: bool = False,
@@ -100,8 +103,11 @@ def launch(
 
     Raises:
         FileNotFoundError: If ``usd`` is not a file.
+        ValueError: If neither ``usd`` nor ``control`` is given.
     """
-    if not Path(usd).is_file():
+    if usd is None and not control:
+        raise ValueError("A USD file is required unless control is given")
+    if usd is not None and not Path(usd).is_file():
         raise FileNotFoundError(usd)
     command = launch_command(
         usd,

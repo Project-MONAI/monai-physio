@@ -73,3 +73,12 @@ def test_launch_starts_the_command_without_waiting(
 def test_launch_refuses_a_missing_file(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError):
         launch(tmp_path / "missing.usd")
+    with pytest.raises(ValueError, match="control"):
+        launch()
+
+
+def test_a_controlled_viewer_needs_no_file() -> None:
+    command = launch_command(control=True)
+    assert command[3:] == ["--control"]
+    args = build_parser().parse_args(command[3:])
+    assert args.usd is None and args.control

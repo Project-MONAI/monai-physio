@@ -27,7 +27,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="View a time-sampled USD file written by MONAI Physio."
     )
-    parser.add_argument("usd", type=Path, help="USD file (.usd, .usda or .usdc)")
+    parser.add_argument(
+        "usd",
+        type=Path,
+        nargs="?",
+        help="USD file (.usd, .usda or .usdc); may be omitted with --control, "
+        "to show only what the other program sends",
+    )
     parser.add_argument(
         "--opengl",
         action="store_true",
@@ -74,7 +80,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--control",
         action="store_true",
         help="Obey the commands another program writes to standard input "
-        "(see monai_physio.view.process_control)",
+        "(see monai_physio.view.process_control); with --screenshot, the image "
+        "is made once that program closes the pipe",
     )
     parser.add_argument(
         "--screenshot",
@@ -115,16 +122,20 @@ def _layers(source: ProcessUSDSource, args: argparse.Namespace) -> list[Visualiz
 
 def main() -> int:
     """Open the viewer, or save one screenshot with ``--screenshot``."""
-    args = build_parser().parse_args()
+    parser = build_parser()
+    args = parser.parse_args()
+    if args.usd is None and not args.control:
+        parser.error("a USD file is required unless --control is given")
     screenshot: Optional[Path] = args.screenshot
 
     try:
         from monai_physio.view.process_usd_source import ProcessUSDSource
         from monai_physio.view.viewer_newton import ViewerNewton
+        from monai_physio.view.visualize_arrays import VisualizeArrays
 
-        source = ProcessUSDSource(args.usd)
+        source = None if args.usd is None else ProcessUSDSource(args.usd)
         viewer = ViewerNewton(
-            _layers(source, args),
+            [VisualizeArrays()] if source is None else _layers(source, args),
             renderer="gl" if args.opengl else "rtx",
             headless=screenshot is not None,
             loop=not args.no_loop,
@@ -144,6 +155,8 @@ def main() -> int:
                 viewer.cutting_plane.enabled = True
             viewer.set_playing(args.play)
             if screenshot is not None:
+                if viewer.control is not None:
+                    viewer.control.wait()
                 # Particles need steps to spread from their seeds.
                 viewer.run(frames=200 if args.flow == "particles" else 2)
                 viewer.screenshot(screenshot)

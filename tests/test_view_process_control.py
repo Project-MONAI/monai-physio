@@ -43,10 +43,7 @@ def test_commands_and_their_arrays_cross_a_pipe() -> None:
     np.testing.assert_array_equal(second[1]["triangles"], triangles)
     assert second[1]["points"].dtype == np.float32
     assert third[0]["command"] == "close"
-    deadline = time.monotonic() + 10.0
-    while not control.ended and time.monotonic() < deadline:
-        time.sleep(0.01)
-    assert control.ended and control.poll() == []
+    assert control.wait(10.0) and control.poll() == []
 
 
 def test_a_line_that_is_not_a_command_is_skipped() -> None:
@@ -119,9 +116,7 @@ def test_the_viewer_obeys_commands(tmp_path: Path) -> None:
         send_command(stream, "close")
         stream.seek(0)
         viewer.control = ProcessControl(stream)
-        deadline = time.monotonic() + 10.0
-        while not viewer.control.ended and time.monotonic() < deadline:
-            time.sleep(0.01)
+        assert viewer.control.wait(10.0)
         viewer.run(frames=50)
         assert viewer.time_s == 2.0 and viewer._closed
     finally:
