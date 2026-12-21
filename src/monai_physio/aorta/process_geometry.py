@@ -253,7 +253,9 @@ class AortaProcessGeometry(MONAIPhysioBase):
             isotropic_spacing_mm=spacing_mm,
             smoothing_iterations=self.SMOOTHING_ITERATIONS,
         )
-        lumen_points = np.asarray(surfaces[self.LUMEN_LABEL].points, dtype=np.float64)
+        # A copy: a view would keep the extracted surface's VTK points array
+        # alive for as long as the surface built from it below.
+        lumen_points = np.array(surfaces[self.LUMEN_LABEL].points, dtype=np.float64)
         lumen_faces = np.asarray(
             surfaces[self.LUMEN_LABEL].regular_faces, dtype=np.int64
         )
