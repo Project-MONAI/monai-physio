@@ -313,6 +313,11 @@ class WarpHyperelasticWall(MONAIPhysioBase):
         factored tangent is reused across solves and refactored at the
         current displacement whenever an iteration fails to halve the
         residual.
+
+        Returns:
+            The Newton ``iterations``, the final relative ``residual``,
+            whether it ``converged`` (met ``tolerance``) and the
+            ``tangent_updates`` (refactorizations).
         """
         if self.factor is None:
             self._refactor(self._tangent(tether=True))
@@ -344,6 +349,7 @@ class WarpHyperelasticWall(MONAIPhysioBase):
         return {
             "iterations": iteration,
             "residual": relative,
+            "converged": relative <= tolerance,
             "tangent_updates": updates,
         }
 

@@ -22,15 +22,23 @@ boundary conditions and units belong to no solver.
 * :class:`WarpFlowBase` - the interface of the Warp flow solvers.
 * :class:`WarpFlowNS` - P2/P1 incompressible Navier-Stokes on tetrahedra,
   with a cuDSS-preconditioned GMRES solve in float32 or float64.
+* :class:`WarpFlowLB` - D3Q19 weakly compressible lattice-Boltzmann flow on
+  the voxels of a closed lumen surface, with interpolated wall bounce-back,
+  an exact-flux inlet and Windkessel outlets advanced every lattice step;
+  with a margin its wall can move, refilling the lattice nodes it uncovers.
 * :class:`WarpCuDssFactor` - sparse direct factorization on the GPU with
   NVIDIA cuDSS.
 * :class:`WarpHyperelasticWall` - prestressed Neo-Hookean vessel wall.
 * :class:`WarpFluidStructureNS` - Dirichlet-Neumann coupling of
   :class:`WarpFlowNS` and the wall with IQN-ILS acceleration.
+* :class:`WarpFluidStructureLB` - the same coupling of :class:`WarpFlowLB`
+  and the wall, loaded by the blood pressure on the moved lumen surface.
 * :class:`VisualizeFlowFieldsBase` - interactive viewer, browser interface
   and movie export of saved flow fields, :class:`VisualizeFlowFieldsNS`
-  for the P2/P1 fields of :class:`WarpFlowNS` runs and
-  :class:`VisualizeFlowFields1DNS` for the 1D centerline fields.
+  for the P2/P1 fields of :class:`WarpFlowNS` runs,
+  :class:`VisualizeFlowFieldsLB` for the lattice fields of
+  :class:`WarpFlowLB` runs and :class:`VisualizeFlowFields1DNS` for the 1D
+  centerline fields.
 
 The aorta classes of the optional ``monai_physio.aorta`` subpackage apply
 these models to an aorta labelmap. They need the ``[aorta]`` extra
@@ -64,15 +72,25 @@ imported from the subpackage, not from ``monai_physio``::
   solver-independent 3D time stepping and summary.
 * :class:`~monai_physio.aorta.AortaWorkflowSimulateFlow3DNS` - rigid-wall 3D
   flow with :class:`WarpFlowNS` in a netgen lumen mesh (Tutorial 20).
+* :class:`~monai_physio.aorta.AortaWorkflowSimulateFlow3DLB` - rigid-wall 3D
+  flow with :class:`WarpFlowLB` on a lattice of the lumen surface, with the
+  outlets calibrated behind the lattice blood's compliance (Tutorial 22).
 * :class:`~monai_physio.aorta.AortaWorkflowSimulateFlowFSINS` - 3D flow
   coupled to a moving Neo-Hookean wall with :class:`WarpFluidStructureNS` in
   conforming netgen lumen and wall meshes, with the outlets calibrated to
   the input pressures behind the wall's own compliance (Tutorial 21).
+* :class:`~monai_physio.aorta.AortaWorkflowSimulateFlowFSILB` - the wall
+  of Tutorial 21 coupled to the lattice of Tutorial 22 with
+  :class:`WarpFluidStructureLB`, the lattice extended outside the lumen
+  surface for the wall to move into (Tutorial 23).
+* :class:`~monai_physio.aorta.AortaWorkflowSimulateFlowFSIBase` - the wall,
+  its compliance and the wall summary the two moving-wall workflows share.
 * :class:`~monai_physio.aorta.AortaVisualizeFlow` - the pressure and flow
   plot, series, run record and summary files of any workflow result, and
   :class:`~monai_physio.aorta.AortaVisualizeFlowNS` the 1D centerline files
-  and the 3D fields :class:`VisualizeFlowFieldsNS` reads. The workflows
-  write no files.
+  and the 3D fields :class:`VisualizeFlowFieldsNS` reads, and
+  :class:`~monai_physio.aorta.AortaVisualizeFlowLB` the lattice fields
+  :class:`VisualizeFlowFieldsLB` reads. The workflows write no files.
 
 Each workflow's ``process`` returns a dict with ``"geometry"``,
 ``"flow_parameters"``, ``"series"`` (one value per time sample, including
@@ -84,7 +102,9 @@ centerline; the 3D and FSI results add ``"mesh"`` (the
 :meth:`~monai_physio.aorta.AortaProcessGeometry.fsi_mesh` keys), ``"frames"`` (the last beat's
 saved fields) and ``"run"`` (solver settings and timings). The 3D and FSI
 workflows also accept a ``mesh`` with those keys in place of meshing the
-geometry.
+geometry. The lattice-Boltzmann result holds ``"lattice"`` (the lumen surface
+and the lattice's ``origin_m``, ``spacing_m`` and fluid ``nodes``) in place
+of ``"mesh"``.
 
 The pressure preconditioner loads the NVIDIA cuDSS library at run time.
 Install the cuDSS wheel for the CUDA version of your PyTorch, as
@@ -107,6 +127,9 @@ Module Reference
 .. autoclass:: WarpFlowNS
    :members:
 
+.. autoclass:: WarpFlowLB
+   :members:
+
 .. autoclass:: WarpCuDssFactor
    :members:
 
@@ -116,10 +139,16 @@ Module Reference
 .. autoclass:: WarpFluidStructureNS
    :members:
 
+.. autoclass:: WarpFluidStructureLB
+   :members:
+
 .. autoclass:: VisualizeFlowFieldsBase
    :members:
 
 .. autoclass:: VisualizeFlowFieldsNS
+   :members:
+
+.. autoclass:: VisualizeFlowFieldsLB
    :members:
 
 .. autoclass:: VisualizeFlowFields1DNS
@@ -156,11 +185,23 @@ Requires the ``[aorta]`` extra (``monai-physio[aorta]``).
 .. autoclass:: AortaWorkflowSimulateFlow3DNS
    :members:
 
+.. autoclass:: AortaWorkflowSimulateFlow3DLB
+   :members:
+
+.. autoclass:: AortaWorkflowSimulateFlowFSIBase
+   :members:
+
 .. autoclass:: AortaWorkflowSimulateFlowFSINS
+   :members:
+
+.. autoclass:: AortaWorkflowSimulateFlowFSILB
    :members:
 
 .. autoclass:: AortaVisualizeFlow
    :members:
 
 .. autoclass:: AortaVisualizeFlowNS
+   :members:
+
+.. autoclass:: AortaVisualizeFlowLB
    :members:

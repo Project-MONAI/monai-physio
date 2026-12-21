@@ -243,6 +243,24 @@ second run is cheap and later tutorials pick up earlier results automatically.
        <p>Couple the 3D flow to an elastic aortic wall and measure its bulge, distensibility and pulse-wave speed.</p>
        <span class="mphysio-card__meta">Tutorial 13 output</span>
      </a>
+     <a class="mphysio-card" href="#tutorial-22-3d-rigid-wall-lattice-boltzmann-blood-flow-in-the-tutorial-13-aorta">
+       <span class="mphysio-card__number">22</span>
+       <h2>3D Rigid-Wall Lattice-Boltzmann Blood Flow in the Tutorial 13 Aorta</h2>
+       <p>Repeat the 3D rigid-wall flow with a mesh-free lattice-Boltzmann solver and compare it with Tutorial 20.</p>
+       <span class="mphysio-card__meta">Tutorial 13 output</span>
+     </a>
+     <a class="mphysio-card" href="#tutorial-23-3d-lattice-boltzmann-blood-flow-with-a-moving-aortic-wall-in-the-tutorial-13-aorta">
+       <span class="mphysio-card__number">23</span>
+       <h2>3D Lattice-Boltzmann Blood Flow With a Moving Aortic Wall in the Tutorial 13 Aorta</h2>
+       <p>Couple the lattice-Boltzmann blood of Tutorial 22 to the elastic wall of Tutorial 21.</p>
+       <span class="mphysio-card__meta">Tutorial 13 output</span>
+     </a>
+     <a class="mphysio-card" href="#tutorial-24-navier-stokes-against-lattice-boltzmann-in-the-tutorial-13-aorta">
+       <span class="mphysio-card__number">24</span>
+       <h2>Navier-Stokes Against Lattice Boltzmann in the Tutorial 13 Aorta</h2>
+       <p>Compare the two solvers' pressures, flows, fields and wall motion, and measure their speed and memory.</p>
+       <span class="mphysio-card__meta">Tutorials 20-23 output</span>
+     </a>
    </section>
 
 Recommended Run Order
@@ -298,6 +316,12 @@ or physics-informed cardiac motion and stress end-to-end on their own.
     summary with Tutorial 19's when that has run.
 19. **Tutorial 21** - after Tutorial 13, as Tutorial 19; it compares its
     summary with Tutorials 19 and 20 when they have run.
+20. **Tutorial 22** - after Tutorial 13, as Tutorial 19; it compares its
+    summary with Tutorial 20's when that has run.
+21. **Tutorial 23** - after Tutorial 13, as Tutorial 19; it compares its
+    summary with Tutorials 21 and 22 when they have run.
+22. **Tutorial 24** - after Tutorials 20-23, run on the same GPU, whose
+    outputs it compares.
 
 Tutorial 00 (Lung Demo): Predict Lung Motion From a Single Chest CT
 ====================================================================
@@ -2258,6 +2282,221 @@ Adapt to your data
    ``poisson_ratio``, ``wall_thickness_mm``, ``tether_stiffness_pa_m``).
    ``spacing_mm`` sets the mesh size and so the run time, which grows about
    as its inverse cube.
+
+
+Tutorial 22: 3D Rigid-Wall Lattice-Boltzmann Blood Flow in the Tutorial 13 Aorta
+=================================================================================
+
+Script
+   ``tutorials/tutorial_22_simulate_aorta_flow_3d_lb_chest_3d_ct.py``
+
+Workflow
+   :class:`~monai_physio.aorta.AortaWorkflowSimulateFlow3DLB`, which prepares
+   the aorta with :class:`~monai_physio.aorta.AortaProcessGeometry` and
+   solves the flow with :class:`~monai_physio.WarpFlowLB`, with parameters
+   from :class:`~monai_physio.aorta.AortaFlowParameters`;
+   :class:`~monai_physio.VisualizeFlowFieldsLB` renders the result.
+
+Dataset
+   Tutorial 13 output, as Tutorial 19, with its reference LV volume curve
+   when run as a test. Tutorial 20's ``summary.json`` is compared when
+   present.
+
+Requirements
+   ``monai-physio[aorta]`` and a CUDA GPU. About a minute.
+
+What it does
+   Uses the patient inputs, inflow and outlets of Tutorial 20, fills the
+   closed lumen surface with a 1 mm D3Q19 lattice aligned with the CT axes
+   and steps weakly compressible lattice-Boltzmann flow on the GPU for three
+   beats, recording every millisecond. Each lattice link that crosses the
+   surface finds the wall or port triangle it crosses: interpolated
+   bounce-back at the wall, a blunt root profile whose lattice flux is the
+   inflow, and at every outlet a Windkessel advanced every lattice step.
+   The lattice blood is slightly compressible (20 m/s artificial sound
+   speed); the outlet calibration counts its compliance, about 4% of the
+   total, in front of the outlets. It saves the last beat's fields, renders
+   pressure and speed at peak inflow as Tutorial 20 does, records the beat's
+   pressure and speed as movies and prints the differences from Tutorial
+   20. In a reference run the root pressures were within 0.7 mmHg of
+   Tutorial 20's, the flow shares within 0.1 percentage points and the peak
+   arch speed 0.72 against 0.70 m/s. The wall does not move, and time and
+   lattice convergence are not established.
+
+Run
+   .. code-block:: bash
+
+      python tutorials/tutorial_22_simulate_aorta_flow_3d_lb_chest_3d_ct.py
+
+Outputs
+   Under ``tutorials/output/tutorial_22_simulate_aorta_flow_3d_lb_chest_3d_ct/``:
+   a :class:`~monai_physio.VisualizeFlowFieldsLB` results folder
+   (``lattice.npz``, ``time.npz``, ``velocity_m_s.npy``,
+   ``pressure_pa.npy``), ``steps.npz``, ``run.json``, ``summary.json``,
+   ``inflow.json``, ``comparison_ns.json``, ``pressure_flow.png``,
+   ``peak_systole_pressure.png``, ``peak_systole_speed.png``,
+   ``pressure_last_beat.mp4`` and ``velocity_last_beat.mp4``.
+
+Adapt to your data
+   As for Tutorial 19. ``lattice_spacing_mm`` sets the lattice and so the
+   run time, which grows about as its inverse fourth power at a fixed sound
+   speed; ``set_sound_speed_m_s`` trades the Mach number and lattice
+   compliance against the run time.
+
+
+Tutorial 23: 3D Lattice-Boltzmann Blood Flow With a Moving Aortic Wall in the Tutorial 13 Aorta
+================================================================================================
+
+Script
+   ``tutorials/tutorial_23_simulate_aorta_flow_fsi_lb_chest_3d_ct.py``
+
+Workflow
+   :class:`~monai_physio.aorta.AortaWorkflowSimulateFlowFSILB`, which prepares
+   and meshes the aorta and its wall as Tutorial 21 does and couples
+   :class:`~monai_physio.WarpFlowLB` to a
+   :class:`~monai_physio.WarpHyperelasticWall` with
+   :class:`~monai_physio.WarpFluidStructureLB`, with parameters from
+   :class:`~monai_physio.aorta.AortaFlowParameters`;
+   :class:`~monai_physio.VisualizeFlowFieldsLB` renders the result.
+
+Dataset
+   Tutorial 13 output, as Tutorial 19, with its reference LV volume curve
+   when run as a test. Tutorial 21's and 22's ``summary.json`` are compared
+   when present.
+
+Requirements
+   ``monai-physio[aorta]``, a CUDA GPU and NVIDIA cuDSS (for the wall), as
+   Tutorial 21. About 35-45 minutes.
+
+What it does
+   Uses the patient inputs, inflow, geometry, wall and outlet calibration
+   of Tutorial 21, but the blood is the lattice of Tutorial 22: a 1 mm D3Q19
+   lattice inside the lumen surface of the FSI mesh, extended 2 mm outside
+   it so that the wall can move into it. The outlet calibration counts the
+   lattice blood's compliance with the wall's. Every 2.5 ms step moves the
+   lattice's wall once, to where the wall is at the start of the step
+   (lattice nodes that the wall uncovers are filled from their fluid
+   neighbours), then iterates blood and wall to agreement with the
+   interface quasi-Newton method of Tutorial 21: the blood takes the wall
+   velocity, and the wall takes the lattice pressure on its triangles. The
+   lattice blood's compressibility makes the coupling stiffer than the
+   incompressible blood's, so the relaxation is set from the wall over the
+   lattice compliance, and the wall velocity the lattice sees ramps over
+   each step. It saves the last beat's fields, renders pressure and speed
+   at peak inflow on the voxels that stay fluid all beat and the wall
+   displacement on the lumen surface, and prints the differences from
+   Tutorials 21 and 22. In a reference run the root pressure was
+   109.0/78.7 mmHg against Tutorial 21's 109.1/78.6 mmHg, the peak wall
+   displacement 0.50 against 0.51 mm, the lumen compliance 2.48e-9
+   against 2.47e-9 m^3/Pa, and the outlet flow shares agreed within 0.2
+   percentage points; the peak speed away from the outlets was 0.59
+   against 0.51 m/s. The coupling converged at every step, in 4.1
+   iterations on average and at most 6. The lattice blood is weakly
+   compressible and stores up to about 6% of the peak inflow while its
+   pressure rises, so the net flow through the ports does not close at
+   every instant as Tutorial 21's does (over the beat it does); the
+   lattice's own mass balance closes within 2.2e-5. The wall solve takes
+   about 92% of the stepping time (``lattice_seconds`` and
+   ``wall_seconds`` of the series), so the run
+   takes about four fifths as long as Tutorial 21 (34 against 42 minutes
+   on the same GPU). The model has the assumptions of
+   Tutorials 21 and 22, and time and lattice convergence are not
+   established.
+
+Run
+   .. code-block:: bash
+
+      python tutorials/tutorial_23_simulate_aorta_flow_fsi_lb_chest_3d_ct.py
+
+Outputs
+   Under ``tutorials/output/tutorial_23_simulate_aorta_flow_fsi_lb_chest_3d_ct/``:
+   a :class:`~monai_physio.VisualizeFlowFieldsLB` results folder
+   (``lattice.npz``, ``time.npz``, ``velocity_m_s.npy``, ``pressure_pa.npy``,
+   ``fluid_nodes.npy``, ``wall_displacement_m.npy``), ``steps.npz``,
+   ``run.json``, ``summary.json``, ``inflow.json``, ``comparison.json``,
+   ``pressure_flow.png``, ``peak_systole_pressure.png``,
+   ``peak_systole_speed.png``, ``peak_systole_displacement.png``,
+   ``pressure_last_beat.mp4`` and ``velocity_last_beat.mp4``.
+
+Adapt to your data
+   As for Tutorials 21 and 22. ``set_margin_mm`` must exceed the largest
+   wall displacement; the run stops with an error if the wall moves
+   farther.
+
+
+Tutorial 24: Navier-Stokes Against Lattice Boltzmann in the Tutorial 13 Aorta
+=============================================================================
+
+Script
+   ``tutorials/tutorial_24_compare_aorta_flow_ns_lb_chest_3d_ct.py``
+
+Workflow
+   Reads the outputs of Tutorials 20-23 and runs
+   :class:`~monai_physio.aorta.AortaWorkflowSimulateFlow3DLB` on coarser
+   lattices; :meth:`~monai_physio.aorta.AortaVisualizeFlow.save_overlay_plot`
+   overlays the pressures and flows.
+
+Dataset
+   The outputs of Tutorials 20, 21, 22 and 23, and Tutorial 13's aorta.
+
+Requirements
+   ``monai-physio[aorta]`` and a CUDA GPU. Run Tutorials 20-23 and this one
+   on the same GPU with nothing else running on it, so that their timings
+   compare. A few minutes.
+
+What it does
+   Compares each NS model with its LB counterpart (rigid: Tutorials 20 and
+   22; moving wall: 21 and 23): the last beat's root and outlet pressures
+   and outlet flows, pressure and speed along the centerline at peak
+   inflow, and the wall motion; the volume balance of every model; and
+   each solver's mesh, setup and stepping time, wall-clock per step, per
+   simulated millisecond and per beat (over the last beat, after two beats
+   of warm-up) and the GPU memory it held. The LB-over-NS speedup is
+   reported at the tutorial defaults and, for the rigid pair, at matched
+   agreement: the coarsest LB lattice whose root pressures and flow shares
+   reproduce Tutorial 20's NS result within 1 mmHg and 1 percentage point.
+   NS is the reference of the differences, but neither solver is
+   converged, so matched agreement is not matched accuracy. In a
+   reference run on an NVIDIA RTX PRO 6000 Blackwell (Max-Q workstation
+   edition), with rigid walls the LB root pressures were within 0.7 mmHg of
+   the NS ones (1.3 mmHg RMS over the beat) and the flow shares within 0.1
+   percentage points; with moving walls they were within 0.2 mmHg (0.6
+   mmHg RMS) and 0.2 percentage points, and the wall displacement at peak
+   inflow within 4.7% RMS. Every model's beat volume balance closed within
+   0.14%. Per simulated beat, rigid NS took 12.0 s and LB 5.3 s (2.3 times
+   faster), or 2.5 s on the 1.25 mm lattice that agrees with NS within the
+   tolerances (4.7 times); end to end, with NS meshing, the rigid runs took
+   52 s and 16 s (3.2 times). With moving walls NS took 786 s and LB 706 s
+   per beat (1.1 times; 1.2 times end to end), because the wall solve that
+   both share takes 91% of the LB time. The rigid solvers held 4.3 and
+   0.13 GB of GPU memory, the moving-wall ones 21.1 and 12.0 GB.
+
+   At matched accuracy the comparison changes. A rigid-wall refinement
+   study on this aorta (``experiments/BloodFlow-3D-NS-LB-Refinement``: NS
+   elements of 7 to 1 mm with the time step refined with them, LB lattices
+   of 2 to 0.5 mm) measured the errors in systolic pressure, pulse pressure
+   and the largest root-to-distal drop against the NS solution extrapolated
+   to zero element size and time step. For errors up to 2 mmHg, LB took
+   1.7 s per beat on a 1.5 mm lattice and NS 2.4 s on a 6 mm mesh. At
+   1 mmHg, LB took 5.3 s and NS 4.0 s. At 0.5 mmHg, LB took 70.6 s and NS
+   12.0 s. The tested lattices did not reach 0.25 mmHg: at the default
+   20 m/s sound speed the LB solution extrapolates to about 0.4 mmHg from
+   the NS limit. At each target LB held 8 to 17 times less GPU memory.
+
+Run
+   .. code-block:: bash
+
+      python tutorials/tutorial_24_compare_aorta_flow_ns_lb_chest_3d_ct.py
+
+Outputs
+   Under ``tutorials/output/tutorial_24_compare_aorta_flow_ns_lb_chest_3d_ct/``:
+   ``summary.json``, ``comparison_rigid.png``, ``comparison_fsi.png``,
+   ``centerline_peak_systole.png``, ``wall_displacement.png`` and
+   ``speed.png``.
+
+Adapt to your data
+   Run Tutorials 20-23 on your data first. ``MATCH_TOLERANCES`` and
+   ``LATTICE_LADDER_MM`` set the matched-agreement search.
 
 
 Where to Go Next

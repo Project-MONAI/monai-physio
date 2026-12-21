@@ -125,7 +125,7 @@ class AortaProcessFlow(MONAIPhysioBase):
             if run and loss[run].sum() < minimum:
                 loss[run] = 0.0
             run = []
-        return loss * 1e-6 / interval_s
+        return np.asarray(loss * 1e-6 / interval_s)
 
     @staticmethod
     def lv_inflow(
@@ -308,6 +308,7 @@ class AortaProcessFlow(MONAIPhysioBase):
         interval_s: float,
         dt_s: float = 0.001,
         wall_compliance_m3_pa: float = 0.0,
+        substeps: int = 1,
     ) -> AortaFlowParameters:
         """Return a copy whose outlets reproduce the input pressures.
 
@@ -315,7 +316,11 @@ class AortaProcessFlow(MONAIPhysioBase):
         they split from (:meth:`Windkessel.from_total` with fraction one and
         ``proximal_fraction``), fed by the smoothed periodic inflow
         (:meth:`ProcessFlowBoundaries.inlet_flow` with ``inflow_smoothing_s``)
-        and stepped like the workflows' outlets.  An elastic aorta adds its
+        and stepped like the workflows' outlets: each step of about *dt_s* is
+        *substeps* backward-Euler steps, over which the inflow ramps linearly
+        from the previous step's value to this step's, as
+        :class:`WarpFlowLB` steps its outlets every lattice step; the root
+        pressure is taken at the end of each step.  An elastic aorta adds its
         own compliance ``C_w`` in front of them: the root pressure ``P`` then
         obeys ``C_w dP/dt = Q_in - Q_out`` with ``P`` the Windkessel pressure
         of the outflow ``Q_out`` (stepped implicitly in ``Q_out``, as the flow
@@ -356,9 +361,12 @@ class AortaProcessFlow(MONAIPhysioBase):
             interval_fluxes_m3_s: Mean inflow of each frame interval in
                 m^3/s, for example from :meth:`lv_inflow`.
             interval_s: Duration of each frame interval in seconds.
-            dt_s: Approximate backward-Euler time step of the model.
+            dt_s: Approximate time step of the model.
             wall_compliance_m3_pa: Compliance ``dV/dP`` of the aortic wall
                 in front of the outlets; 0 for a rigid aorta.
+            substeps: Backward-Euler steps per time step (default 1, as the
+                Navier-Stokes workflows step their outlets); the lattice
+                steps of :class:`WarpFlowLB` for the lattice-Boltzmann ones.
 
         Returns:
             A copy of *flow_parameters* with ``total_resistance_pa_s_m3``,
@@ -367,11 +375,14 @@ class AortaProcessFlow(MONAIPhysioBase):
         Raises:
             ValueError: If the input pressures do not satisfy
                 ``0 < diastolic < systolic``, if the inflow has no ejection,
-                or if no outlet resistance and compliance give the input
-                pressures, as when the wall alone is too compliant.
+                if *substeps* is below 1, or if no outlet resistance and
+                compliance give the input pressures, as when the wall alone
+                is too compliant.
         """
         mmhg_pa = ProcessFlowBoundaries.MMHG_PA
         self.check_input_pressures(flow_parameters)
+        if substeps < 1:
+            raise ValueError(f"substeps must be at least 1, not {substeps}")
         systolic = flow_parameters.systolic_pressure_mmhg
         diastolic = flow_parameters.diastolic_pressure_mmhg
         fluxes = np.asarray(interval_fluxes_m3_s, dtype=np.float64)
@@ -396,7 +407,9 @@ class AortaProcessFlow(MONAIPhysioBase):
                 total_resistance_pa_s_m3=float(np.exp(log_r)),
                 total_compliance_m3_pa=float(np.exp(log_c)),
             )
-            return self._periodic_pressure(trial, flow, step_s, wall_compliance_m3_pa)
+            return self._periodic_pressure(
+                trial, flow, step_s, wall_compliance_m3_pa, substeps
+            )
 
         def error_mmhg(log_rc: np.ndarray) -> np.ndarray:
             pressure = periodic(float(log_rc[0]), float(log_rc[1]))[0] / mmhg_pa
@@ -462,39 +475,68 @@ class AortaProcessFlow(MONAIPhysioBase):
         flow_m3_s: np.ndarray,
         dt_s: float,
         wall_compliance_m3_pa: float = 0.0,
+        substeps: int = 1,
     ) -> tuple[np.ndarray, float]:
         """Return the periodic root pressure of the whole-body model.
 
-        *flow_m3_s* holds one period of inflow at steps of *dt_s*; see
-        :meth:`calibrated` for the model.  Its state, the root and capacitor
-        pressures, at the end of the period is affine in the state at its
-        start, so passes from three starts give the start that repeats, and a
-        fourth pass from it gives the periodic pressure.
+        *flow_m3_s* holds one period of inflow at steps of *dt_s*, the inflow
+        before the first step being the last, which the period repeats; see
+        :meth:`calibrated` for the model and *substeps*.  The model is linear
+        in its state, the root and capacitor pressures, and in the inflow, so
+        a step of *substeps* backward-Euler steps is composed once, from its
+        responses to unit states and inflows.  The state at the end of the
+        period is then affine in the state at its start, so passes from three
+        starts give the start that repeats, and a fourth pass from it gives
+        the periodic pressure.
 
         Returns:
-            Root pressure at every step in Pa and the periodic capacitor
-            pressure at the start of the period.
+            Root pressure at the end of every step in Pa and the periodic
+            capacitor pressure at the start of the period.
         """
+        lattice_dt_s = dt_s / substeps
+        ramp = np.arange(1, substeps + 1) / substeps
 
-        def run(start_pa: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        def substepped(state: np.ndarray, previous: float, inflow: float) -> np.ndarray:
             windkessel = Windkessel.from_total(
                 1.0,
                 flow_parameters.total_resistance_pa_s_m3,
                 flow_parameters.total_compliance_m3_pa,
                 flow_parameters.proximal_fraction,
-                float(start_pa[1]),
+                float(state[1]),
             )
-            root = float(start_pa[0])
-            pressure = []
-            for inflow in flow_m3_s:
-                outflow = float(inflow)
+            root = float(state[0])
+            for weight in ramp:
+                outflow = float((1 - weight) * previous + weight * inflow)
                 if wall_compliance_m3_pa > 0:
-                    resistance, offset = windkessel.implicit(dt_s)
-                    rate = dt_s / wall_compliance_m3_pa
+                    resistance, offset = windkessel.implicit(lattice_dt_s)
+                    rate = lattice_dt_s / wall_compliance_m3_pa
                     outflow = (root + rate * outflow - offset) / (resistance + rate)
-                root = windkessel.advance(outflow, dt_s)
+                root = windkessel.advance(outflow, lattice_dt_s)
+            return np.array([root, windkessel.pressure])
+
+        # One step: state' = transition @ state + gains @ (previous, inflow).
+        transition = np.column_stack([substepped(unit, 0.0, 0.0) for unit in np.eye(2)])
+        gains = np.column_stack([substepped(np.zeros(2), *unit) for unit in np.eye(2)])
+        flow = np.asarray(flow_m3_s, dtype=np.float64)
+        drive = gains @ np.vstack([np.roll(flow, 1), flow])
+
+        (root_root, root_capacitor), (capacitor_root, capacitor_capacitor) = (
+            transition.tolist()
+        )
+        root_drive, capacitor_drive = drive.tolist()
+
+        def run(start_pa: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+            root, capacitor = float(start_pa[0]), float(start_pa[1])
+            pressure = []
+            for into_root, into_capacitor in zip(root_drive, capacitor_drive):
+                root, capacitor = (
+                    root_root * root + root_capacitor * capacitor + into_root,
+                    capacitor_root * root
+                    + capacitor_capacitor * capacitor
+                    + into_capacitor,
+                )
                 pressure.append(root)
-            return np.asarray(pressure), np.array([root, windkessel.pressure])
+            return np.asarray(pressure), np.array([root, capacitor])
 
         end_from_zero = run(np.zeros(2))[1]
         response = np.column_stack([run(unit)[1] - end_from_zero for unit in np.eye(2)])

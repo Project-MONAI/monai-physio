@@ -239,6 +239,7 @@ Each subdirectory represents a different experimental domain:
 - `BloodFlow-1D-Rigid-Warp/` - 1D pressure and mean velocity in the rigid Tutorial 13 aorta; `aorta_lumen.py` prepares the lumen shared with the 3D rigid experiment, and `prepare.py` writes the left-ventricle inflow `waveform.npz` used by all three
 - `BloodFlow-3D-Rigid-Warp/` - 3D Navier-Stokes flow in the same rigid lumen with Windkessel outlets
 - `BloodFlow-3D-FSI-Simpleware-Warp/` - Two-way fluid-structure interaction with a compliant aortic wall
+- `BloodFlow-3D-NS-LB-Refinement/` - Refinement study of the rigid NS and lattice-Boltzmann solvers on the Tutorial 24 aorta: run time and GPU memory to reach a target error against an extrapolated NS reference
 
 Each has `prepare.py`, `run.py`, `view.py`, a README with results and a
 `test_*.py` that checks its outputs (`--run-gpu` for the GPU checks). Run

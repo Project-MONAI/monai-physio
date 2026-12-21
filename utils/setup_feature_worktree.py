@@ -453,7 +453,8 @@ def install_dependencies(
         run(
             uv_pip_install
             + [
-                "torch",
+                # pyproject.toml's cap: torch-geometric does not support 2.16.
+                "torch<2.16",
                 "torchvision",
                 "--index-url",
                 "https://download.pytorch.org/whl/cu130",

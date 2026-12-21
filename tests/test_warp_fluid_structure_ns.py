@@ -1,7 +1,7 @@
 """Quasi-Newton update and coupled straight-tube checks of WarpFluidStructureNS."""
 
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Optional
 
 import numpy as np
 import pytest
@@ -109,10 +109,14 @@ class ScriptedSolvers:
     interface nodes to the guess (the wall velocity times dt) plus the next
     scripted residual in every component, and records that guess. Each fluid
     step raises the outlet pressure by 1 Pa, as a stand-in for its state.
+    Each wall solve reports the next of *wall_converged* (default: all).
     """
 
-    def __init__(self, residuals: list[float]) -> None:
+    def __init__(
+        self, residuals: list[float], wall_converged: Optional[list[bool]] = None
+    ) -> None:
         self.residuals = list(residuals)
+        self.wall_converged = list(wall_converged or [True] * len(residuals))
         self.guesses: list[np.ndarray] = []
         self.dt = 1.0
         self.outlets = {1: Windkessel(0.0, 1.0, 1.0, 100.0)}
@@ -142,11 +146,53 @@ class ScriptedSolvers:
         guess = self.velocity * self.dt
         self.guesses.append(guess)
         self.value = guess + self.residuals.pop(0)
-        return {"iterations": 1, "tangent_updates": 0}
+        converged = self.wall_converged.pop(0)
+        return {
+            "iterations": 1,
+            "residual": 0.0 if converged else 1e-3,
+            "converged": converged,
+            "tangent_updates": 0,
+        }
 
     def displacement(self) -> np.ndarray:
         """Current interface displacement."""
         return self.value
+
+
+def scripted_coupling(
+    solvers: ScriptedSolvers, tolerance: float, monkeypatch: pytest.MonkeyPatch
+) -> WarpFluidStructureNS:
+    """Return a coupling of *solvers* at rest, capped at 3 iterations."""
+    coupled = WarpFluidStructureNS.__new__(WarpFluidStructureNS)
+    coupled.fluid = coupled.wall = solvers  # type: ignore[assignment]
+    coupled.relaxation, coupled.filter_tolerance, coupled.reuse = 0.1, 1e-2, 2
+    coupled.tolerance, coupled.absolute_tolerance = 0.0, tolerance
+    coupled.max_iterations = 3
+    coupled.columns, coupled.step_count = [], 0
+    coupled.device = "cpu"
+    coupled.interface = np.arange(4)
+    coupled.mesh_displacement = coupled.previous = np.zeros((4, 3))
+    coupled.volume = 0.0
+    monkeypatch.setattr(coupled, "extend", lambda displacement: np.zeros((4, 3)))
+    return coupled
+
+
+def test_step_converges_only_with_the_wall_in_equilibrium(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An interface that agrees does not converge a step whose wall did not.
+
+    Every iterate meets the 1 mm interface tolerance; the first wall solve
+    stops above its tolerance, so the step iterates once more.
+    """
+    solvers = ScriptedSolvers([1e-5, 1e-5], wall_converged=[False, True])
+    result = scripted_coupling(solvers, 1e-3, monkeypatch).step(0.0)
+    assert result["coupling_iterations"] == 2 and result["converged"]
+    assert result["wall_residual"] == 0.0
+    solvers = ScriptedSolvers([1e-5] * 4, wall_converged=[False] * 4)
+    result = scripted_coupling(solvers, 1e-3, monkeypatch).step(0.0)
+    assert result["coupling_iterations"] == 4 and not result["converged"]
+    assert result["wall_residual"] == 1e-3
 
 
 def test_capped_step_keeps_best_iterate_and_drops_all_columns(
@@ -159,22 +205,13 @@ def test_capped_step_keeps_best_iterate_and_drops_all_columns(
     so the next step starts without reused columns.
     """
     solvers = ScriptedSolvers([1e-3, 1e-5, 1e-2, 1e-4])
-    coupled = WarpFluidStructureNS.__new__(WarpFluidStructureNS)
-    coupled.fluid = coupled.wall = solvers  # type: ignore[assignment]
-    coupled.relaxation, coupled.filter_tolerance, coupled.reuse = 0.1, 1e-2, 2
-    coupled.tolerance = coupled.absolute_tolerance = 0.0
-    coupled.max_iterations = 3
+    coupled = scripted_coupling(solvers, 0.0, monkeypatch)
     earlier = (
         torch.full((12,), 0.5, dtype=torch.float64),
         torch.linspace(0.0, 1.0, 12, dtype=torch.float64),
         0,
     )
-    coupled.columns, coupled.step_count = [earlier], 0
-    coupled.device = "cpu"
-    coupled.interface = np.arange(4)
-    coupled.mesh_displacement = coupled.previous = np.zeros((4, 3))
-    coupled.volume = 0.0
-    monkeypatch.setattr(coupled, "extend", lambda displacement: np.zeros((4, 3)))
+    coupled.columns = [earlier]
     result = coupled.step(0.0)
     assert result["coupling_iterations"] == 4 and not result["converged"]
     np.testing.assert_array_equal(solvers.guesses[3], solvers.guesses[1])
