@@ -33,8 +33,8 @@ Flags compose. A typical local GPU profile is:
 
 ``--run-all`` is a convenience flag that turns on every ``--run-*`` bucket at
 once and implies ``--require-tutorial-data``, so a missing dataset fails the
-run instead of skipping its tests. The self-hosted CI GPU runner uses it (after installing CUDA PyTorch,
-``torch-scatter`` and cuDSS, then ``.[dev]``, which includes the ``netgen``
+run instead of skipping its tests. The self-hosted CI GPU runner uses it (after installing CUDA PyTorch
+and cuDSS, then ``.[dev]``, which includes the ``netgen``
 and ``aorta`` extras):
 
 .. code-block:: bash
@@ -120,7 +120,7 @@ Continuous Integration
 ======================
 
 CI runs the fast subset by default. The self-hosted GPU runner installs CUDA
-PyTorch, ``torch-scatter`` and cuDSS, then ``.[dev]`` (which includes the
+PyTorch and cuDSS, then ``.[dev]`` (which includes the
 ``netgen`` and ``aorta`` extras), and invokes pytest with ``--run-all`` (which
 enables every ``--run-*`` bucket); tests whose host requirements aren't met
 (e.g. a licensed Simpleware install on a runner without one) runtime-skip

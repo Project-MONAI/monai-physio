@@ -73,38 +73,32 @@ actually sees:
 CUDA Version Mismatch
 ---------------------
 
-**Problem**: ``torch.cuda.is_available()`` returning ``False``, an
-``OSError`` or ``ImportError`` from ``torch_scatter``, or runtime messages
-indicating a CUDA library version conflict.
+**Problem**: ``torch.cuda.is_available()`` returning ``False``, or
+runtime messages indicating a CUDA library version conflict.
 
 **Cause**: PyTorch is a CPU-only build or one the driver does not support, or
-``torch-scatter`` or cuDSS was installed for a different PyTorch or CUDA
-version than the installed PyTorch.
+cuDSS was installed for a different CUDA major version than the installed
+PyTorch.
 
 **Solution**: In a fresh virtual environment, install PyTorch for your GPU
-first, then ``torch-scatter`` and cuDSS matching that PyTorch, then MONAI
-Physio, as in :doc:`installation`. For example, with CUDA 12.8 PyTorch 2.11,
-which runs on Turing (compute capability 7.5) through Blackwell GPUs:
+first, then cuDSS matching that PyTorch, then MONAI Physio, as in
+:doc:`installation`. For example, with CUDA 13.2 PyTorch, which runs on Turing
+(compute capability 7.5) through Blackwell GPUs:
 
 .. code-block:: bash
 
-   pip install torch==2.11.0 torchvision --index-url https://download.pytorch.org/whl/cu128
-   pip install torch-scatter --only-binary torch-scatter -f https://data.pyg.org/whl/torch-2.11.0+cu128.html
-   pip install nvidia-cudss-cu12
+   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu132
+   pip install nvidia-cudss-cu13
    pip install monai-physio
 
 To check the result:
 
 .. code-block:: bash
 
-   python -c "import torch, torch_scatter; print(torch.__version__, torch.cuda.is_available())"
+   python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
 
-A version ending in ``+cpu``, ``False``, or an ``OSError`` from
-``torch_scatter`` means PyTorch is not the intended CUDA build or
-``torch-scatter`` does not match it; reinstall both as above. If you built
-``torch-scatter`` from source, rebuild it with ``--no-cache-dir`` as in
-:ref:`building-torch-scatter`, so pip does not reuse a build made for a
-different PyTorch.
+A version ending in ``+cpu`` or ``False`` means PyTorch is not the intended
+CUDA build; reinstall it as above.
 
 To check cuDSS, which prints the library MONAI Physio will load or names the
 wheel to install:

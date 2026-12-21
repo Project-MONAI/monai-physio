@@ -20,7 +20,7 @@ Runs on every push and pull request to main branches. Includes:
     - Manually triggered via workflow_dispatch, OR
     - PR has the `run-gpu-tests` label
   - Requires self-hosted runner with `[self-hosted, Windows, X64, gpu]` labels
-  - Uses PyTorch with CUDA 13.0 support
+  - Uses PyTorch with CUDA 13.2 support
   - Timeout: 30 minutes
 
 - **code-quality**: Static code analysis
@@ -53,7 +53,7 @@ nightly-health badge in the top-level `README.md` resolves.
 ### `nightly-health.yml` - Nightly Full-Suite Health Check
 
 Runs at 07:00 UTC daily, or on manual trigger with a `reason` input. On the
-self-hosted Windows GPU runner it installs CUDA 13 PyTorch, `torch-scatter`
+self-hosted Windows GPU runner it installs CUDA 13.2 PyTorch
 and cuDSS, then `.[dev]`, and runs the entire suite with
 `--run-all`, which enables every opt-in bucket. The run itself is
 `continue-on-error`, so a failing test records a red status rather than
@@ -95,7 +95,7 @@ To run GPU tests, you must either:
 
 GPU tests require self-hosted runners with:
 - Windows OS
-- NVIDIA GPU with CUDA 13.0 support
+- NVIDIA GPU with CUDA 13.2 support
 - Runner labels: `[self-hosted, Windows, X64, gpu]`
 
 **Why are GPU tests disabled by default?**
@@ -112,7 +112,7 @@ GPU tests require self-hosted runners with:
 
 2. **Install NVIDIA Drivers and CUDA**:
    ```powershell
-   # Install or update the NVIDIA display driver and CUDA Toolkit 13.0
+   # Install or update the NVIDIA display driver and CUDA Toolkit 13.2
    # using NVIDIA's Windows installers.
    nvidia-smi
    nvcc --version
@@ -146,7 +146,7 @@ GPU tests require self-hosted runners with:
 
 **Option 3: Run Locally**
 ```bash
-# Install as the self-hosted GPU runner does: CUDA PyTorch, torch-scatter
+# Install as the self-hosted GPU runner does: CUDA PyTorch
 # and cuDSS first (see docs/installation.rst), then the package. PhysicsNeMo
 # is a base dependency, requiring Python 3.11-3.13 (the range it supports).
 pip install -e ".[dev]"
@@ -225,7 +225,7 @@ pytest tests/ -m "unit and not requires_gpu" --cov=monai_physio
 
 ### GPU Tests
 ```bash
-# Install as the self-hosted GPU runner does: CUDA PyTorch, torch-scatter
+# Install as the self-hosted GPU runner does: CUDA PyTorch
 # and cuDSS first (see docs/installation.rst), then the package. PhysicsNeMo
 # is a base dependency, requiring Python 3.11-3.13 (the range it supports).
 pip install -e ".[dev]"

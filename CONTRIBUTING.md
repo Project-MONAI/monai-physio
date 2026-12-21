@@ -35,17 +35,16 @@ Thank you for your interest in contributing to MONAI Physio! This guide will hel
 4. **Install in development mode**:
 
    ```bash
-   pip install torch==2.11.0 torchvision --index-url https://download.pytorch.org/whl/cu128
-   pip install torch-scatter --only-binary torch-scatter -f https://data.pyg.org/whl/torch-2.11.0+cu128.html
-   pip install nvidia-cudss-cu12
+   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu132
+   pip install nvidia-cudss-cu13
    pip install -e ".[dev]"
    ```
 
-   Install PyTorch for your GPU first, then `torch-scatter` (MeshGraphNet) and
-   cuDSS (the Warp flow solvers) for that PyTorch; the full test suite uses
-   all three. The `dev` extra adds the test, lint, and documentation tooling
-   and every optional extra. For other CUDA versions, or when no
-   `torch-scatter` wheel matches your PyTorch, see the
+   Install PyTorch for your GPU (CUDA 13.2) first, then cuDSS (the Warp flow
+   solvers) for that PyTorch; the full test suite uses both. MeshGraphNet needs
+   no `torch-scatter`: monai-physio supplies a pure-PyTorch scatter. The `dev`
+   extra adds the test, lint, and documentation tooling and every optional
+   extra. For other CUDA versions, see the
    [installation guide](https://project-monai.github.io/monai-physio/installation.html).
 
 5. **Install pre-commit hooks**:
