@@ -70,7 +70,7 @@ dependencies = [
   "monai>=1.4.0",
   # Below 2.16 until torch-geometric supports it: torch 2.16 removed
   # torch.jit.script, which torch-geometric 2.8.1 calls on import (2.9 drops
-  # it), and data.pyg.org has no torch-scatter wheels for 2.16 yet.
+  # it).
   "torch>=2.0.0,<2.16",
   "transformers>=4.21.0",
   "totalsegmentator>=2.12.0",
@@ -79,20 +79,16 @@ dependencies = [
 
   # AI surrogates (PhysicsNeMo MeshGraphNet workflows, Tutorial 9).
   #
-  # PhysicsNeMo's MeshGraphNet also needs torch-scatter, which is deliberately
-  # not listed: it is a compiled extension whose wheels
-  # (https://data.pyg.org/whl/) exist only for specific torch/CUDA/Python/
-  # platform combinations, and its source build needs torch already installed
-  # plus nvcc and a C++ toolchain. Listing it would make every install of
-  # monai-physio attempt that build whenever no matching wheel was
-  # preinstalled. The user installs the build matching their torch, as
-  # PhysicsNeMo's own "gnns" extra expects; see the installation guide and
-  # ProcessPhysicsNeMo.import_meshgraphnet, which reports it missing.
+  # PhysicsNeMo's MeshGraphNet calls torch_scatter, a compiled extension with
+  # no wheel for CUDA 13 that monai-physio never builds. It is deliberately not
+  # listed: ProcessPhysicsNeMo.import_meshgraphnet installs the pure-PyTorch
+  # scatter in monai_physio._torch_scatter_compat unless a real, loadable
+  # torch_scatter is already present.
   #
   # Capped below 2.3: nvidia-physicsnemo 2.3 requires torch>=2.13, so with
-  # an older user-installed torch (e.g. 2.11, the newest with torch-scatter
-  # wheels on Windows) pip would replace that torch with a PyPI build -
-  # CPU-only on Windows - instead of choosing 2.2. 2.2 accepts torch>=2.10.
+  # an older user-installed torch (e.g. 2.11) pip would replace that torch with
+  # a PyPI build - CPU-only on Windows - instead of choosing 2.2. 2.2 accepts
+  # torch>=2.10.
   "nvidia-physicsnemo>=2.0.0,<2.3",
   "torch-geometric>=2.5.0",
   # 1.20 is the oldest release whose type hints pass mypy without ignores
