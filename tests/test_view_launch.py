@@ -18,7 +18,7 @@ def test_the_command_line_is_one_the_viewer_parses(tmp_path: Path) -> None:
     command = launch_command(
         usd,
         python="viewer_python",
-        opengl=True,
+        rtx=True,
         camera="front",
         time=0.25,
         play=True,
@@ -32,7 +32,7 @@ def test_the_command_line_is_one_the_viewer_parses(tmp_path: Path) -> None:
     )
     assert command[:3] == ["viewer_python", "-m", "monai_physio.cli.view"]
     args = build_parser().parse_args(command[3:])
-    assert (args.usd, args.opengl, args.camera, args.time) == (usd, True, "front", 0.25)
+    assert (args.usd, args.rtx, args.camera, args.time) == (usd, True, "front", 0.25)
     assert (args.play, args.no_loop, args.cut) == (True, True, "y")
     assert (args.color_by, args.colormap, args.range) == (
         "displacement",

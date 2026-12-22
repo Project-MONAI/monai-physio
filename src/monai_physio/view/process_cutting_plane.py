@@ -161,8 +161,8 @@ class ProcessCuttingPlane(MONAIPhysioBase):
         """Start disabled, facing +X through the origin."""
         super().__init__(class_name=self.__class__.__name__)
         self.enabled = False
-        #: Transparency of the rectangle that marks the plane: 0 is opaque, 1 hides it.
-        self.transparency = 0.5
+        #: Opacity of the rectangle that marks the plane: 0 hides it, 1 is opaque.
+        self.opacity = 0.5
         self.flipped = False
         self.azimuth = 0.0
         self.elevation = 0.0
@@ -381,7 +381,7 @@ class CuttingTarget:
         self.inner.log_arrows(*args, **kwargs)
 
     def draw_plane(self, seeding: bool = False) -> None:
-        """Draw the plane's rectangle, hidden when it is fully transparent.
+        """Draw the plane's rectangle, hidden when its opacity is 0.
 
         Args:
             seeding: Whether a flow field is seeded on the plane, which shows
@@ -394,9 +394,8 @@ class CuttingTarget:
             wp.array(points, dtype=wp.vec3, device=device),
             wp.array(indices, dtype=wp.int32, device=device),
             color=(0.25, 0.6, 1.0),
-            opacity=1.0 - self.plane.transparency,
+            opacity=self.plane.opacity,
             dynamic=True,
-            hidden=self.plane.transparency >= 1.0
-            or not (self.plane.enabled or seeding),
+            hidden=self.plane.opacity <= 0.0 or not (self.plane.enabled or seeding),
             backface_culling=False,
         )

@@ -23,8 +23,10 @@ from numpy.typing import NDArray
 
 from .interactor import TrackballInteractor, view_ray
 from .panels import (
+    APP_NAME,
     Listed,
     about_panel,
+    apply_style,
     cutting_panel,
     scalar_bar,
     scene_panel,
@@ -45,9 +47,6 @@ if find_spec("newton") is None:
         "ViewerNewton needs Newton. Install it with: pip install monai-physio[view]"
     )
 
-#: Title of the window and of its panel.
-APP_NAME = "MONAI-Physio Viewer"
-
 #: ViewerRTX lights added by this module: a hidden carrier mesh instance whose
 #: transform aims its child distant light, and a dome light. Intensities and
 #: angle are those of ViewerRTX's default environment.
@@ -60,7 +59,7 @@ _RTX_DEFAULT_COLOR = (0.7, 0.7, 0.7)
 #: Color of ViewerRTX arrows whose own colors are shown as spheres.
 _RTX_ARROW_COLOR = (0.9, 0.9, 0.9)
 #: Opacity of the USD surfaces while a flow is shown inside them.
-_FLOW_WALL_OPACITY = 0.2
+_FLOW_WALL_OPACITY = 0.3
 
 #: Colormap texture size: height 16 because Newton ignores single-row textures.
 _COLORMAP_ROWS, _COLORMAP_COLUMNS = 16, 256
@@ -439,7 +438,7 @@ class ViewerNewton(ViewerBase):
                 raise ImportError(
                     "The RTX renderer needs ovrtx. Install it with: "
                     "pip install monai-physio[view-rtx], or use the OpenGL "
-                    "renderer (monai-physio-view --opengl)"
+                    "renderer (monai-physio-view without --rtx)"
                 )
             # No Newton lights: this class adds its own, which it can aim.
             self.viewer = newton_viewer.ViewerRTX(
@@ -762,6 +761,9 @@ class ViewerNewton(ViewerBase):
 
         for window in pyglet.app.windows:
             window.set_caption(APP_NAME)
+        from imgui_bundle import imgui
+
+        apply_style(imgui)
         if callable(getattr(gui, "_render_left_panel", None)):
             gui._render_left_panel = self._panel
         else:
@@ -949,7 +951,7 @@ class ViewerNewton(ViewerBase):
 
     def _probe_on_click(self, imgui: Any) -> None:
         """Probe the surface or point under the mouse when it is clicked with
-        Ctrl held.
+        Ctrl held, and select it in the scene panel.
 
         The ray stops at the cutting plane, so a removed part cannot be hit.
         """
@@ -971,6 +973,9 @@ class ViewerNewton(ViewerBase):
             if isinstance(layer, (VisualizeUSD, VisualizeArrays)) and layer.pick(
                 origin, direction, *span
             ):
+                assert layer.probe is not None
+                # The curve is among the controls of the probed surface.
+                self.selection = (self._listed().index(layer), layer.probe[0])
                 return
 
     def _viewport(self, imgui: Any) -> tuple[float, float, float, float]:

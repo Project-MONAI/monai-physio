@@ -10,11 +10,13 @@ import pytest
 from pxr import Sdf, Usd, UsdGeom
 
 from monai_physio.view.panels import (
+    APP_NAME,
     COLORMAPS,
     CREDIT,
     LINKS,
     SENT_DATA,
     about_panel,
+    apply_style,
     cutting_panel,
     scalar_bar,
     scene_panel,
@@ -50,6 +52,15 @@ class _Imgui:
             bit = self.bits.setdefault(name, 1 << len(self.bits))
             return type("Bit", (), {"value": bit})
 
+    class _Style:
+        """Keeps the colors a style is given; other settings are attributes."""
+
+        def __init__(self) -> None:
+            self.colors: dict[int, tuple[float, ...]] = {}
+
+        def set_color_(self, index: int, color: Any) -> None:
+            self.colors[index] = color.values
+
     ImVec2 = ImVec4 = _Vector
 
     def __init__(self, clicked: Any = "", closed: Any = (), **picks: Any) -> None:
@@ -61,11 +72,15 @@ class _Imgui:
         self.closed: tuple[str, ...] = closed
         self.Cond_ = self.TreeNodeFlags_ = self.SliderFlags_ = self._Flag()
         self.ChildFlags_ = self._Flag()
+        self.Col_ = self._Flag()
+        self.style = self._Style()
         self.headers: dict[str, bool] = {}
         self.rows: list[tuple[str, bool]] = []
         self.links: list[tuple[str, str]] = []
         self.pops = 0
         self.children = 0
+        #: Headings of the boxes that group controls.
+        self.headings: list[str] = []
         self.labels: list[str] = []
         self.rectangles = 0
         self.texts: list[str] = []
@@ -136,6 +151,19 @@ class _Imgui:
         return self._widget(label, value)
 
     def separator(self) -> None: ...
+
+    def text_disabled(self, text: str) -> None:
+        self.headings.append(text)
+
+    def get_style(self) -> Any:
+        return self.style
+
+    def push_item_width(self, width: float) -> None: ...
+
+    def pop_item_width(self) -> None: ...
+
+    def get_font_size(self) -> float:
+        return 16.0
 
     def plot_lines(self, label: str, values: Any, **options: Any) -> None:
         self.plots.append((values, options["overlay_text"]))
@@ -357,6 +385,9 @@ def test_the_probe_curve_is_plotted_with_the_shown_frame_marked(
     layer: VisualizeUSD,
 ) -> None:
     """Without a probe the panel says how to set one; with one it plots the field."""
+    imgui = _Imgui()
+    _scene(imgui, layer)
+    assert any("Color by a value" in text for text in imgui.texts)
     layer.set_field("Strain")
     imgui = _Imgui()
     _scene(imgui, layer)
@@ -459,6 +490,7 @@ def test_the_tree_lists_the_flow_field_of_a_file_under_it_and_selects_one_row(
     ]
     # The controls are those of the row that is now selected.
     assert "show" in imgui.labels and "color by" not in imgui.labels
+    flow.set_mode("none")
     imgui = _Imgui()
     scene_panel(imgui, [layer, flow], (1, None))
     assert imgui.rows[-1] == (f"{name} (flow)", True)
@@ -468,10 +500,10 @@ def test_the_tree_lists_the_flow_field_of_a_file_under_it_and_selects_one_row(
 
 def test_the_checkbox_of_a_flow_field_shows_and_hides_it(tmp_path: Path) -> None:
     flow = VisualizeFlowUSD(write_flow_stage(tmp_path / "flow.usda"))
-    _flow(_Imgui(**{"##visible": True}), flow)
-    assert flow.mode == "streamlines"
     _flow(_Imgui(**{"##visible": False}), flow)
     assert flow.mode == "none"
+    _flow(_Imgui(**{"##visible": True}), flow)
+    assert flow.mode == "particles"
 
 
 def test_a_selected_flow_field_offers_the_parameters_of_the_shown_mode(
@@ -479,6 +511,7 @@ def test_a_selected_flow_field_offers_the_parameters_of_the_shown_mode(
 ) -> None:
     """Only the mode is offered while nothing is shown; then its parameters."""
     flow = VisualizeFlowUSD(write_flow_stage(tmp_path / "flow.usda"))
+    flow.set_mode("none")
     imgui = _Imgui()
     _flow(imgui, flow)
     assert _widgets(imgui) == ["show"]
@@ -497,10 +530,12 @@ def test_a_selected_flow_field_offers_the_parameters_of_the_shown_mode(
         40,
         "gray",
     )
-    imgui = _Imgui(show="arrows", seeds="whole lumen")
+    imgui = _Imgui(show="arrows", seeds="cutting plane")
     _flow(imgui, flow)
     assert _widgets(imgui)[2:4] == ["arrows", "length (mm per m/s)"]
-    assert flow.seeding == "whole lumen"
+    # The parameters and the coloring are two boxes, both closed again.
+    assert imgui.headings == ["Flow", "Color"] and imgui.children == 0
+    assert flow.seeding == "cutting plane"
     scale = {"length (mm per m/s)": 20.0, "max speed (m/s)": 3.0}
     _flow(_Imgui(**scale), flow)
     assert flow.arrow_scale_s == pytest.approx(0.02)
@@ -543,20 +578,32 @@ def test_the_cutting_panel_offers_its_controls_whether_or_not_enabled() -> None:
     imgui = _Imgui(**{"offset (m)": 0.0})
     cutting_panel(imgui, plane)
     assert not plane.enabled
-    assert imgui.labels[:3] == ["enabled", "transparency", "offset (m)"]
-    picks = {"enabled": True, "transparency": 0.8, "Y": True, "offset (m)": 0.0}
+    assert imgui.labels[:3] == ["enabled", "opacity", "offset (m)"]
+    picks = {"enabled": True, "opacity": 0.8, "Y": True, "offset (m)": 0.0}
     imgui = _Imgui(flip=True, **picks)
     cutting_panel(imgui, plane)
-    assert (plane.enabled, plane.flipped, plane.transparency) == (True, True, 0.8)
+    assert (plane.enabled, plane.flipped, plane.opacity) == (True, True, 0.8)
     assert plane.azimuth == 90.0
     assert imgui.labels == [
         "enabled",
-        "transparency",
+        "opacity",
         "offset (m)",
         "azimuth",
         "elevation",
         "flip",
     ]
+    assert imgui.headings == ["Display", "Position"] and imgui.children == 0
+
+
+def test_the_style_rounds_the_corners_and_colors_the_controls_with_the_accent() -> None:
+    imgui = _Imgui()
+    apply_style(imgui)
+    settings = vars(imgui.style)
+    assert settings["frame_rounding"] == settings["child_rounding"] == 6.0
+    assert settings["window_border_size"] == 0.0
+    accent = (0.25, 0.6, 1.0, 1.0)
+    assert imgui.style.colors[imgui.Col_.check_mark.value] == accent
+    assert imgui.style.colors[imgui.Col_.slider_grab_active.value] == accent
 
 
 def test_the_view_panel_returns_the_pressed_camera() -> None:
@@ -567,11 +614,13 @@ def test_the_view_panel_returns_the_pressed_camera() -> None:
     assert any("rotate" in text for text in imgui.texts)
 
 
-def test_the_about_panel_credits_the_developers_and_links_to_the_project() -> None:
+def test_the_about_panel_names_the_viewer_its_developer_and_links_to_the_project() -> (
+    None
+):
     imgui = _Imgui()
     about_panel(imgui)
-    assert imgui.texts == [CREDIT]
-    assert "NVIDIA" in CREDIT and "Stephen Aylward" in CREDIT
+    assert imgui.texts == ["MONAI-Physio Viewer", "Developed by NVIDIA"]
+    assert (APP_NAME, CREDIT) == tuple(imgui.texts)
     assert imgui.links == list(LINKS)
     urls = [url for _, url in LINKS]
     assert any(url.endswith("/issues") for url in urls)

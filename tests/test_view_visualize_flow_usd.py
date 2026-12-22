@@ -143,7 +143,9 @@ def test_only_tetrahedra_with_a_vertex_velocity_are_flows(tmp_path: Path) -> Non
 def test_time_axis_speed_range_and_settings(flow: VisualizeFlowUSD) -> None:
     """Frames follow the time samples; the speed range is fixed over them."""
     np.testing.assert_allclose(flow.times, [0.0, 0.1])
-    assert flow.mode == "none" and _draw(flow) == {}
+    assert (flow.mode, flow.seeding) == ("particles", "whole lumen")
+    flow.set_mode("none")
+    assert _draw(flow) == {}
     assert flow.speed_limits() == pytest.approx((0.0, 1.0))
     assert flow.field_limits("speed", np.arange(2)) == flow.speed_limits()
     flow.set_speed_limit(2.0)
@@ -193,11 +195,12 @@ def test_seeds_lie_on_the_plane_or_fill_the_lumen(flow: VisualizeFlowUSD) -> Non
     flow.set_arrows(200, 0.1)
     arrows = _draw(flow)[f"{NAME}/arrows"]
     assert len(arrows["starts"]) == 200
-    assert arrows["starts"][:, 0].std() > 0.1  # No plane yet: the whole lumen.
+    assert arrows["starts"][:, 0].std() > 0.1  # The default: the whole lumen.
     np.testing.assert_allclose(
         arrows["ends"] - arrows["starts"], [[0.05, 0.0, 0.0]] * 200, atol=1e-6
     )
     origin, normal = np.array([0.4, 0.0, 0.0]), np.array([0.6, 0.8, 0.0])
+    flow.set_seeding("cutting plane")
     flow.set_seed_plane(origin, normal)
     starts = _draw(flow)[f"{NAME}/arrows"]["starts"]
     np.testing.assert_allclose((starts - origin) @ normal, 0.0, atol=1e-6)
@@ -220,7 +223,7 @@ def test_seeds_lie_on_the_plane_or_fill_the_lumen(flow: VisualizeFlowUSD) -> Non
 def test_particles_move_a_step_per_draw_and_keep_their_trail(
     flow: VisualizeFlowUSD,
 ) -> None:
-    flow.set_mode("particles")
+    flow.set_seeding("cutting plane")
     flow.set_seed_plane(np.array([0.1, 0.0, 0.0]), np.array([1.0, 0.0, 0.0]))
     flow.set_particles(50, step_s=0.02, trail_length=4, radius_m=0.003)
     flow.particle_life = 10**9  # No particle re-enters at a seed by chance.
@@ -303,7 +306,7 @@ def test_the_viewer_draws_each_flow_mode_inside_the_surface(
     assert surface.shown_opacity() == 1.0
     for mode in ("streamlines", "arrows", "particles"):
         pixels, surface, flow = render(mode)
-        assert surface.shown_opacity() == 0.2
+        assert surface.shown_opacity() == 0.3
         # The plane places the seeds whether or not it cuts the surfaces.
         assert flow.seed_plane is not None
         assert np.abs(pixels - plain).max(axis=2).astype(bool).mean() > 0.01, mode
@@ -319,7 +322,7 @@ def test_the_command_shows_a_flow_or_says_that_the_file_has_none(
 
     path = write_flow_stage(tmp_path / "flow.usda")
     image = tmp_path / "flow.png"
-    arguments = ["--flow", "streamlines", "--opengl", "--screenshot", str(image)]
+    arguments = ["--flow", "streamlines", "--screenshot", str(image)]
     monkeypatch.setattr("sys.argv", ["monai-physio-view", str(path), *arguments])
     assert main() == 0
     assert image.is_file()

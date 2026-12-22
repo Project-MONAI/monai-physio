@@ -3,12 +3,15 @@
 Each function draws with the Dear ImGui module the viewer passes to its UI
 callbacks and changes a visualizer only through its setters, so the
 visualizers stay independent of the window. A panel is a collapsing header;
-the scene and time panels start open, the others closed.
+the scene and time panels start open, the others closed. Related controls of
+a panel are grouped in boxes with a heading, and :func:`apply_style` gives
+the window a flat, rounded look with one accent color.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Optional, Union
 
@@ -47,8 +50,11 @@ _TREE_ROWS = 8
 #: Slowest and fastest playback rate offered, as multiples of the saved motion.
 _RATES = (0.1, 10.0)
 
+#: Title of the window and of its panel, and the first line of the about panel.
+APP_NAME = "MONAI-Physio Viewer"
+
 #: Credit and links of the about panel.
-CREDIT = "Developed by NVIDIA and Stephen Aylward."
+CREDIT = "Developed by NVIDIA"
 LINKS = (
     ("Source code (GitHub)", "https://github.com/Project-MONAI/monai-physio"),
     ("Documentation", "https://project-monai.github.io/monai-physio/"),
@@ -71,6 +77,81 @@ CONTROLS = (
     "Space: put the light at the camera",
     "H: hide or show the panels",
 )
+
+
+#: Accent color of the panels: the blue of the cutting plane's rectangle.
+_ACCENT = (0.25, 0.6, 1.0)
+
+#: Panel colors (red, green, blue, opacity) by Dear ImGui color name: dark
+#: neutral surfaces, lighter the nearer to the user, and the accent on what
+#: can be moved, ticked or pressed.
+_COLORS = {
+    "window_bg": (0.10, 0.11, 0.13, 0.96),
+    "child_bg": (0.15, 0.16, 0.19, 1.0),
+    "popup_bg": (0.15, 0.16, 0.19, 1.0),
+    "border": (1.0, 1.0, 1.0, 0.10),
+    "separator": (1.0, 1.0, 1.0, 0.10),
+    "text": (0.93, 0.94, 0.96, 1.0),
+    "text_disabled": (0.62, 0.65, 0.70, 1.0),
+    "title_bg": (0.10, 0.11, 0.13, 1.0),
+    "title_bg_active": (0.13, 0.14, 0.17, 1.0),
+    "frame_bg": (0.22, 0.24, 0.28, 1.0),
+    "frame_bg_hovered": (0.27, 0.29, 0.34, 1.0),
+    "frame_bg_active": (0.31, 0.34, 0.40, 1.0),
+    "header": (*_ACCENT, 0.30),
+    "header_hovered": (*_ACCENT, 0.45),
+    "header_active": (*_ACCENT, 0.60),
+    "button": (*_ACCENT, 0.30),
+    "button_hovered": (*_ACCENT, 0.50),
+    "button_active": (*_ACCENT, 0.70),
+    "slider_grab": (*_ACCENT, 0.90),
+    "slider_grab_active": (*_ACCENT, 1.0),
+    "check_mark": (*_ACCENT, 1.0),
+    "plot_lines": (*_ACCENT, 1.0),
+    "scrollbar_bg": (0.0, 0.0, 0.0, 0.0),
+    "scrollbar_grab": (1.0, 1.0, 1.0, 0.20),
+}
+
+#: Corner radius [pixels] of the window, boxes, fields and slider grabs.
+_ROUNDING = 6.0
+
+#: Room kept at the right of a box for the labels of its controls, in font
+#: sizes: the longest label, "length (mm per m/s)", fits.
+_LABEL_ROOM = 10.0
+
+
+def apply_style(imgui: Any) -> None:
+    """Give the viewer's windows a flat, rounded look with one accent color.
+
+    Sets the corner radii, the padding and spacing, the border widths and the
+    colors of the current Dear ImGui style. Call once, after the window exists.
+    """
+    style = imgui.get_style()
+    for name in ("window", "child", "frame", "grab", "popup", "scrollbar"):
+        setattr(style, f"{name}_rounding", _ROUNDING)
+    style.window_padding = imgui.ImVec2(12.0, 12.0)
+    style.frame_padding = imgui.ImVec2(8.0, 5.0)
+    style.item_spacing = imgui.ImVec2(8.0, 7.0)
+    style.window_border_size = 0.0
+    style.frame_border_size = 0.0
+    style.child_border_size = 1.0
+    for name, color in _COLORS.items():
+        style.set_color_(getattr(imgui.Col_, name).value, imgui.ImVec4(*color))
+
+
+@contextmanager
+def _box(imgui: Any, title: str) -> Iterator[None]:
+    """Draw what follows in a bordered box, as tall as its content, under a
+    dimmed heading; its controls leave room at the right for their labels."""
+    flags = imgui.ChildFlags_.borders.value | imgui.ChildFlags_.auto_resize_y.value
+    imgui.begin_child(title, imgui.ImVec2(0.0, 0.0), flags)
+    imgui.push_item_width(-_LABEL_ROOM * imgui.get_font_size())
+    try:
+        imgui.text_disabled(title)
+        yield
+    finally:
+        imgui.pop_item_width()
+        imgui.end_child()
 
 
 def _header(imgui: Any, title: str, opened: bool) -> bool:
@@ -157,16 +238,19 @@ def scene_panel(
             # The selected item may have been removed since the last frame.
             if surface is not None and surface not in layer.names():
                 return (selection[0], None)
-            _sent_controls(imgui, layer, surface)
+            with _box(imgui, "Appearance"):
+                _sent_controls(imgui, layer, surface)
             return selection
-        _color_controls(imgui, layer, surface)
-        changed, opacity = imgui.slider_float(
-            "opacity", layer.shown_opacity(surface), 0.0, 1.0
-        )
-        if changed:
-            layer.set_opacity(opacity, surface)
+        with _box(imgui, "Color"):
+            _color_controls(imgui, layer, surface)
+            changed, opacity = imgui.slider_float(
+                "opacity", layer.shown_opacity(surface), 0.0, 1.0
+            )
+            if changed:
+                layer.set_opacity(opacity, surface)
         if layer.moves():
-            _motion_controls(imgui, layer)
+            with _box(imgui, "Motion"):
+                _motion_controls(imgui, layer)
     finally:
         imgui.pop_id()
     return selection
@@ -207,11 +291,10 @@ def _tree_row(
 
 def _flow_row(imgui: Any, layer: VisualizeFlowUSD, flags: int) -> bool:
     """Draw the checkbox and the tree row of a flow field; return whether
-    the row was clicked. Checking the box shows the first way of drawing a
-    flow."""
+    the row was clicked. Checking the box shows particles."""
     changed, shown = imgui.checkbox("##visible", layer.mode != "none")
     if changed:
-        layer.set_mode(layer.MODES[1] if shown else "none")
+        layer.set_mode("particles" if shown else "none")
     imgui.same_line()
     label = layer.name.rsplit("/", 1)[-1]
     imgui.tree_node_ex(f"{label} (flow)##flow", flags)
@@ -321,7 +404,8 @@ def _sent_controls(imgui: Any, layer: VisualizeArrays, name: Optional[str]) -> N
 
 
 def _motion_controls(imgui: Any, layer: VisualizeUSD) -> None:
-    imgui.separator()
+    """The reference frame of a moving file, its ghost, the displacement
+    arrows and the amplification of the motion."""
     changed, frame = imgui.slider_int(
         "reference frame", layer.reference_frame, 0, layer.frame_count - 1
     )
@@ -361,6 +445,7 @@ def _color_controls(imgui: Any, layer: VisualizeUSD, surface: Optional[str]) -> 
         layer.set_field(names[picked], surface)
         look = layer.look(surface)
     if look.field == USD_COLOR:
+        imgui.text("Color by a value to plot it over time at a Ctrl+clicked point")
         return
     maps = ["default", *COLORMAPS]
     if look.colormap is not None and look.colormap not in maps:
@@ -424,6 +509,16 @@ def _probe_curve(
 
 
 def _flow_controls(imgui: Any, layer: VisualizeFlowUSD) -> None:
+    """How the velocity field of a flow layer is shown and, while it is
+    shown, how it is colored."""
+    with _box(imgui, "Flow"):
+        _flow_drawing(imgui, layer)
+    if layer.mode != "none":
+        with _box(imgui, "Color"):
+            _flow_color(imgui, layer)
+
+
+def _flow_drawing(imgui: Any, layer: VisualizeFlowUSD) -> None:
     """How the velocity field of a flow layer is shown, and its parameters."""
     modes = list(layer.MODES)
     changed, picked = imgui.combo("show", modes.index(layer.mode), modes)
@@ -463,6 +558,10 @@ def _flow_controls(imgui: Any, layer: VisualizeFlowUSD) -> None:
         )
         if counted or stepped or trailed or sized:
             layer.set_particles(count, 1e-3 * step, trail, 1e-3 * radius)
+
+
+def _flow_color(imgui: Any, layer: VisualizeFlowUSD) -> None:
+    """The speed colormap of a flow layer and the speed at its upper end."""
     maps = list(COLORMAPS)
     if layer.colormap not in maps:
         maps.append(layer.colormap)
@@ -485,37 +584,38 @@ def time_panel(imgui: Any, viewer: ViewerBase, title: str = "Time") -> None:
         return
     imgui.push_id(title)
     try:
-        changed, time_s = imgui.slider_float(
-            "time (s)", viewer.time_s, viewer.start_s, viewer.end_s
-        )
-        if changed:
-            viewer.set_time(time_s)
-        if imgui.button("|<"):
-            viewer.set_time(viewer.start_s)
-        imgui.same_line()
-        if imgui.button("<"):
-            viewer.step_frame(-1)
-        imgui.same_line()
-        if imgui.button("pause" if viewer.playing else "play"):
-            viewer.set_playing(not viewer.playing)
-        imgui.same_line()
-        if imgui.button(">"):
-            viewer.step_frame(1)
-        imgui.same_line()
-        if imgui.button(">|"):
-            viewer.set_time(viewer.end_s)
-        changed, loop = imgui.checkbox("loop", viewer.loop)
-        if changed:
-            viewer.set_loop(loop)
-        changed, rate = imgui.slider_float(
-            "rate (x)",
-            viewer.rate,
-            *_RATES,
-            "%.2f",
-            imgui.SliderFlags_.logarithmic.value,
-        )
-        if changed and rate > 0.0:
-            viewer.set_rate(rate)
+        with _box(imgui, "Playback"):
+            changed, time_s = imgui.slider_float(
+                "time (s)", viewer.time_s, viewer.start_s, viewer.end_s
+            )
+            if changed:
+                viewer.set_time(time_s)
+            if imgui.button("|<"):
+                viewer.set_time(viewer.start_s)
+            imgui.same_line()
+            if imgui.button("<"):
+                viewer.step_frame(-1)
+            imgui.same_line()
+            if imgui.button("pause" if viewer.playing else "play"):
+                viewer.set_playing(not viewer.playing)
+            imgui.same_line()
+            if imgui.button(">"):
+                viewer.step_frame(1)
+            imgui.same_line()
+            if imgui.button(">|"):
+                viewer.set_time(viewer.end_s)
+            changed, loop = imgui.checkbox("loop", viewer.loop)
+            if changed:
+                viewer.set_loop(loop)
+            changed, rate = imgui.slider_float(
+                "rate (x)",
+                viewer.rate,
+                *_RATES,
+                "%.2f",
+                imgui.SliderFlags_.logarithmic.value,
+            )
+            if changed and rate > 0.0:
+                viewer.set_rate(rate)
     finally:
         imgui.pop_id()
 
@@ -523,8 +623,8 @@ def time_panel(imgui: Any, viewer: ViewerBase, title: str = "Time") -> None:
 def cutting_panel(
     imgui: Any, plane: ProcessCuttingPlane, title: str = "Cutting plane"
 ) -> None:
-    """Enable the cutting plane, move, turn and flip it, and set how transparent
-    the rectangle that marks it is (1 hides the rectangle).
+    """Enable the cutting plane, move, turn and flip it, and set the opacity
+    of the rectangle that marks it (0 hides the rectangle).
 
     Every control is offered whether or not the plane is enabled: a plane that
     cuts nothing still places the seeds of a flow field.
@@ -533,22 +633,26 @@ def cutting_panel(
         return
     imgui.push_id(title)
     try:
-        _, plane.enabled = imgui.checkbox("enabled", plane.enabled)
-        _, plane.transparency = imgui.slider_float(
-            "transparency", plane.transparency, 0.0, 1.0
-        )
-        for axis in ("x", "y", "z"):
-            if imgui.button(axis.upper()):
-                plane.set_axis(axis)
-            imgui.same_line()
-        imgui.new_line()
-        reach = plane.radius
-        _, plane.offset = imgui.slider_float("offset (m)", plane.offset, -reach, reach)
-        _, plane.azimuth = imgui.slider_float("azimuth", plane.azimuth, -180.0, 180.0)
-        _, plane.elevation = imgui.slider_float(
-            "elevation", plane.elevation, -90.0, 90.0
-        )
-        _, plane.flipped = imgui.checkbox("flip", plane.flipped)
+        with _box(imgui, "Display"):
+            _, plane.enabled = imgui.checkbox("enabled", plane.enabled)
+            _, plane.opacity = imgui.slider_float("opacity", plane.opacity, 0.0, 1.0)
+        with _box(imgui, "Position"):
+            for axis in ("x", "y", "z"):
+                if imgui.button(axis.upper()):
+                    plane.set_axis(axis)
+                imgui.same_line()
+            imgui.new_line()
+            reach = plane.radius
+            _, plane.offset = imgui.slider_float(
+                "offset (m)", plane.offset, -reach, reach
+            )
+            _, plane.azimuth = imgui.slider_float(
+                "azimuth", plane.azimuth, -180.0, 180.0
+            )
+            _, plane.elevation = imgui.slider_float(
+                "elevation", plane.elevation, -90.0, 90.0
+            )
+            _, plane.flipped = imgui.checkbox("flip", plane.flipped)
     finally:
         imgui.pop_id()
 
@@ -571,19 +675,20 @@ def view_panel(
             label = "Reset Camera" if len(cameras) == 1 else f"Reset Camera: {name}"
             if imgui.button(label):
                 picked = name
-        imgui.separator()
-        for line in CONTROLS:
-            imgui.text(line)
+        with _box(imgui, "Controls"):
+            for line in CONTROLS:
+                imgui.text(line)
         return picked
     finally:
         imgui.pop_id()
 
 
 def about_panel(imgui: Any, title: str = "About") -> None:
-    """Name the developers and link to the source, documentation, issues and
-    discussions of MONAI-Physio."""
+    """Name the viewer and its developer, and link to the source,
+    documentation, issues and discussions of MONAI-Physio."""
     if not _header(imgui, title, False):
         return
+    imgui.text(APP_NAME)
     imgui.text(CREDIT)
     for label, url in LINKS:
         imgui.text_link_open_url(label, url)

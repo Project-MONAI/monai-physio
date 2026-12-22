@@ -301,7 +301,7 @@ def test_a_viewer_process_draws_what_is_sent_to_it(tmp_path: Path) -> None:
     pytest.importorskip("newton")
     image = tmp_path / "view.png"
     command = [
-        *launch_command(control=True, opengl=True),
+        *launch_command(control=True),
         "--screenshot",
         str(image),
     ]

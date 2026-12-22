@@ -299,7 +299,7 @@ def test_rtx_cutting_plane_and_light(tmp_path: Path) -> None:
         viewer.run(frames=3)
         before = np.asarray(viewer.pixels(), dtype=int)
         viewer.cutting_plane.enabled = True
-        viewer.cutting_plane.transparency = 1.0
+        viewer.cutting_plane.opacity = 0.0
         viewer.cutting_plane.set_axis("x")
         viewer.run(frames=3)
         cut = np.asarray(viewer.pixels(), dtype=int)

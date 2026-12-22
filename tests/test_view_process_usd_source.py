@@ -185,9 +185,7 @@ def test_the_command_leaves_no_copy_behind(
     path = tmp_path / "scene.usdc"
     _write(path, 1.0)
     image = tmp_path / "view.png"
-    monkeypatch.setattr(
-        sys, "argv", ["view", str(path), "--opengl", "--screenshot", str(image)]
-    )
+    monkeypatch.setattr(sys, "argv", ["view", str(path), "--screenshot", str(image)])
     assert main() == 0
     assert image.is_file() and not list(copies.iterdir())
     assert np.isfinite(image.stat().st_size)

@@ -142,8 +142,8 @@ class VisualizeFlowUSD(VisualizeBase):
             dtype=wp.int32,
         )
 
-        self.mode = self.MODES[0]
-        self.seeding = self.SEEDINGS[0]
+        self.mode = "particles"
+        self.seeding = "whole lumen"
         self.colormap = self.FIELDS["speed"][1]
         #: Upper end [m/s] of the speed range set by hand; ``None`` uses the
         #: percentile of all frames.

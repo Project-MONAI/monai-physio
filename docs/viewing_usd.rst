@@ -23,7 +23,7 @@ Quick look: monai-physio-view
 =============================
 
 For a quick look at the motion, without installing Omniverse, install the
-``view-rtx`` extra (``pip install "monai-physio[view-rtx]"``) and run:
+``view`` extra (``pip install "monai-physio[view]"``) and run:
 
 .. code-block:: bash
 
@@ -31,7 +31,9 @@ For a quick look at the motion, without installing Omniverse, install the
 
 It opens a window titled *MONAI-Physio Viewer* that plays the meshes of the
 file. The file is only read. The panel at the left has these sections; *Scene*
-and *Time* start open, the others closed:
+and *Time* start open, the others closed. Within a section, related controls
+are grouped in boxes with a heading (for example *Color* and *Motion* for a
+surface, *Flow* and *Color* for a flow field):
 
 - *Scene*: a tree of the file with its surfaces and flow fields, and the
   controls of the one that is selected: the appearance of a surface (see
@@ -43,14 +45,14 @@ and *Time* start open, the others closed:
 - *Cutting plane*: see below;
 - *View*: *Reset Camera*, which returns to the camera of the file (one button
   per camera when it has several), and the mouse and key controls;
-- *About*: the developers, and links to the source, the documentation, the
+- *About*: the name of the viewer, its developer, and links to the source, the documentation, the
   issue tracker for bugs and the discussions for feature requests.
 
 The panel replaces the sidebar of the Newton viewer, whose sections (pause
 rendering, example and rendering options) control a physics simulation and
-the look of Newton's own sky and lights, not the playback of a file. It renders with the ray-traced RTX renderer by default;
-``--opengl`` uses the faster OpenGL renderer, which needs only the ``view``
-extra and no RTX-capable GPU. ``--camera NAME``, ``--time SECONDS``, ``--play`` and ``--no-loop``
+the look of Newton's own sky and lights, not the playback of a file. It renders with the OpenGL renderer by default, which needs only the ``view``
+extra and no RTX-capable GPU; ``--rtx`` uses the slower ray-traced RTX
+renderer (``view-rtx`` extra). ``--camera NAME``, ``--time SECONDS``, ``--play`` and ``--no-loop``
 set the starting view, ``--color-by`` and ``--flow`` what is shown (see below),
 and ``--screenshot out.png`` renders one frame offscreen. The viewer runs as its own process, so it can be started from
 another program, such as 3D Slicer, with ``subprocess.Popen`` and the Python
@@ -81,8 +83,9 @@ in the host's Python.
 one is used when it is omitted. Running the viewer with the Python bundled in
 3D Slicer has not been tested. The command returns exit code 1 with an
 ``Error:`` line on stderr for a missing file, an unreadable scene or a missing
-install, which the host can show. Add ``opengl=True`` (``--opengl``) on a
-machine without the ``view-rtx`` extra or an RTX-capable GPU.
+install, which the host can show. Add ``rtx=True`` (``--rtx``) for the
+ray-traced renderer, on a machine with the ``view-rtx`` extra and an
+RTX-capable GPU.
 
 **Rewriting the file.** The viewer opens a private copy of the file, so the
 host can write the file again while it is shown (USD would otherwise keep a
@@ -178,11 +181,11 @@ plane* section (or start with ``--cut x``, ``--cut y`` or ``--cut z``). Its
 controls are offered whether or not it is enabled:
 use the X, Y and Z buttons to face the plane along an axis, the *offset*,
 *azimuth* and *elevation* sliders to move and turn it, *flip* to keep the
-other side, and *transparency* for the rectangle that marks the plane (0 is
-opaque, 1 hides it; it starts at 0.5). The rectangle is as large as the box
+other side, and *opacity* for the rectangle that marks the plane (0 hides
+it, 1 is opaque; it starts at 0.5). The rectangle is as large as the box
 around the scene, plus a tenth. Triangles the plane
 crosses are cut exactly on the GPU and the cut is open (not capped); points
-and lines are not cut. The plane works the same with ``--opengl``.
+and lines are not cut. The plane works the same with ``--rtx``.
 
 With the RTX renderer the light starts at the camera. Press the spacebar to
 move the light to the camera again: it then shines along the
@@ -282,8 +285,10 @@ For a file with moving surfaces the panel also shows the motion itself:
 
 **Value over time.** With a value chosen, hold Ctrl and click a colored
 surface. The viewer marks the point of the surface nearest the click (for a
-value stored per face, the clicked face) and the panel plots the value there
-over all frames, with the shown frame marked and its value printed. A part
+value stored per face, the clicked face), selects the surface in the *Scene*
+tree and plots the value there over all frames among its controls, with the
+shown frame marked and its value printed. A surface in its USD color has no
+value to plot: choose one in *color by*. A part
 removed by the cutting plane cannot be clicked. The curve follows the chosen
 value and reference frame; *clear probe* removes it. A surface or a point
 cloud sent from memory with scalars is probed the same way; for a point
@@ -311,7 +316,8 @@ axes of the file) and pressure (``pressure_pa``) at its points for every saved
 frame. The pressure, and the speed, can color the lumen surface through the
 *Scene* section.
 
-*show* chooses how the velocity of the shown frame is drawn:
+*show* chooses how the velocity of the shown frame is drawn; a file with a
+flow field opens with *particles* (``--flow none`` opens it without a flow):
 
 - *streamlines*: curves tangent to the velocity, traced from *lines* seed
   points over *length* in steps of half a grid spacing;
@@ -322,8 +328,8 @@ frame. The pressure, and the speed, can color the lumen surface through the
   and a *size*. A particle that leaves the lumen, and now and then any
   particle, starts again at a seed point.
 
-*seeds* places the seed points over the *whole lumen* or on its cross-section
-with the *cutting plane*, so moving the plane moves the seeds. The plane need
+*seeds* places the seed points over the *whole lumen* (the default) or on its
+cross-section with the *cutting plane*, so moving the plane moves the seeds. The plane need
 not be enabled for that: its rectangle is shown while a flow field is seeded on
 it. Everything is colored by speed through *colormap* over the range from
 zero to *max speed*, shown on a second scalar bar; the default maximum is the
@@ -340,8 +346,8 @@ What to know when reading these pictures:
   shown, also while the time is paused. They are not pathlines of the
   time-varying flow: a particle does not experience the change of the flow
   over the heartbeat.
-- While a flow is shown, the surfaces of the file are drawn translucent so
-  the flow inside is visible (*opacity* in *Scene* changes that).
+- While a flow is shown, the surfaces of the file are drawn with an opacity
+  of 0.3 so the flow inside is visible (*opacity* in *Scene* changes that).
 
 The ray-traced renderer takes a few tenths of a second to apply new colors
 to a surface, so it keeps each coloring of a surface that it has drawn (up to
@@ -358,14 +364,14 @@ recolor line segments but milliseconds to draw colored points (measured with
 2000 segments: 5 to 8 s per frame against about 30 ms in one color, and
 100 000 colored points in 26 to 57 ms). With it, streamlines and trails are
 drawn as a sphere at each step instead of a line, and arrows are drawn in one
-color with a sphere in the color of the speed at their start. ``--opengl``
-draws colored lines, at about 4 ms per frame for the Tutorial 21 aorta.
+color with a sphere in the color of the speed at their start. The OpenGL
+renderer draws colored lines, at about 4 ms per frame for the Tutorial 21 aorta.
 
 Start with a flow shown, also for a screenshot::
 
     monai-physio-view aorta_flow.usd --flow streamlines
-    monai-physio-view aorta_flow.usd --flow particles --color-by pressure_pa
-    monai-physio-view aorta_flow.usd --flow arrows --cut y --opengl
+    monai-physio-view aorta_flow.usd --color-by pressure_pa
+    monai-physio-view aorta_flow.usd --flow arrows --cut y --rtx
 
 From Python, a flow is one more layer of the viewer::
 

@@ -18,7 +18,7 @@ def launch_command(
     usd: Union[str, Path, None] = None,
     *,
     python: Union[str, Path, None] = None,
-    opengl: bool = False,
+    rtx: bool = False,
     camera: Optional[str] = None,
     time: Optional[float] = None,
     play: bool = False,
@@ -37,7 +37,8 @@ def launch_command(
             what is sent to the viewer.
         python: Python with ``monai-physio[view]`` installed; the running one
             when omitted.
-        opengl: Use the OpenGL renderer instead of the ray-traced RTX one.
+        rtx: Use the ray-traced RTX renderer (``view-rtx`` extra) instead of
+            the OpenGL one.
         camera: Name of a camera in the file to look through.
         time: Start time [s].
         play: Start playing instead of paused.
@@ -47,7 +48,7 @@ def launch_command(
         colormap: Matplotlib colormap name for ``color_by``.
         color_range: Lower and upper color limits for ``color_by``.
         flow: Show the velocity field as ``"streamlines"``, ``"arrows"`` or
-            ``"particles"``.
+            ``"particles"`` (the default), or not at all with ``"none"``.
         control: Obey the commands written to the viewer's standard input;
             see :mod:`monai_physio.view.process_control`.
     """
@@ -55,7 +56,7 @@ def launch_command(
     if usd is not None:
         command.append(str(usd))
     flags = {
-        "--opengl": opengl,
+        "--rtx": rtx,
         "--play": play,
         "--no-loop": not loop,
         "--control": control,
@@ -81,7 +82,7 @@ def launch(
     usd: Union[str, Path, None] = None,
     *,
     python: Union[str, Path, None] = None,
-    opengl: bool = False,
+    rtx: bool = False,
     camera: Optional[str] = None,
     time: Optional[float] = None,
     play: bool = False,
@@ -112,7 +113,7 @@ def launch(
     command = launch_command(
         usd,
         python=python,
-        opengl=opengl,
+        rtx=rtx,
         camera=camera,
         time=time,
         play=play,

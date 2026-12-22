@@ -15,8 +15,8 @@ cardiac_model.all_painted.usd``, written by
 ``tutorial_01_convert_to_usd_slicer_heart_4d_ct.py``.
 
 Requires the ``view`` extra: ``pip install "monai-physio[view]"``. The same
-file opens from a terminal with ``monai-physio-view --opengl <file.usd>``;
-without ``--opengl`` it uses the ray-traced RTX renderer (extra ``view-rtx``).
+file opens from a terminal with ``monai-physio-view <file.usd>``;
+with ``--rtx`` it uses the ray-traced RTX renderer (extra ``view-rtx``).
 """
 
 # Imports

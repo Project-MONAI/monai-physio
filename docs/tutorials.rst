@@ -2292,7 +2292,7 @@ Adapt to your data
 
 
 Tutorial 22: 3D Rigid-Wall Lattice-Boltzmann Blood Flow in the Tutorial 13 Aorta
-==========================================================================
+================================================================================
 Script
    ``tutorials/tutorial_22_simulate_aorta_flow_3d_lb_chest_3d_ct.py``
 
@@ -2503,7 +2503,7 @@ Outputs
 Adapt to your data
    Run Tutorials 20-23 on your data first. ``MATCH_TOLERANCES`` and
    ``LATTICE_LADDER_MM`` set the matched-agreement search.
-=======
+
 Tutorial 25: View the Tutorial 1 USD With the Newton Viewer
 ===========================================================
 
@@ -2517,7 +2517,7 @@ Workflow
    frames; set ``show_window = True`` in the script, or run
    ``monai-physio-view <file.usd>``, for the interactive window. The script
    needs the ``view`` extra; ``renderer = "rtx"`` in the script and the
-   command's default RTX renderer need ``view-rtx`` (``--opengl`` does not).
+   command's ``--rtx`` option need ``view-rtx``.
 
 Outputs
    Under ``tutorials/output/tutorial_25_view_usd_slicer_heart_4d_ct/``:

@@ -4,9 +4,10 @@ Command-line viewer of time-sampled USD files.
 Plays the meshes of a USD file written by the MONAI Physio exporters in a
 Newton window, with a time slider, play and loop controls, and the file's
 cameras. The velocity of a tetrahedral mesh can be shown as streamlines,
-arrows or particles. The file is only read. The default ray-traced RTX renderer needs
-``pip install monai-physio[view-rtx]``; ``--opengl`` needs only
-``monai-physio[view]``. Run as a separate process, for
+arrows or particles; particles seeded over the whole lumen are the default.
+The file is only read. The default OpenGL renderer needs
+``pip install monai-physio[view]``; ``--rtx`` uses the ray-traced renderer,
+which needs ``monai-physio[view-rtx]``. Run as a separate process, for
 example from Slicer, so a viewer failure cannot affect the caller.
 """
 
@@ -36,9 +37,9 @@ def build_parser() -> argparse.ArgumentParser:
         "to show only what the other program sends",
     )
     parser.add_argument(
-        "--opengl",
+        "--rtx",
         action="store_true",
-        help="Use the OpenGL renderer instead of the default ray-traced RTX one",
+        help="Use the ray-traced RTX renderer instead of the default OpenGL one",
     )
     parser.add_argument("--camera", help="Name of a camera in the file to look through")
     parser.add_argument(
@@ -74,8 +75,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--flow",
-        choices=["streamlines", "arrows", "particles"],
-        help="Show the velocity field of the file's tetrahedral meshes this way",
+        choices=["none", "streamlines", "arrows", "particles"],
+        help="Show the velocity field of the file's tetrahedral meshes this way "
+        "(default: particles)",
     )
     parser.add_argument(
         "--control",
@@ -133,11 +135,12 @@ def main() -> int:
         from monai_physio.view.process_usd_source import ProcessUSDSource
         from monai_physio.view.viewer_newton import ViewerNewton
         from monai_physio.view.visualize_arrays import VisualizeArrays
+        from monai_physio.view.visualize_flow_usd import VisualizeFlowUSD
 
         source = None if args.usd is None else ProcessUSDSource(args.usd)
         viewer = ViewerNewton(
             [VisualizeArrays()] if source is None else _layers(source, args),
-            renderer="gl" if args.opengl else "rtx",
+            renderer="rtx" if args.rtx else "gl",
             headless=screenshot is not None,
             loop=not args.no_loop,
         )
@@ -162,7 +165,11 @@ def main() -> int:
                 if viewer.control is not None:
                     viewer.control.wait()
                 # Particles need steps to spread from their seeds.
-                viewer.run(frames=200 if args.flow == "particles" else 2)
+                particles = any(
+                    isinstance(layer, VisualizeFlowUSD) and layer.mode == "particles"
+                    for layer in viewer.layers
+                )
+                viewer.run(frames=200 if particles else 2)
                 viewer.screenshot(screenshot)
             else:
                 viewer.run()
