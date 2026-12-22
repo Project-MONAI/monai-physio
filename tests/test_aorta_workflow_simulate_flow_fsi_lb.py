@@ -6,6 +6,7 @@ Requires the ``[aorta]`` extra (``monai-physio[aorta]``).
 from __future__ import annotations
 
 import json
+from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
 
@@ -160,10 +161,12 @@ def test_save_results_open_in_the_viewer(
     assert len(corners) > 0 and np.all(always[corners])
     low, high = viewer.field_limits("pressure", np.arange(len(viewer.times)))
     assert np.isfinite(low) and np.isfinite(high) and low < high
-    viewer.screenshot(tmp_path / "view_pressure.png")
-    compare_images(
-        "aorta_workflow_simulate_flow_fsi_lb", tmp_path, ["view_pressure.png"]
-    )
+    # The screenshot needs the renderer of the view extra.
+    if find_spec("newton") is not None:
+        viewer.screenshot(tmp_path / "view_pressure.png")
+        compare_images(
+            "aorta_workflow_simulate_flow_fsi_lb", tmp_path, ["view_pressure.png"]
+        )
 
 
 def test_settings_are_checked() -> None:

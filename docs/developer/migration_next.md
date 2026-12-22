@@ -43,8 +43,9 @@ new_call(argument, required_option="value")
 **Change:** the four classes moved from `monai_physio` to `monai_physio.view`
 (`import monai_physio` no longer loads them) and are rendered by Newton instead
 of PyVista and Trame. They are `VisualizeBase` visualizers: a `ViewerNewton`
-(or `monai-physio-view`) plays them alone or with other visualizers on a shared
-clock. `create_app`, the `off_screen` constructor argument, the `plotter`
+plays them alone or with other visualizers on a shared clock (the
+`monai-physio-view` command opens exported USD files, not these result
+folders). `create_app`, the `off_screen` constructor argument, the `plotter`
 attribute, `rotate_camera`, `zoom_camera`, `update` as a render call and the
 `trame-pyvista` dependency are gone. `screenshot` and `record_movie` keep their
 signatures but render offscreen with Newton (a GPU is required) and composite

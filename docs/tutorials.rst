@@ -2146,7 +2146,7 @@ Dataset
    ``summary.json`` is compared when present.
 
 Requirements
-   ``monai-physio[aorta]``, a CUDA GPU and NVIDIA cuDSS (the
+   ``monai-physio[aorta,view]``, a CUDA GPU and NVIDIA cuDSS (the
    ``nvidia-cudss-cu13`` or ``-cu12`` wheel, or ``CUDSS_LIBRARY`` naming the
    library). About two minutes.
 
@@ -2213,7 +2213,7 @@ Dataset
    ``summary.json`` are compared when present.
 
 Requirements
-   ``monai-physio[aorta]``, a CUDA GPU and NVIDIA cuDSS, as Tutorial 20.
+   ``monai-physio[aorta,view]``, a CUDA GPU and NVIDIA cuDSS, as Tutorial 20.
    About 45-60 minutes.
 
 What it does
@@ -2309,7 +2309,7 @@ Dataset
    present.
 
 Requirements
-   ``monai-physio[aorta]`` and a CUDA GPU. About a minute.
+   ``monai-physio[aorta,view]`` and a CUDA GPU. About a minute.
 
 What it does
    Uses the patient inputs, inflow and outlets of Tutorial 20, fills the
@@ -2371,7 +2371,7 @@ Dataset
    when present.
 
 Requirements
-   ``monai-physio[aorta]``, a CUDA GPU and NVIDIA cuDSS (for the wall), as
+   ``monai-physio[aorta,view]``, a CUDA GPU and NVIDIA cuDSS (for the wall), as
    Tutorial 21. About 35-45 minutes.
 
 What it does

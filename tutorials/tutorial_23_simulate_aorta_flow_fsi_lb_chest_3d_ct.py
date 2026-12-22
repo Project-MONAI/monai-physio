@@ -42,7 +42,8 @@ Tutorial 13, whose output this tutorial reads.  A CUDA GPU and NVIDIA cuDSS
 
 Data Required
 -------------
-Requires the ``[aorta]`` extra (``monai-physio[aorta]``).  The label ids,
+Requires the ``[aorta]`` and ``[view]`` extras (``monai-physio[aorta,view]``;
+the viewer renders the screenshots and the movie).  The label ids,
 patient inputs and run settings come from ``parameters_chest_3d_ct.py``.
 
 Under ``output/tutorial_13_combine_heart_and_lung_motion_chest_3d_ct/``:
@@ -171,6 +172,12 @@ if __name__ == "__main__":
     # Record the last beat's pressure and speed as MP4s (needs imageio-ffmpeg).
     save_movie = True
 
+    # The screenshots at the end are rendered by the viewer: say so before
+    # the simulation, not after it.
+    if importlib.util.find_spec("newton") is None:
+        raise ImportError(
+            'The screenshots need the viewer: pip install "monai-physio[view]"'
+        )
     if save_movie and importlib.util.find_spec("imageio_ffmpeg") is None:
         logger.log_warning("imageio-ffmpeg is not installed; the movie is skipped")
         save_movie = False

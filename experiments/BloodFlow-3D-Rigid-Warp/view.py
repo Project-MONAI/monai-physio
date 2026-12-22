@@ -71,7 +71,10 @@ def main() -> None:
     else:
         from monai_physio.view.viewer_newton import ViewerNewton
 
-        ViewerNewton([viewer]).run()
+        window = ViewerNewton([viewer])
+        # A new window starts its clock at the first frame: keep the shown one.
+        window.set_time(float(viewer.times[viewer.index]))
+        window.run()
 
 
 if __name__ == "__main__":

@@ -31,6 +31,33 @@ def test_package_imports_split_and_module_imports_move() -> None:
 def test_dotted_names_move_and_other_names_are_untouched() -> None:
     """Documentation references follow the move."""
     old = ":class:`monai_physio.VisualizeFlowFieldsNS` and monai_physio.WarpFlowNS"
-    assert _MODULE.convert(old) == (
+    assert _MODULE.convert(old, code=False) == (
         ":class:`monai_physio.view.VisualizeFlowFieldsNS` and monai_physio.WarpFlowNS"
     )
+
+
+def test_code_that_uses_a_dotted_name_imports_the_view() -> None:
+    """``import monai_physio`` does not load ``monai_physio.view``."""
+    old = "import monai_physio\n\nviewer = monai_physio.VisualizeFlowFieldsNS(r)\n"
+    new = (
+        "import monai_physio\nimport monai_physio.view\n\n"
+        "viewer = monai_physio.view.VisualizeFlowFieldsNS(r)\n"
+    )
+    assert _MODULE.convert(old) == new
+    assert _MODULE.convert(new) == new
+    compile(new, "migrated.py", "exec")
+
+
+def test_comments_in_a_parenthesized_import_do_not_join_names() -> None:
+    old = (
+        "from monai_physio import (\n"
+        "    VisualizeFlowFieldsNS,  # viewer\n"
+        "    ProcessTests,\n"
+        ")\n"
+    )
+    new = _MODULE.convert(old)
+    assert new == (
+        "from monai_physio import ProcessTests\n"
+        "from monai_physio.view import VisualizeFlowFieldsNS\n"
+    )
+    compile(new, "migrated.py", "exec")

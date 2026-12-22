@@ -6,7 +6,8 @@ Visualizers and Viewers
 
 A :class:`VisualizeBase` holds what to show and when (a clock, fields and
 cameras); a viewer draws it. ``import monai_physio`` does not load this
-subpackage. The interactive Newton viewer ``monai_physio.view.ViewerNewton``
+subpackage. The interactive Newton viewer
+``monai_physio.view.viewer_newton.ViewerNewton``
 and the offscreen screenshots and movies of the flow visualizers need the
 ``[view]`` extra (``pip install "monai-physio[view]"``) and a CUDA GPU; see
 :doc:`../viewing_usd`.
@@ -16,10 +17,12 @@ The flow visualizers read the folders that
 :class:`~monai_physio.aorta.AortaVisualizeFlowLB` and the 1D workflow write.
 Draw one interactively with::
 
+    from pathlib import Path
+
     from monai_physio.view import VisualizeFlowFieldsNS
     from monai_physio.view.viewer_newton import ViewerNewton
 
-    visualize = VisualizeFlowFieldsNS("results_folder")
+    visualize = VisualizeFlowFieldsNS(Path("results_folder"))
     ViewerNewton([visualize]).run()
 
 or make a picture or movie without a window with

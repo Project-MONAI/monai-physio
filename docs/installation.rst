@@ -114,7 +114,7 @@ Optional extras
   macOS; there is none for Linux aarch64. Install with
   ``pip install "monai-physio[netgen]"``.
 * ``[view]`` - the Newton viewer ``monai-physio-view`` and
-  ``monai_physio.view.ViewerNewton`` (``newton``, ``pyglet``,
+  ``monai_physio.view.viewer_newton.ViewerNewton`` (``newton``, ``pyglet``,
   ``imgui-bundle``), for a quick look at time-sampled USD with OpenGL
   (``monai-physio-view``)
   and the screenshots, movies and windows of the blood-flow visualizers

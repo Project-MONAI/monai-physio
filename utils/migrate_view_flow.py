@@ -11,7 +11,12 @@ this script rewrites:
 - ``from monai_physio.visualize_flow_fields_<ns|lb|base|1d_ns> import ...`` into
   the same names from ``monai_physio.view``;
 - dotted names such as ``monai_physio.VisualizeFlowFieldsNS`` into
-  ``monai_physio.view.VisualizeFlowFieldsNS``.
+  ``monai_physio.view.VisualizeFlowFieldsNS``, and in ``.py`` files
+  ``import monai_physio`` gets ``import monai_physio.view`` after it, which
+  the dotted names need.
+
+Comments inside a parenthesized ``from monai_physio import (...)`` that is
+rewritten are dropped.
 
 The Trame interface and the PyVista plotter are gone, so the script only
 warns, and leaves the code for review, where a file uses ``create_app``,
@@ -54,13 +59,16 @@ _FROM_MODULE = re.compile(
     rf"from monai_physio\.(?:{'|'.join(MODULES)}) import", re.MULTILINE
 )
 _DOTTED = re.compile(rf"\bmonai_physio\.(?P<name>{'|'.join(CLASSES)})\b")
+_IMPORT_PACKAGE = re.compile(
+    r"^(?P<indent>[ \t]*)import monai_physio[ \t]*$", re.MULTILINE
+)
+_COMMENT = re.compile(r"#[^\n]*")
 
 
 def _split_imports(match: re.Match[str]) -> str:
     """Move the visualizer names of one ``from monai_physio import`` line."""
-    names = [
-        n.strip() for n in match["names"].strip("()").replace("\n", " ").split(",")
-    ]
+    listed = _COMMENT.sub("", match["names"].strip("()"))
+    names = [n.strip() for n in listed.replace("\n", " ").split(",")]
     names = [n for n in names if n]
     moved = [n for n in names if n.split(" as ")[0] in CLASSES]
     if not moved:
@@ -74,11 +82,22 @@ def _split_imports(match: re.Match[str]) -> str:
     return "\n".join(lines)
 
 
-def convert(text: str) -> str:
-    """Return the text with the visualizer imports and dotted names moved."""
+def convert(text: str, code: bool = True) -> str:
+    """Return the text with the visualizer imports and dotted names moved.
+
+    Args:
+        text: Contents of a file.
+        code: Whether the text is Python code, where a moved dotted name
+            needs ``import monai_physio.view`` beside ``import monai_physio``.
+    """
     text = _FROM_PACKAGE.sub(_split_imports, text)
     text = _FROM_MODULE.sub("from monai_physio.view import", text)
-    return _DOTTED.sub(r"monai_physio.view.\g<name>", text)
+    text, moved = _DOTTED.subn(r"monai_physio.view.\g<name>", text)
+    if code and moved and "import monai_physio.view" not in text:
+        text = _IMPORT_PACKAGE.sub(
+            r"\g<0>\n\g<indent>import monai_physio.view", text, count=1
+        )
+    return text
 
 
 def main() -> None:
@@ -95,7 +114,7 @@ def main() -> None:
     ]
     for file in files:
         old = file.read_text(encoding="utf-8")
-        new = convert(old)
+        new = convert(old, code=file.suffix == ".py")
         if _REVIEW.search(new) and any(c in new for c in CLASSES):
             print(f"{file}: review create_app, plotter, camera or off_screen use")
         if new == old:

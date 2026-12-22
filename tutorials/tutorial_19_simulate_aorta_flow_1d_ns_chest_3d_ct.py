@@ -127,11 +127,17 @@ if __name__ == "__main__":
     # Heart beats simulated; the summary reports the last one.  The outlets
     # start at their calibrated periodic pressure, so the beats barely drift.
     beats = CHEST_3D_CT.flow_1d_ns_beats
-    # Record the last beat's velocity as an MP4 (needs imageio-ffmpeg).
+    # Record the last beat's velocity as an MP4 (needs imageio-ffmpeg and the
+    # viewer of monai-physio[view]).
     save_movie = True
 
-    if save_movie and importlib.util.find_spec("imageio_ffmpeg") is None:
-        logger.log_warning("imageio-ffmpeg is not installed; the movie is skipped")
+    if save_movie and not all(
+        importlib.util.find_spec(name) for name in ("imageio_ffmpeg", "newton")
+    ):
+        logger.log_warning(
+            "imageio-ffmpeg or monai-physio[view] is not installed; "
+            "the movie is skipped"
+        )
         save_movie = False
 
     if not labelmap_file.exists() or not frame_files:
