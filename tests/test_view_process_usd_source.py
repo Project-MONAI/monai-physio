@@ -84,7 +84,7 @@ def test_a_rewritten_file_is_reported_once_it_stops_changing(
     assert not source.changed() and not source.changed()
 
 
-def test_a_file_with_references_is_opened_in_place(tmp_path: Path) -> None:
+def test_a_file_with_references_is_copied_with_them(tmp_path: Path) -> None:
     _write(tmp_path / "part.usda", 1.0)
     path = tmp_path / "scene.usda"
     stage = Usd.Stage.CreateNew(str(path))
@@ -94,12 +94,18 @@ def test_a_file_with_references_is_opened_in_place(tmp_path: Path) -> None:
     source = ProcessUSDSource(path)
     shown = source.layers()[0]
     assert isinstance(shown, VisualizeUSD)
-    assert shown.path == path and shown.surfaces() == ["/part"]
-    # A rewritten part is read again, though the shown stage has it open.
+    assert shown.path != path and shown.surfaces() == ["/part"]
+    # A rewritten part is read again, and the shown stage keeps the old one.
     before = _width(shown)
     _write(tmp_path / "part.usda", 3.0)
     again = source.layers()[0]
     assert isinstance(again, VisualizeUSD)
+    assert _width(again) == pytest.approx(3.0 * before)
+    assert _width(shown) == before
+    # A rewrite that cannot be shown leaves the shown stage as it was.
+    _write(tmp_path / "part.usda", 5.0, ("other",))
+    with pytest.raises(ValueError):
+        source.layers()
     assert _width(again) == pytest.approx(3.0 * before)
 
 

@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 from typing import Optional, Union
 
-from pxr import Sdf, Usd
+from pxr import Sdf, UsdUtils
 
 from ..monai_physio_base import MONAIPhysioBase
 from .visualize_base import VisualizeBase
@@ -58,17 +58,13 @@ class ProcessUSDSource(MONAIPhysioBase):
     def _snapshot(self) -> Path:
         """Copy the file to a folder of this object and return the copy.
 
-        A file with sublayers, references or payloads is returned itself,
-        because those are relative to where it is; it stays open in place.
+        A file with sublayers, references or payloads is copied with the
+        files it refers to, so the stage that is shown never changes.
         """
         layer = Sdf.Layer.FindOrOpen(str(self.path))
         if layer is None:
             raise ValueError(f"Cannot open USD stage: {self.path}")
-        if layer.GetCompositionAssetDependencies():
-            # USD keeps the layers of the shown stage open: read them again,
-            # whatever their modification times say.
-            Sdf.Layer.ReloadLayers(set(Usd.Stage.Open(layer).GetUsedLayers()), True)
-            return self.path
+        composed = bool(layer.GetCompositionAssetDependencies())
         del layer
         # Copies that no visualizer has open any more; a failure leaves them
         # for close().
@@ -76,8 +72,12 @@ class ProcessUSDSource(MONAIPhysioBase):
             shutil.rmtree(old, ignore_errors=True)
         self._copies += 1
         folder = Path(self._folder.name) / str(self._copies)
-        folder.mkdir()
-        return Path(shutil.copy2(self.path, folder / self.path.name))
+        if not composed:
+            folder.mkdir()
+            return Path(shutil.copy2(self.path, folder / self.path.name))
+        if not UsdUtils.LocalizeAsset(Sdf.AssetPath(str(self.path)), str(folder)):
+            raise ValueError(f"Cannot copy USD stage: {self.path}")
+        return folder / self.path.name
 
     def layers(self, *, loop: bool = True) -> list[VisualizeBase]:
         """Open the file as it is now.

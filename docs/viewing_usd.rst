@@ -105,8 +105,9 @@ at the file twice a second and shows it again once it has stopped changing.
 The clock, the camera and the cutting plane are kept; a surface keeps its
 visibility, opacity and coloring when the new file has a surface of the same
 name that carries the value, and a flow field of the same name keeps how it
-is drawn. A file with sublayers, references or payloads is opened in place,
-without a copy, and all of its layers are read again. A file that cannot be
+is drawn. A file with sublayers, references or payloads is copied together
+with the files it refers to; it is shown again when the file itself is
+rewritten, not when only a file it refers to is. A file that cannot be
 read leaves the shown one in the window and is tried again until it can.
 
 **Driving a running viewer.** With ``control=True`` (``--control``) the viewer
