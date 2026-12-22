@@ -395,7 +395,10 @@ def test_range_modes(field_path: Path) -> None:
     )
     visualize.set_range("manual", 1.0, 2.0)
     assert visualize.display_limits() == (1.0, 2.0)
-    np.testing.assert_allclose(_draw(visualize)["/World/pair"]["scalars"], [0, 0, 1, 1])
+    # Values outside the range are not clipped before the viewer colors them.
+    np.testing.assert_allclose(
+        _draw(visualize)["/World/pair"]["scalars"], [-1, 0, 1, 2]
+    )
     for arguments in (("nope",), ("manual",), ("manual", 2.0, 1.0)):
         with pytest.raises(ValueError):
             visualize.set_range(*arguments)
@@ -769,6 +772,55 @@ def test_faces_that_change_over_time_are_read_at_each_frame(tmp_path: Path) -> N
     drawn = _draw(visualize)["/wall"]
     assert (len(drawn["points"]), len(drawn["indices"])) == (4, 6)
     assert visualize.pick(np.array([0.5, 0.4, 3.0]), np.array([0.0, 0.0, -1.0])) is None
+
+    # Faces that change on points that do not give frames too.
+    still = Usd.Stage.Open(str(path))
+    points = UsdGeom.Mesh(still.GetPrimAtPath("/wall")).GetPointsAttr()
+    points.Clear()
+    points.Set(square)
+    still.GetRootLayer().Export(str(tmp_path / "still.usda"))
+    np.testing.assert_array_equal(
+        VisualizeUSD(tmp_path / "still.usda").times, [0.0, 1.0]
+    )
+
+
+def test_stress_is_a_field_and_texture_coordinates_are_not(tmp_path: Path) -> None:
+    """``st`` is skipped by its whole name, not as a part of ``stress``."""
+    path = tmp_path / "stress.usda"
+    stage = Usd.Stage.CreateNew(str(path))
+    mesh = UsdGeom.Mesh.Define(stage, "/wall")
+    mesh.GetFaceVertexCountsAttr().Set([3])
+    mesh.GetFaceVertexIndicesAttr().Set([0, 1, 2])
+    mesh.GetPointsAttr().Set([(0, 0, 0), (1, 0, 0), (0, 1, 0)])
+    primvars = UsdGeom.PrimvarsAPI(mesh)
+    vertex = UsdGeom.Tokens.vertex
+    primvars.CreatePrimvar(
+        "vtk_point_von_mises_stress", Sdf.ValueTypeNames.FloatArray, vertex
+    ).Set([1.0, 2.0, 3.0])
+    primvars.CreatePrimvar("st", Sdf.ValueTypeNames.TexCoord2fArray, vertex).Set(
+        [(0, 0), (1, 0), (0, 1)]
+    )
+    stage.GetRootLayer().Save()
+    assert list(VisualizeUSD(path).fields) == [
+        USD_COLOR,
+        "von_mises_stress",
+        "mean curvature",
+    ]
+
+
+def test_a_retired_file_is_hidden_without_being_read(field_path: Path) -> None:
+    """The file may have been rewritten without a surface that was drawn."""
+    visualize = VisualizeUSD(field_path)
+    visualize.set_field("Label", "/World/pair")
+    recorder = _Recorder()
+    visualize.draw(recorder)  # type: ignore[arg-type]
+    drawn = set(recorder.meshes)
+    assert not recorder.meshes["faces/World/pair"]["hidden"]
+    visualize.stage.RemovePrim("/World/pair")
+    visualize.retire()
+    visualize.draw(recorder)  # type: ignore[arg-type]
+    assert set(recorder.meshes) == drawn
+    assert all(mesh["hidden"] for mesh in recorder.meshes.values())
 
 
 def test_the_probe_marker_is_hidden_with_its_surface(field_path: Path) -> None:

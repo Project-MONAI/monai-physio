@@ -2511,7 +2511,7 @@ Script
    ``tutorials/tutorial_25_view_usd_slicer_heart_4d_ct.py``
 
 Workflow
-   :class:`~monai_physio.view.VisualizeUSD` reads the time-sampled USD
+   :class:`~monai_physio.view.visualize_usd.VisualizeUSD` reads the time-sampled USD
    Tutorial 1 wrote, and :class:`~monai_physio.view.viewer_newton.ViewerNewton`
    draws it. The file is only read. The script renders three offscreen
    frames; set ``show_window = True`` in the script, or run

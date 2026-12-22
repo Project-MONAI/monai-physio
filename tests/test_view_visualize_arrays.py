@@ -80,7 +80,8 @@ def test_a_surface_moves_over_the_frames_and_is_colored_by_its_scalars() -> None
     wall = recorder.calls["wall"]
     np.testing.assert_array_equal(wall["points"], _SQUARE)
     np.testing.assert_array_equal(wall["indices"], _TRIANGLES.reshape(-1))
-    np.testing.assert_allclose(wall["scalars"], [0.0, 0.5, 1.0, 1.0])
+    # Values past the range are not clipped before the viewer colors them.
+    np.testing.assert_allclose(wall["scalars"], [0.0, 0.5, 1.0, 2.0])
     assert (wall["colormap"], wall["opacity"], wall["hidden"]) == ("turbo", 0.5, False)
     still = recorder.calls["still"]
     assert still["scalars"] is None and still["color"] == (1.0, 0.0, 0.0)
@@ -164,7 +165,7 @@ def test_what_a_setter_changed_is_kept_when_the_name_is_sent_again() -> None:
     layer.draw(recorder)
     wall = recorder.calls["wall"]
     assert (wall["colormap"], wall["opacity"], wall["hidden"]) == ("plasma", 0.4, False)
-    np.testing.assert_allclose(wall["scalars"], [0.0, 1.0, 1.0, 1.0])
+    np.testing.assert_allclose(wall["scalars"], [0.0, 1.0, 2.0, 4.0])
     assert recorder.calls["lid"]["hidden"]
     # Hiding every item hides the colored one too.
     layer.set_visible(False)

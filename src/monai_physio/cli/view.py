@@ -113,7 +113,7 @@ def _layers(source: ProcessUSDSource, args: argparse.Namespace) -> list[Visualiz
         if args.range is not None:
             layer.set_range("manual", *args.range)
     if args.flow is not None:
-        if len(layers) == 1:
+        if len(layers) == 1 and args.flow != "none":
             raise ValueError(
                 f"--flow needs a tetrahedral mesh with a velocity; {args.usd} has none"
             )

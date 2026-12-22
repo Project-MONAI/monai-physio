@@ -111,9 +111,7 @@ class VisualizeFlowUSD(VisualizeBase):
         self._velocity = primvar
         self._points = UsdGeom.PointBased(self.prim).GetPointsAttr()
         # The frames of the velocity and of the points, which may differ.
-        samples = sorted(
-            {*primvar.GetAttr().GetTimeSamples(), *self._points.GetTimeSamples()}
-        )
+        samples = sorted({*primvar.GetTimeSamples(), *self._points.GetTimeSamples()})
         self.timecodes: list[float] = samples or [self.stage.GetStartTimeCode()]
         rate = self.stage.GetTimeCodesPerSecond() or 24.0
         super().__init__(np.asarray(self.timecodes, dtype=np.float64) / rate, loop=loop)

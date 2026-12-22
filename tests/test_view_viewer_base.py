@@ -67,6 +67,13 @@ def test_a_loop_shows_its_last_frame() -> None:
         viewer.step(0.27)
         shown.append(layer.index)
     assert shown == [0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 1]
+    # Giving the layers again, as a sent surface does, is not a seek.
+    for _ in range(2):
+        viewer.set_layers(viewer.layers)
+        viewer.step(0.27)
+    assert layer.index == 1
+    viewer.step(0.27)
+    assert layer.index == 0
 
 
 def test_the_rate_scales_the_playback_speed() -> None:

@@ -84,11 +84,13 @@ class _Item:
             if self.scalars is not None:
                 low, high = self.limits
                 scalars = self.scalars[min(index, len(self.scalars) - 1)]
-                unit = np.clip((scalars - low) / max(high - low, 1e-30), 0.0, 1.0)
+                unit = (scalars - low) / max(high - low, 1e-30)
                 if self.indices is not None:
+                    # Not clipped to [0, 1] here: a cutting plane interpolates
+                    # the values first, and the viewer clips them when it colors.
                     values = wp.array(unit, dtype=wp.float32)
                 else:
-                    rgb = colormaps[self.colormap](unit)[:, :3]
+                    rgb = colormaps[self.colormap](np.clip(unit, 0.0, 1.0))[:, :3]
                     values = wp.array(rgb.astype(np.float32), dtype=wp.vec3)
             elif self.colors is not None:
                 values = wp.array(self.colors, dtype=wp.vec3)

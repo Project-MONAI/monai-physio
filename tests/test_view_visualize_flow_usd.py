@@ -338,6 +338,10 @@ def test_the_command_shows_a_flow_or_says_that_the_file_has_none(
     monkeypatch.setattr("sys.argv", ["monai-physio-view", str(plain), *arguments])
     assert main() == 1
     assert "--flow needs a tetrahedral mesh with a velocity" in capsys.readouterr().err
+    # Asking for no flow is fine for a file that has none.
+    none = ["--flow", "none", "--screenshot", str(image)]
+    monkeypatch.setattr("sys.argv", ["monai-physio-view", str(plain), *none])
+    assert main() == 0
 
 
 def test_the_frames_are_those_of_the_points_and_of_an_indexed_velocity(

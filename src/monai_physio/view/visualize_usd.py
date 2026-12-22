@@ -81,8 +81,9 @@ _KEPT_FRAMES, _KEPT_POINTS = 64, 8_000_000
 
 #: Prefixes the VTK-to-USD exporter adds to point and cell array names.
 _PREFIXES = ("vtk_point_", "vtk_cell_")
-#: Primvars that are appearance or VTK bookkeeping, not values to show.
-_SKIPPED = ("displayColor", "displayOpacity", "st", "vtkOriginal")
+#: Primvars that are appearance or VTK bookkeeping, not values to show: the
+#: texture coordinates ``st``, and names that contain one of the others.
+_SKIPPED = ("displayColor", "displayOpacity", "vtkOriginal")
 
 
 @dataclass
@@ -144,12 +145,18 @@ class _Mesh:
         #: derived value and no probe.
         self.varying = False
         self._topology_time: Optional[Usd.TimeCode] = None
+        #: The attributes that hold the faces of a polygon mesh.
+        self.topology: tuple[Usd.Attribute, ...] = ()
         if prim.IsA(UsdGeom.TetMesh):
             self.triangles = _tetrahedra_surface(UsdGeom.TetMesh(prim))
             self.indices = wp.array(self.triangles, dtype=wp.int32)
         else:
-            corners = UsdGeom.Mesh(prim).GetFaceVertexIndicesAttr()
-            self.varying = corners.GetNumTimeSamples() > 1
+            mesh = UsdGeom.Mesh(prim)
+            self.topology = (
+                mesh.GetFaceVertexCountsAttr(),
+                mesh.GetFaceVertexIndicesAttr(),
+            )
+            self.varying = self.topology[1].GetNumTimeSamples() > 1
             self.set_topology(Usd.TimeCode.EarliestTime())
         colors = gprim.GetDisplayColorAttr().Get()
         self.color = (
@@ -184,12 +191,10 @@ class _Mesh:
         if time == self._topology_time:
             return
         self._topology_time = time
-        mesh = UsdGeom.Mesh(self.prim)
-        counts = np.asarray(mesh.GetFaceVertexCountsAttr().Get(time), dtype=np.int64)
+        counts = np.asarray(self.topology[0].Get(time), dtype=np.int64)
         self.face_count = len(counts)
         self.triangles, self.faces = _triangulate(
-            counts,
-            np.asarray(mesh.GetFaceVertexIndicesAttr().Get(time), dtype=np.int32),
+            counts, np.asarray(self.topology[1].Get(time), dtype=np.int32)
         )
         self.indices = wp.array(self.triangles, dtype=wp.int32)
 
@@ -224,9 +229,13 @@ class _Mesh:
         for primvar in primvars:
             name = primvar.GetPrimvarName()
             count = counts.get(primvar.GetInterpolation(), 0)
-            if not count or any(skipped in name for skipped in _SKIPPED):
+            if (
+                not count
+                or name == "st"
+                or any(skipped in name for skipped in _SKIPPED)
+            ):
                 continue
-            samples = primvar.GetAttr().GetTimeSamples()
+            samples = primvar.GetTimeSamples()
             value = primvar.ComputeFlattened(
                 Usd.TimeCode(samples[0]) if samples else time
             )
@@ -328,16 +337,18 @@ class VisualizeUSD(VisualizeBase):
         ]
         if not self.meshes:
             raise ValueError(f"No meshes in {path}")
-        # The frames of the points and of the values that can color them.
+        # The frames of the points, of faces that change and of the values
+        # that can color them (a primvar counts the samples of its indices).
         samples = sorted(
             {
                 time
                 for mesh in self.meshes
-                for attribute in (
+                for sampled in (
                     mesh.points,
-                    *(field.primvar.GetAttr() for field in mesh.fields.values()),
+                    *mesh.topology,
+                    *(field.primvar for field in mesh.fields.values()),
                 )
-                for time in attribute.GetTimeSamples()
+                for time in sampled.GetTimeSamples()
             }
         )
         self.timecodes: list[float] = samples or [self.stage.GetStartTimeCode()]
@@ -366,6 +377,7 @@ class VisualizeUSD(VisualizeBase):
         #: The probed surface, its point and the triangle that was hit.
         self.probe: Optional[tuple[str, int, int]] = None
         self._probe_shown = False
+        self._retired = False
         self._probe_curve: tuple[tuple[object, ...], NDArray[np.float32]] = (
             (),
             np.empty(0, np.float32),
@@ -508,10 +520,31 @@ class VisualizeUSD(VisualizeBase):
         self.arrow_count, self.amplification = other.arrow_count, other.amplification
 
     def retire(self) -> None:
-        """Hide everything this file drew, at its next :meth:`draw`."""
-        self.set_visible(False)
-        self.ghost_visible = self.arrows_visible = False
-        self.probe = None
+        """Hide everything this file drew, at its next :meth:`draw`.
+
+        The file is not read again: it may have been rewritten since.
+        """
+        self._retired = True
+
+    def _hide(self, target: DrawTarget) -> None:
+        """Hide what was drawn, without reading the file."""
+        point = wp.zeros(1, dtype=wp.vec3)
+        corners = wp.zeros(3, dtype=wp.vec3)
+        triangle = wp.array([0, 1, 2], dtype=wp.int32)
+        if self._probe_shown:
+            target.log_points("probe", point, 0.0, PROBE_COLOR, hidden=True)
+        for mesh in self.meshes:
+            names = [mesh.name]
+            if mesh.face_arrays is not None:
+                names.append(f"faces{mesh.name}")
+            if mesh.ghost_shown:
+                names.append(f"ghost{mesh.name}")
+            for name in names:
+                target.log_mesh(name, corners, triangle, dynamic=True, hidden=True)
+            if mesh.arrows_shown:
+                target.log_arrows(
+                    f"arrows{mesh.name}", point, point, _ARROW_COLOR, hidden=True
+                )
 
     def set_reference_frame(self, index: int) -> None:
         """Measure displacement and strain from this frame (the first by default)."""
@@ -879,6 +912,9 @@ class VisualizeUSD(VisualizeBase):
 
     def draw(self, target: DrawTarget) -> None:
         """Send every mesh at the current frame, colored by its field or USD color."""
+        if self._retired:
+            self._hide(target)
+            return
         points = self._frame_points(self.index)
         # The marker is hidden with the surface it is on.
         marked = self.probe is not None and self._shown(self._named(self.probe[0])[0])
@@ -910,7 +946,9 @@ class VisualizeUSD(VisualizeBase):
                 low, high = self.display_limits(mesh.name)
                 colormap = self.colormap_name(mesh.name)
                 values = self._field_values(mesh, chosen, self.index)
-                scalars = np.clip((values - low) / (high - low), 0.0, 1.0)
+                # Not clipped to [0, 1] here: a cutting plane interpolates
+                # the values first, and the viewer clips them when it colors.
+                scalars = (values - low) / (high - low)
             field = mesh.fields.get(chosen)
             per_face = scalars is not None and field is not None and field.per_face
             if per_face:

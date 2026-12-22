@@ -32,6 +32,8 @@ class ViewerBase(MONAIPhysioBase):
         #: Seconds of the clock per second of real time while playing.
         self.rate = 1.0
         self.time_s = float("-inf")
+        #: Seconds a playing loop has shown its last frame; see :meth:`step`.
+        self._held_s = 0.0
         self.set_layers(layers)
 
     def set_layers(self, layers: Sequence[VisualizeBase]) -> None:
@@ -49,7 +51,10 @@ class ViewerBase(MONAIPhysioBase):
         #: Seconds the last frame is shown before a loop wraps to the first:
         #: the time between the last two frames.
         self.tail_s = float(times[-1] - times[-2]) if len(times) > 1 else 0.0
+        # Not a seek: a loop that shows its last frame goes on doing so.
+        held_s = self._held_s
         self.set_time(self.time_s)
+        self._held_s = held_s
 
     @property
     def cameras(self) -> dict[str, Camera]:
@@ -63,7 +68,6 @@ class ViewerBase(MONAIPhysioBase):
     def set_time(self, time_s: float) -> None:
         """Move the clock, clipped to the layers' span, and update the layers."""
         self.time_s = float(np.clip(time_s, self.start_s, self.end_s))
-        #: Seconds a playing loop has shown its last frame; see :meth:`step`.
         self._held_s = 0.0
         for layer in self.layers:
             frame = int(np.searchsorted(layer.times, self.time_s + 1e-9, "right")) - 1
