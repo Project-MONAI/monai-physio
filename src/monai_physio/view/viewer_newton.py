@@ -471,6 +471,8 @@ class ViewerNewton(ViewerBase):
         self._closed = False
         #: Replaced layers, which hide what they drew at the next frame.
         self._retired: list[Union[VisualizeUSD, VisualizeFlowUSD]] = []
+        #: Replaced files, closed once the layers that have them open are gone.
+        self._replaced: list[ProcessUSDSource] = []
         #: Why the USD file could not be reloaded at the last try.
         self._reload_error = ""
         self._light_carrier: Optional[tuple[Any, Any]] = None
@@ -517,7 +519,7 @@ class ViewerNewton(ViewerBase):
         """
         self._show_usd(source.layers(loop=self.loop))
         if self.source is not None and self.source is not source:
-            self.source.close()
+            self._replaced.append(self.source)
         self.source = source
 
     def _show_usd(self, layers: list[VisualizeBase]) -> None:
@@ -713,6 +715,9 @@ class ViewerNewton(ViewerBase):
                 retired.draw(self._cut_target)
             self._retired.clear()
             self.cutting_plane.forget()
+            for replaced in self._replaced:
+                replaced.close()
+            self._replaced.clear()
         # The plane places the seeds of a flow field even when it cuts nothing.
         plane = self.cutting_plane
         seeding = False
@@ -905,6 +910,9 @@ class ViewerNewton(ViewerBase):
         self.viewer.close()
         self.layers.clear()
         self._retired.clear()
+        for replaced in self._replaced:
+            replaced.close()
+        self._replaced.clear()
         if self.source is not None:
             self.source.close()
             self.source = None

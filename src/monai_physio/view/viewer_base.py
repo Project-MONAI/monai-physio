@@ -54,7 +54,8 @@ class ViewerBase(MONAIPhysioBase):
         # Not a seek: a loop that shows its last frame goes on doing so.
         held_s = self._held_s
         self.set_time(self.time_s)
-        self._held_s = held_s
+        if self.time_s == self.end_s:
+            self._held_s = held_s
 
     @property
     def cameras(self) -> dict[str, Camera]:

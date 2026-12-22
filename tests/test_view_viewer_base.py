@@ -74,6 +74,12 @@ def test_a_loop_shows_its_last_frame() -> None:
     assert layer.index == 1
     viewer.step(0.27)
     assert layer.index == 0
+    # Frames added after the one that is held are played, not skipped.
+    viewer.set_time(1.0)
+    viewer.step(0.5)
+    viewer.set_layers([_Layer(np.array([0.0, 1.0, 1.5, 2.0]))])
+    viewer.step(0.25)
+    assert viewer.time_s == pytest.approx(1.25)
 
 
 def test_the_rate_scales_the_playback_speed() -> None:

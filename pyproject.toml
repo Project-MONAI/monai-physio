@@ -163,6 +163,8 @@ view = [
   "newton>=1.9.0,<1.10",
   "pyglet>=2.1.6,<3",
   "imgui-bundle>=1.92.0",
+  # UsdUtils.LocalizeAsset truncates the files it copies before 25.5.
+  "usd-core>=25.5",
 ]
 view-rtx = [
   "monai-physio[view]",

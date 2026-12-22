@@ -124,8 +124,11 @@ def test_the_viewer_obeys_commands(tmp_path: Path) -> None:
         viewer.command({"command": "play"})
         assert (plane.enabled, viewer.playing) == (False, True)
         viewer.command({"command": "pause"})
+        del shown
         viewer.command({"command": "open", "path": str(tmp_path / "other.usdc")})
         viewer.run(frames=2)
+        # The copy of the replaced file is deleted once nothing has it open.
+        assert not Path(source._folder.name).exists()
         (opened,) = viewer.layers
         assert isinstance(opened, VisualizeUSD)
         assert opened.bounds()[1][0] == pytest.approx(5.0)
