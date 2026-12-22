@@ -32,6 +32,7 @@ class ViewerBase(MONAIPhysioBase):
         #: Seconds of the clock per second of real time while playing.
         self.rate = 1.0
         self.time_s = float("-inf")
+        self.end_s = float("-inf")
         #: Seconds a playing loop has shown its last frame; see :meth:`step`.
         self._held_s = 0.0
         self.set_layers(layers)
@@ -45,6 +46,7 @@ class ViewerBase(MONAIPhysioBase):
         if not layers:
             raise ValueError("At least one layer is required")
         self.layers = list(layers)
+        ended_s = self.end_s
         self.start_s = min(float(layer.times[0]) for layer in self.layers)
         self.end_s = max(float(layer.times[-1]) for layer in self.layers)
         times = np.unique(np.concatenate([layer.times for layer in self.layers]))
@@ -54,8 +56,8 @@ class ViewerBase(MONAIPhysioBase):
         # Not a seek: a loop that shows its last frame goes on doing so.
         held_s = self._held_s
         self.set_time(self.time_s)
-        if self.time_s == self.end_s:
-            self._held_s = held_s
+        if self.end_s == ended_s:
+            self._held_s = min(held_s, self.tail_s)
 
     @property
     def cameras(self) -> dict[str, Camera]:

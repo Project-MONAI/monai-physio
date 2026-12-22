@@ -80,6 +80,12 @@ def test_a_loop_shows_its_last_frame() -> None:
     viewer.set_layers([_Layer(np.array([0.0, 1.0, 1.5, 2.0]))])
     viewer.step(0.25)
     assert viewer.time_s == pytest.approx(1.25)
+    # Nor does a hold outlast a timeline that became shorter.
+    viewer.set_time(2.0)
+    viewer.step(0.4)
+    viewer.set_layers([_Layer(np.array([0.0, 1.0, 1.1]))])
+    viewer.step(0.05)
+    assert viewer.time_s == pytest.approx(1.1)
 
 
 def test_the_rate_scales_the_playback_speed() -> None:
