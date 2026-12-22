@@ -471,6 +471,8 @@ class ViewerNewton(ViewerBase):
         self._closed = False
         #: Replaced layers, which hide what they drew at the next frame.
         self._retired: list[Union[VisualizeUSD, VisualizeFlowUSD]] = []
+        #: Why the USD file could not be reloaded at the last try.
+        self._reload_error = ""
         self._light_carrier: Optional[tuple[Any, Any]] = None
         self._light_authored = False
         self._light_warned = False
@@ -525,14 +527,16 @@ class ViewerNewton(ViewerBase):
             for layer in self.layers
             if isinstance(layer, (VisualizeUSD, VisualizeFlowUSD))
         ]
-        for layer, before in zip(layers, old):
-            if isinstance(layer, VisualizeUSD) and isinstance(before, VisualizeUSD):
-                layer.adopt(before)
-            elif isinstance(layer, VisualizeFlowUSD) and isinstance(
-                before, VisualizeFlowUSD
-            ):
-                layer.set_mode(before.mode)
-                layer.set_seeding(before.seeding)
+        surfaces = [layer for layer in old if isinstance(layer, VisualizeUSD)]
+        flows = {
+            layer.name: layer for layer in old if isinstance(layer, VisualizeFlowUSD)
+        }
+        flowed = any(flow.mode != "none" for flow in flows.values())
+        for layer in layers:
+            if isinstance(layer, VisualizeUSD) and surfaces:
+                layer.adopt(surfaces[0])
+            elif isinstance(layer, VisualizeFlowUSD) and layer.name in flows:
+                layer.adopt(flows[layer.name])
         for before in old:
             if isinstance(before, VisualizeUSD):
                 before.retire()
@@ -542,7 +546,14 @@ class ViewerNewton(ViewerBase):
         kept = [layer for layer in self.layers if layer not in old]
         self.set_layers([*layers, *kept])
         self.selection = (0, None)
-        self._reveal_flow()
+        # Only when a flow appeared or went, so that the opacities taken over
+        # from the surfaces shown before are kept.
+        if flowed != any(
+            layer.mode != "none"
+            for layer in layers
+            if isinstance(layer, VisualizeFlowUSD)
+        ):
+            self._reveal_flow()
         if self.camera_name not in self.cameras:
             self.pick_camera(next(iter(self.cameras)))
 
@@ -552,8 +563,12 @@ class ViewerNewton(ViewerBase):
             return
         try:
             self._show_usd(self.source.layers(loop=self.loop))
+            self._reload_error = ""
         except (OSError, ValueError, RuntimeError) as error:
-            self.log_warning("Cannot reload %s: %s", self.source.path, error)
+            # The file is tried again at every look; say why once.
+            if str(error) != self._reload_error:
+                self._reload_error = str(error)
+                self.log_warning("Cannot reload %s: %s", self.source.path, error)
 
     def command(
         self,
@@ -705,6 +720,12 @@ class ViewerNewton(ViewerBase):
             if isinstance(layer, VisualizeFlowUSD):
                 layer.set_seed_plane(plane.origin, plane.normal)
                 seeding |= layer.mode != "none" and layer.seeding == layer.SEEDINGS[0]
+        if plane.enabled and not plane.sized:
+            # The plane goes through the center of all meshes: send them
+            # uncut once, so the first is not cut before the others are seen.
+            plane.enabled = False
+            self.draw(self._cut_target)
+            plane.enabled = True
         self.draw(self._cut_target)
         self._cut_target.draw_plane(seeding)
         if self.renderer == "rtx":
@@ -900,6 +921,8 @@ class ViewerNewton(ViewerBase):
         """The scene, time, cutting plane, view and about panels."""
         listed = self._listed()
         if listed:
+            if self.selection[0] >= len(listed):
+                self.selection = (0, None)
             flows = [layer for layer in listed if isinstance(layer, VisualizeFlowUSD)]
             modes = [flow.mode for flow in flows]
             self.selection = scene_panel(imgui, listed, self.selection)
@@ -928,7 +951,9 @@ class ViewerNewton(ViewerBase):
             elif isinstance(layer, VisualizeArrays):
                 colored += [(layer, name) for name in layer.colored()]
         if colored:
-            chosen = (self._listed()[self.selection[0]], self.selection[1])
+            listed, row = self._listed(), self.selection[0]
+            # The row is past the end just after layers were taken away.
+            chosen = (listed[row] if row < len(listed) else None, self.selection[1])
             shown, name = ([pair for pair in colored if pair == chosen] or colored)[0]
             if isinstance(shown, VisualizeUSD):
                 label = shown.fields[shown.look(name).field][0]
@@ -946,6 +971,10 @@ class ViewerNewton(ViewerBase):
                 label = layer.fields["speed"][0]
                 bars.append((label, layer.colormap, layer.speed_limits()))
                 break
+        for layer in self.layers:
+            legend = layer.scalar_bar()
+            if legend is not None:
+                bars.append(legend)
         for column, (label, colormap, limits) in enumerate(bars):
             scalar_bar(imgui, label, colormap, limits, self._viewport(imgui), column)
 
@@ -953,7 +982,9 @@ class ViewerNewton(ViewerBase):
         """Probe the surface or point under the mouse when it is clicked with
         Ctrl held, and select it in the scene panel.
 
-        The ray stops at the cutting plane, so a removed part cannot be hit.
+        The nearest hit of all layers is probed. For surfaces the ray stops
+        at the cutting plane, so a removed part cannot be hit; point clouds
+        are not cut.
         """
         io = imgui.get_io()
         if not (io.key_ctrl and imgui.is_mouse_clicked(0)):
@@ -966,17 +997,29 @@ class ViewerNewton(ViewerBase):
         if io.want_capture_mouse:
             return
         origin, direction = view_ray(self.viewer.camera, viewport, x, y)
-        span = self.cutting_plane.kept_span(origin, direction)
-        if span is None:
-            return
+        nothing = (float(np.inf), float(np.inf))
+        start, end = self.cutting_plane.kept_span(origin, direction) or nothing
+        best = float(np.inf)
+        probed: Optional[Union[VisualizeUSD, VisualizeArrays]] = None
+        earlier: Any = None
         for layer in self.layers:
-            if isinstance(layer, (VisualizeUSD, VisualizeArrays)) and layer.pick(
-                origin, direction, *span
-            ):
-                assert layer.probe is not None
-                # The curve is among the controls of the probed surface.
-                self.selection = (self._listed().index(layer), layer.probe[0])
-                return
+            before = getattr(layer, "probe", None)
+            if isinstance(layer, VisualizeUSD):
+                distance = layer.pick(origin, direction, start, min(end, best))
+            elif isinstance(layer, VisualizeArrays):
+                distance = layer.pick(origin, direction, 0.0, best, kept=(start, end))
+            else:
+                continue
+            if distance is None:
+                continue
+            if probed is not None:
+                # A nearer hit: the layer hit before keeps its earlier probe.
+                probed.probe = earlier
+            best, probed, earlier = distance, layer, before
+        if probed is not None:
+            assert probed.probe is not None
+            # The curve is among the controls of the probed surface.
+            self.selection = (self._listed().index(probed), probed.probe[0])
 
     def _viewport(self, imgui: Any) -> tuple[float, float, float, float]:
         """Left, top, width and height [pixels] of the 3D view in the window.

@@ -248,6 +248,11 @@ class ProcessCuttingPlane(MONAIPhysioBase):
         self._upper = np.full(3, -np.inf)
         self._seen.clear()
 
+    @property
+    def sized(self) -> bool:
+        """Whether a mesh was seen, so the plane has a center and a size."""
+        return bool(self._seen)
+
     def observe(self, name: str, points: Any) -> None:
         """Grow the box of seen meshes by a mesh, the first time its name is seen."""
         if name in self._seen:
@@ -274,7 +279,11 @@ class ProcessCuttingPlane(MONAIPhysioBase):
         """
         vertices, triangles = points.shape[0], indices.shape[0] // 3
         buffers = self._buffers.get(name)
-        if buffers is None or buffers[0].shape[0] != vertices + 3 * triangles:
+        if (
+            buffers is None
+            or buffers[0].shape[0] != vertices + 3 * triangles
+            or buffers[1].shape[0] != 6 * triangles
+        ):
             buffers = (
                 wp.empty(vertices + 3 * triangles, dtype=wp.vec3, device=points.device),
                 wp.empty(6 * triangles, dtype=wp.int32, device=points.device),

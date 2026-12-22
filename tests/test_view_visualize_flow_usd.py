@@ -207,6 +207,10 @@ def test_seeds_lie_on_the_plane_or_fill_the_lumen(flow: VisualizeFlowUSD) -> Non
     # The seeds stay in the box, up to the half grid spacing they were moved.
     reach = flow.tracers.spacing
     assert starts.min() > -reach and starts[:, 1:].max() < 0.2 + reach
+    # A plane that misses the lumen gives no seeds: the arrows are hidden.
+    flow.set_seed_plane(np.array([5.0, 0.0, 0.0]), np.array([1.0, 0.0, 0.0]))
+    assert _draw(flow)[f"{NAME}/arrows"]["hidden"]
+    assert _draw(flow) == {}
     flow.set_seeding("whole lumen")
     assert _draw(flow)[f"{NAME}/arrows"]["starts"][:, 0].std() > 0.1
     flow.set_seeding("cutting plane")
@@ -334,3 +338,63 @@ def test_the_command_shows_a_flow_or_says_that_the_file_has_none(
     monkeypatch.setattr("sys.argv", ["monai-physio-view", str(plain), *arguments])
     assert main() == 1
     assert "--flow needs a tetrahedral mesh with a velocity" in capsys.readouterr().err
+
+
+def test_the_frames_are_those_of_the_points_and_of_an_indexed_velocity(
+    tmp_path: Path,
+) -> None:
+    """The points have a frame the velocity lacks, and the velocity is one
+    value that every point refers to."""
+    path = write_flow_stage(tmp_path / "flow.usda")
+    stage = Usd.Stage.Open(str(path))
+    prim = stage.GetPrimAtPath(PRIM)
+    points = UsdGeom.PointBased(prim).GetPointsAttr()
+    points.Set(points.Get(), Usd.TimeCode(2))
+    velocity = UsdGeom.PrimvarsAPI(prim).GetPrimvar("vtk_point_velocity_m_s")
+    for frame, speed in enumerate((0.5, 1.0)):
+        one = np.array([[speed, 0.0, 0.0]], np.float32)
+        velocity.Set(Vt.Vec3fArray.FromNumpy(one), Usd.TimeCode(frame))
+    velocity.SetIndices(Vt.IntArray([0] * 8))
+    stage.GetRootLayer().Save()
+    del stage
+    flow = VisualizeFlowUSD(path)
+    np.testing.assert_allclose(flow.times, [0.0, 0.1, 0.2])
+    flow.set_mode("arrows")
+    flow.set_arrows(50, 0.1)
+    flow.set_time(2)
+    arrows = _draw(flow)[f"{NAME}/arrows"]
+    np.testing.assert_allclose(
+        arrows["ends"] - arrows["starts"], [[0.1, 0.0, 0.0]] * 50, atol=1e-6
+    )
+
+
+def test_a_reloaded_file_keeps_how_its_flow_and_surfaces_were_drawn(
+    tmp_path: Path,
+) -> None:
+    pytest.importorskip("newton")
+    from monai_physio.view.process_usd_source import ProcessUSDSource
+    from monai_physio.view.viewer_newton import ViewerNewton
+
+    path = write_flow_stage(tmp_path / "flow.usda")
+    source = ProcessUSDSource(path)
+    viewer = ViewerNewton(source.layers(), headless=True, width=64, height=64)
+    try:
+        surface, flow = viewer.layers
+        assert isinstance(surface, VisualizeUSD)
+        assert isinstance(flow, VisualizeFlowUSD)
+        assert surface.shown_opacity() == 0.3
+        surface.set_opacity(0.8)
+        flow.set_mode("arrows")
+        flow.set_colormap("viridis")
+        flow.set_speed_limit(2.0)
+        flow.set_arrows(40, 0.2)
+        viewer.open_usd(source)
+        surface, flow = viewer.layers
+        assert isinstance(surface, VisualizeUSD)
+        assert isinstance(flow, VisualizeFlowUSD)
+        assert surface.shown_opacity() == 0.8
+        assert (flow.mode, flow.colormap) == ("arrows", "viridis")
+        assert flow.speed_limits() == (0.0, 2.0)
+        assert (flow.arrow_count, flow.arrow_scale_s) == (40, 0.2)
+    finally:
+        viewer.close()

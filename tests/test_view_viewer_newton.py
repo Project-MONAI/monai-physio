@@ -366,3 +366,53 @@ def test_rtx_draws_segments_with_a_color_each_as_spheres() -> None:
         ("lines", "each", colors, False),
         ("arrows", "tips", colors, False),
     ]
+
+
+def test_a_layer_with_a_legend_gets_a_scalar_bar() -> None:
+    """The saved-flow visualizers give their legend to the window this way."""
+    from tests.test_view_visualize_arrays import _Overlay
+
+    class _Legend(_Strip):
+        def scalar_bar(self) -> tuple[str, str, tuple[float, float]]:
+            return ("speed (m/s)", "turbo", (0.0, 2.0))
+
+    assert _Strip().scalar_bar() is None
+    viewer = ViewerNewton([_Legend()], headless=True)
+    try:
+        imgui = _Overlay()
+        viewer._overlays(imgui)
+        assert imgui.texts[:2] == ["speed (m/s)", "2"]
+    finally:
+        viewer.close()
+
+
+def test_the_first_frame_is_cut_through_the_center_of_all_meshes() -> None:
+    """The plane is placed from every mesh before any of them is cut."""
+
+    class _Pair(VisualizeBase):
+        def __init__(self) -> None:
+            super().__init__(np.array([0.0]))
+            self.cameras["front"] = Camera((0.0, -5.0, 0.0), 90.0, 0.0)
+            self.centers: list[float] = []
+
+        def draw(self, target: DrawTarget) -> None:
+            triangle = np.array([[0, 0, 0], [1, 0, 0], [0, 0, 1]], np.float32)
+            for name, shift in (("near", 0.0), ("far", 10.0)):
+                points = triangle + np.array([shift, 0.0, 0.0], np.float32)
+                target.log_mesh(
+                    name,
+                    wp.array(points, dtype=wp.vec3),
+                    wp.array([0, 1, 2], dtype=wp.int32),
+                )
+                self.centers.append(float(viewer.cutting_plane.center[0]))
+
+    layer = _Pair()
+    viewer = ViewerNewton([layer], headless=True, width=64, height=64)
+    try:
+        viewer.cutting_plane.enabled = True
+        viewer.frame()
+        # Sent uncut once, then cut with the plane at the center of both.
+        assert layer.centers == [0.5, 5.5, 5.5, 5.5]
+        assert viewer.cutting_plane.enabled
+    finally:
+        viewer.close()

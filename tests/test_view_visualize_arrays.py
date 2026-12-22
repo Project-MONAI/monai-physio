@@ -207,8 +207,26 @@ def test_a_ray_probes_a_surface_and_a_point_cloud() -> None:
     # A hidden item is not hit.
     layer.set_visible(False, "plain")
     layer.set_visible(False, "cells")
-    assert layer.pick(origin, along)
+    assert layer.pick(origin, along) == pytest.approx(5.0)
     assert layer.probe == ("wall", 2)
+    # A cutting plane that keeps nothing of the ray stops surfaces, not points.
+    layer.set_visible(True, "cells")
+    removed = (float(np.inf), float(np.inf))
+    assert layer.pick(origin, along, kept=removed)
+    assert layer.probe == ("cells", 2)
+    layer.set_visible(False, "cells")
+    assert layer.pick(origin, along, kept=removed) is None
+    # A fully transparent surface is not hit, has no legend and no marker.
+    assert layer.pick(origin, along)
+    assert layer.colored() == ["wall"]
+    layer.set_opacity(0.0, "wall")
+    assert layer.colored() == []
+    assert layer.pick(origin, along) is None
+    layer.draw(recorder)
+    (marker,) = [call for name, call in recorder.calls.items() if "probe" in name]
+    assert marker["hidden"]
+    layer.set_opacity(1.0, "wall")
+    layer.draw(recorder)
 
     # The probe goes with its item, and the marker is hidden once.
     layer.remove("wall")
@@ -226,6 +244,12 @@ def test_arrays_are_validated() -> None:
         layer.set_surface("wall", _SQUARE, _TRIANGLES + 2)
     with pytest.raises(ValueError, match="scalars must be"):
         layer.set_surface("wall", _SQUARE, _TRIANGLES, scalars=[1.0, 2.0])
+    with pytest.raises(ValueError, match="scalars must be"):
+        layer.set_surface(
+            "wall", _SQUARE, _TRIANGLES, scalars=np.ones((0, 4)), limits=(0.0, 1.0)
+        )
+    with pytest.raises(ValueError, match="red, green, blue"):
+        layer.set_surface("wall", _SQUARE, _TRIANGLES, color=(1.0, 0.0))  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="Unknown colormap"):
         layer.set_surface("wall", _SQUARE, _TRIANGLES, scalars=np.ones(4), colormap="x")
     with pytest.raises(ValueError, match="radius"):
@@ -320,3 +344,51 @@ def test_a_viewer_process_draws_what_is_sent_to_it(tmp_path: Path) -> None:
     center = pixels[pixels.shape[0] // 2, pixels.shape[1] // 2].astype(int)
     assert center[2] > 100 and center[2] > 2 * center[0]
     assert sys.executable == command[0]
+
+
+class _Click(_Overlay):
+    """A Ctrl+click in the middle of the window."""
+
+    def get_io(self) -> Any:
+        return SimpleNamespace(
+            key_ctrl=True,
+            want_capture_mouse=False,
+            mouse_pos=SimpleNamespace(x=320.0, y=240.0),
+            display_size=SimpleNamespace(x=640.0, y=480.0),
+        )
+
+    def is_mouse_clicked(self, button: int) -> bool:
+        return True
+
+
+def test_a_click_probes_the_nearest_surface_of_all_layers() -> None:
+    pytest.importorskip("newton")
+    from monai_physio.view.viewer_newton import ViewerNewton
+
+    first, second = VisualizeArrays(), VisualizeArrays()
+    first.set_surface("first", _SQUARE, _TRIANGLES, scalars=np.ones(4))
+    second.set_surface("second", _SQUARE, _TRIANGLES, scalars=np.ones(4))
+    viewer = ViewerNewton([first, second], headless=True, width=640, height=480)
+    try:
+        # The squares face the camera, one behind the other, in both orders.
+        winners = []
+        for offset in (-1.0, 1.0):
+            first.clear_probe()
+            second.clear_probe()
+            moved = _SQUARE + np.array([0.0, offset, 0.0], np.float32)
+            second.set_surface("second", moved, _TRIANGLES, scalars=np.ones(4))
+            viewer._overlays(_Click())
+            layer = viewer._listed()[viewer.selection[0]]
+            assert isinstance(layer, VisualizeArrays)
+            other = first if layer is second else second
+            assert layer.probe is not None and other.probe is None
+            winners.append(viewer.selection[1])
+        assert set(winners) == {"first", "second"}
+        # A row past the end, as after layers were taken away, is not used.
+        viewer.selection = (1, None)
+        viewer.set_layers([first])
+        viewer._overlays(_Overlay())
+        viewer._panels(_Overlay())
+        assert viewer.selection[0] == 0
+    finally:
+        viewer.close()

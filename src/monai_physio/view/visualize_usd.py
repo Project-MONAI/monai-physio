@@ -139,17 +139,18 @@ class _Mesh:
         self.triangles: NDArray[np.int32]
         self.faces: Optional[NDArray[np.int64]] = None
         self.face_count = 0
+        #: Whether the faces change over time. Such a mesh has no point that
+        #: stays the same from frame to frame, so it offers no motion, no
+        #: derived value and no probe.
+        self.varying = False
+        self._topology_time: Optional[Usd.TimeCode] = None
         if prim.IsA(UsdGeom.TetMesh):
             self.triangles = _tetrahedra_surface(UsdGeom.TetMesh(prim))
+            self.indices = wp.array(self.triangles, dtype=wp.int32)
         else:
-            mesh = UsdGeom.Mesh(prim)
-            counts = np.asarray(mesh.GetFaceVertexCountsAttr().Get(), dtype=np.int64)
-            self.face_count = len(counts)
-            self.triangles, self.faces = _triangulate(
-                counts,
-                np.asarray(mesh.GetFaceVertexIndicesAttr().Get(), dtype=np.int32),
-            )
-        self.indices = wp.array(self.triangles, dtype=wp.int32)
+            corners = UsdGeom.Mesh(prim).GetFaceVertexIndicesAttr()
+            self.varying = corners.GetNumTimeSamples() > 1
+            self.set_topology(Usd.TimeCode.EarliestTime())
         colors = gprim.GetDisplayColorAttr().Get()
         self.color = (
             (float(colors[0][0]), float(colors[0][1]), float(colors[0][2]))
@@ -165,7 +166,7 @@ class _Mesh:
         self.look = SurfaceLook()
         self.fields = self._find_fields()
         #: Whether the points change over time, which strain and motion need.
-        self.moving = len(self.points.GetTimeSamples()) > 1
+        self.moving = not self.varying and len(self.points.GetTimeSamples()) > 1
         self.surface_fields: Optional[ProcessSurfaceFields] = None
         #: The reference frame last read, and its world points.
         self.reference: tuple[int, NDArray[np.float64]] = (-1, np.empty((0, 3)))
@@ -178,10 +179,26 @@ class _Mesh:
         #: Per-face drawing arrays last sent, to hide that object again.
         self.face_arrays: Optional[tuple[wp.array, wp.array]] = None
 
+    def set_topology(self, time: Usd.TimeCode) -> None:
+        """Read the faces of a polygon mesh at a time, once per time."""
+        if time == self._topology_time:
+            return
+        self._topology_time = time
+        mesh = UsdGeom.Mesh(self.prim)
+        counts = np.asarray(mesh.GetFaceVertexCountsAttr().Get(time), dtype=np.int64)
+        self.face_count = len(counts)
+        self.triangles, self.faces = _triangulate(
+            counts,
+            np.asarray(mesh.GetFaceVertexIndicesAttr().Get(time), dtype=np.int32),
+        )
+        self.indices = wp.array(self.triangles, dtype=wp.int32)
+
     def has(self, field: str) -> bool:
         """Whether the mesh carries a field, in the file or derived."""
         return field in self.fields or (
-            field in _DERIVED and (self.moving or field == _CURVATURE)
+            field in _DERIVED
+            and not self.varying
+            and (self.moving or field == _CURVATURE)
         )
 
     def _find_fields(self) -> dict[str, _Field]:
@@ -311,8 +328,17 @@ class VisualizeUSD(VisualizeBase):
         ]
         if not self.meshes:
             raise ValueError(f"No meshes in {path}")
+        # The frames of the points and of the values that can color them.
         samples = sorted(
-            {t for mesh in self.meshes for t in mesh.points.GetTimeSamples()}
+            {
+                time
+                for mesh in self.meshes
+                for attribute in (
+                    mesh.points,
+                    *(field.primvar.GetAttr() for field in mesh.fields.values()),
+                )
+                for time in attribute.GetTimeSamples()
+            }
         )
         self.timecodes: list[float] = samples or [self.stage.GetStartTimeCode()]
         rate = self.stage.GetTimeCodesPerSecond() or 24.0
@@ -559,7 +585,7 @@ class VisualizeUSD(VisualizeBase):
         direction: NDArray[np.float64],
         start: float = 0.0,
         reach: float = float(np.inf),
-    ) -> bool:
+    ) -> Optional[float]:
         """Probe the surface point that a ray hits first, as drawn now.
 
         Args:
@@ -569,14 +595,16 @@ class VisualizeUSD(VisualizeBase):
             reach: Distance [m] along the ray after which hits are ignored.
 
         Returns:
-            Whether a drawn surface was hit. A hit sets ``probe`` to the
-            surface, the corner of the hit triangle nearest the hit, and the
-            triangle; a miss leaves it unchanged.
+            The distance [m] of the hit, or ``None`` when no drawn surface
+            was hit. A hit sets ``probe`` to the surface, the corner of the
+            hit triangle nearest the hit, and the triangle; a miss leaves it
+            unchanged. A surface whose faces change over time is passed
+            through.
         """
         best = float(reach)
         hit = None
         for mesh in self.meshes:
-            if not self._shown(mesh):
+            if mesh.varying or not self._shown(mesh):
                 continue
             points = self._amplified(
                 mesh, self._mesh_points(mesh, self.index).astype(np.float32)
@@ -587,9 +615,10 @@ class VisualizeUSD(VisualizeBase):
                 best, triangle, nearest = found
                 corner = mesh.triangles[3 * triangle + nearest]
                 hit = (mesh.name, int(corner), triangle)
-        if hit is not None:
-            self.probe = hit
-        return hit is not None
+        if hit is None:
+            return None
+        self.probe = hit
+        return best
 
     def clear_probe(self) -> None:
         """Remove the probe and its marker."""
@@ -851,15 +880,20 @@ class VisualizeUSD(VisualizeBase):
     def draw(self, target: DrawTarget) -> None:
         """Send every mesh at the current frame, colored by its field or USD color."""
         points = self._frame_points(self.index)
-        if self.probe is None and self._probe_shown:
+        # The marker is hidden with the surface it is on.
+        marked = self.probe is not None and self._shown(self._named(self.probe[0])[0])
+        if not marked and self._probe_shown:
+            self._probe_shown = False
             target.log_points(
                 "probe", wp.zeros(1, dtype=wp.vec3), 0.0, PROBE_COLOR, hidden=True
             )
         for mesh in self.meshes:
+            if mesh.varying:
+                mesh.set_topology(Usd.TimeCode(self.timecodes[self.index]))
             positions = points[mesh.name].astype(np.float32)
             if mesh.moving:
                 positions = self._draw_motion(target, mesh, positions)
-            if self.probe is not None and self.probe[0] == mesh.name:
+            if marked and self.probe is not None and self.probe[0] == mesh.name:
                 self._probe_shown = True
                 marker = positions[self.probe[1] : self.probe[1] + 1]
                 target.log_points(

@@ -269,6 +269,15 @@ class VisualizeBase(MONAIPhysioBase):
 
         return offscreen(self, self.FRAME_SIZE, self.LINE_WIDTH_PX)
 
+    def scalar_bar(self) -> Optional[tuple[str, str, tuple[float, float]]]:
+        """The legend a viewer window draws for this visualizer.
+
+        Returns:
+            The label, the matplotlib colormap name and the values at the
+            ends of the colormap, or ``None`` for no legend.
+        """
+        return None
+
     def draw(self, target: DrawTarget) -> None:
         """Send the current frame to a viewer."""
         raise NotImplementedError

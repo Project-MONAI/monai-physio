@@ -143,6 +143,10 @@ class VisualizeFlowFields1DNS(VisualizeBase):
             wp.array(colors.astype(np.float32), dtype=wp.vec3),
         )
 
+    def scalar_bar(self) -> tuple[str, str, tuple[float, float]]:
+        """The shown field's label, colormap and limits."""
+        return (*self.fields[self.field], self.limits[self.field])
+
     def _render(self, viewer: ViewerNewton) -> NDArray[np.uint8]:
         """Return the current frame of a viewer with the scalar bar and inflow."""
         viewer.frame()

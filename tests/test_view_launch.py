@@ -42,6 +42,18 @@ def test_the_command_line_is_one_the_viewer_parses(tmp_path: Path) -> None:
     assert args.flow == "particles" and args.control
 
 
+def test_small_negative_numbers_are_written_without_an_exponent(
+    tmp_path: Path,
+) -> None:
+    """argparse takes ``-1e-05`` for an option."""
+    command = launch_command(
+        tmp_path / "scene.usd", time=-1e-5, color_range=(-1e-5, 2.5e-7)
+    )
+    assert command[-5:] == ["--time", "-0.00001", "--range", "-0.00001", "0.00000025"]
+    args = build_parser().parse_args(command[3:])
+    assert (args.time, args.range) == (-1e-5, [-1e-5, 2.5e-7])
+
+
 def test_the_default_command_line_has_the_file_alone(tmp_path: Path) -> None:
     usd = tmp_path / "scene.usd"
     assert launch_command(usd) == [

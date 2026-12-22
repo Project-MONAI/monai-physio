@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+from decimal import Decimal
 from pathlib import Path
 from typing import Optional, Union
 
@@ -72,10 +73,21 @@ def launch_command(
     }
     for option, value in values.items():
         if value is not None:
-            command += [option, str(value)]
+            command += [option, _text(value)]
     if color_range is not None:
-        command += ["--range", str(color_range[0]), str(color_range[1])]
+        command += ["--range", _text(color_range[0]), _text(color_range[1])]
     return command
+
+
+def _text(value: Union[str, float]) -> str:
+    """A value as a command-line argument.
+
+    A number is written without an exponent: argparse takes ``-1e-05`` for
+    an option, not for a negative number.
+    """
+    if isinstance(value, str):
+        return value
+    return format(Decimal(repr(float(value))), "f")
 
 
 def launch(

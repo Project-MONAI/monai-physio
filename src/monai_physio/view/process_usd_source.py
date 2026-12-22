@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 from typing import Optional, Union
 
-from pxr import Sdf
+from pxr import Sdf, Usd
 
 from ..monai_physio_base import MONAIPhysioBase
 from .visualize_base import VisualizeBase
@@ -64,10 +64,12 @@ class ProcessUSDSource(MONAIPhysioBase):
         layer = Sdf.Layer.FindOrOpen(str(self.path))
         if layer is None:
             raise ValueError(f"Cannot open USD stage: {self.path}")
-        composed = bool(layer.GetCompositionAssetDependencies())
-        del layer
-        if composed:
+        if layer.GetCompositionAssetDependencies():
+            # USD keeps the layers of the shown stage open: read them again,
+            # whatever their modification times say.
+            Sdf.Layer.ReloadLayers(set(Usd.Stage.Open(layer).GetUsedLayers()), True)
             return self.path
+        del layer
         # Copies that no visualizer has open any more; a failure leaves them
         # for close().
         for old in Path(self._folder.name).iterdir():
@@ -85,11 +87,13 @@ class ProcessUSDSource(MONAIPhysioBase):
             :class:`VisualizeFlowUSD` for each tetrahedral mesh with a velocity.
         """
         # Before copying, so that a change during the copy is noticed.
-        self._loaded = self._seen = self._stamp()
+        stamp = self._seen = self._stamp()
         copy = self._snapshot()
         layers: list[VisualizeBase] = [VisualizeUSD(copy, loop=loop)]
         for prim_path in VisualizeFlowUSD.flow_prims(copy):
             layers.append(VisualizeFlowUSD(copy, prim_path, loop=loop))
+        # Only now, so that a file that could not be read is tried again.
+        self._loaded = stamp
         return layers
 
     def changed(self) -> bool:

@@ -41,15 +41,32 @@ def test_scrub_maps_a_fraction_of_the_span() -> None:
 
 
 def test_step_advances_only_while_playing_and_wraps() -> None:
-    """A paused viewer holds; a playing one wraps past the end."""
+    """A paused viewer holds; a playing one shows the last frame as long as
+    the frame before it, then wraps."""
     viewer, _, _ = _viewer()
     viewer.step(0.5)
     assert viewer.time_s == 0.0
     viewer.set_playing(True)
     viewer.step(1.5)
     assert viewer.time_s == pytest.approx(1.5)
+    # The last two frames are 1 s apart: the last one is held for 1 s.
+    assert viewer.tail_s == 1.0
+    viewer.step(1.0)
+    assert viewer.time_s == 2.0
     viewer.step(1.0)
     assert viewer.time_s == pytest.approx(0.5)
+
+
+def test_a_loop_shows_its_last_frame() -> None:
+    """Steps that never land on the last frame's time still show it."""
+    layer = _Layer(np.array([0.0, 1.0]))
+    viewer = ViewerBase([layer])
+    viewer.set_playing(True)
+    shown = []
+    for _ in range(12):
+        viewer.step(0.27)
+        shown.append(layer.index)
+    assert shown == [0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 1]
 
 
 def test_the_rate_scales_the_playback_speed() -> None:

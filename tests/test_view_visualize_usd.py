@@ -719,3 +719,68 @@ def test_a_hidden_surface_is_not_probed_and_shows_no_field(field_path: Path) -> 
     lower, upper = visualize.bounds()
     origin = (lower + upper) / 2.0 + np.array([0.0, 0.0, 10.0])
     assert not visualize.pick(origin, np.array([0.0, 0.0, -1.0]))
+
+
+def test_time_sampled_values_on_still_points_give_frames(tmp_path: Path) -> None:
+    """A pressure that changes on points that do not is played too."""
+    path = tmp_path / "still.usda"
+    stage = Usd.Stage.CreateNew(str(path))
+    stage.SetTimeCodesPerSecond(1.0)
+    UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
+    mesh = UsdGeom.Mesh.Define(stage, "/wall")
+    mesh.GetFaceVertexCountsAttr().Set([3])
+    mesh.GetFaceVertexIndicesAttr().Set([0, 1, 2])
+    mesh.GetPointsAttr().Set([(0, 0, 0), (1, 0, 0), (0, 1, 0)])
+    pressure = UsdGeom.PrimvarsAPI(mesh).CreatePrimvar(
+        "pressure", Sdf.ValueTypeNames.FloatArray, UsdGeom.Tokens.vertex
+    )
+    for frame in range(3):
+        pressure.Set([float(frame)] * 3, Usd.TimeCode(frame))
+    stage.GetRootLayer().Save()
+    visualize = VisualizeUSD(path)
+    np.testing.assert_array_equal(visualize.times, [0.0, 1.0, 2.0])
+    visualize.set_field("pressure")
+    assert visualize.display_limits() == (0.0, 2.0)
+    visualize.set_time(2)
+    np.testing.assert_array_equal(_draw(visualize)["/wall"]["scalars"], [1.0] * 3)
+
+
+def test_faces_that_change_over_time_are_read_at_each_frame(tmp_path: Path) -> None:
+    """A triangle becomes a square: each frame is drawn with its own faces,
+    and nothing that needs the same points in every frame is offered."""
+    path = tmp_path / "varying.usda"
+    stage = Usd.Stage.CreateNew(str(path))
+    stage.SetTimeCodesPerSecond(1.0)
+    UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
+    mesh = UsdGeom.Mesh.Define(stage, "/wall")
+    square = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+    frames = (([3], [0, 1, 2], square[:3]), ([3, 3], [0, 1, 2, 0, 2, 3], square))
+    for frame, (counts, corners, points) in enumerate(frames):
+        time = Usd.TimeCode(frame)
+        mesh.GetFaceVertexCountsAttr().Set(counts, time)
+        mesh.GetFaceVertexIndicesAttr().Set(corners, time)
+        mesh.GetPointsAttr().Set(points, time)
+    stage.GetRootLayer().Save()
+    visualize = VisualizeUSD(path)
+    assert list(visualize.fields) == [USD_COLOR]
+    drawn = _draw(visualize)["/wall"]
+    assert (len(drawn["points"]), len(drawn["indices"])) == (3, 3)
+    visualize.set_time(1)
+    drawn = _draw(visualize)["/wall"]
+    assert (len(drawn["points"]), len(drawn["indices"])) == (4, 6)
+    assert visualize.pick(np.array([0.5, 0.4, 3.0]), np.array([0.0, 0.0, -1.0])) is None
+
+
+def test_the_probe_marker_is_hidden_with_its_surface(field_path: Path) -> None:
+    visualize = VisualizeUSD(field_path)
+    distance = visualize.pick(np.array([0.9, 0.1, 3.0]), np.array([0.0, 0.0, -1.0]))
+    assert distance == pytest.approx(3.0)
+    recorder = _Recorder()
+    visualize.draw(recorder)  # type: ignore[arg-type]
+    assert not recorder.points["probe"]["hidden"]
+    visualize.set_opacity(0.0, "/World/pair")
+    visualize.draw(recorder)  # type: ignore[arg-type]
+    assert recorder.points["probe"]["hidden"]
+    visualize.set_opacity(None, "/World/pair")
+    visualize.draw(recorder)  # type: ignore[arg-type]
+    assert not recorder.points["probe"]["hidden"]

@@ -8,8 +8,8 @@ viewer's standard input. Each command is one line of JSON (UTF-8) with a
 bytes, little-endian and in C order, in the listed order. The data goes from
 memory to memory; no file is written.
 
-:func:`send_command` writes a command and needs only NumPy, so the sending
-program needs none of the viewer's packages. :class:`ProcessControl` reads
+:func:`send_command` writes a command with NumPy alone, so the sending
+program needs ``monai-physio`` but none of the viewer's packages. :class:`ProcessControl` reads
 them in the viewer, where ``ViewerNewton.command`` obeys them.
 
 The commands, by their ``"command"`` name, and their values:

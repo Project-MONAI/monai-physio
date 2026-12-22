@@ -469,6 +469,10 @@ class VisualizeFlowFieldsBase(VisualizeBase):
             points=self._particles, radii=0.2 * tracers.spacing, colors=_vec3(colors),
         )  # fmt: skip
 
+    def scalar_bar(self) -> tuple[str, str, tuple[float, float]]:
+        """The shown field's label, colormap and display limits."""
+        return (*self.fields[self.field], self.display_limits)
+
     def _render(self, viewer: ViewerNewton) -> NDArray[np.uint8]:
         """Return the current frame of a viewer with the scalar bar and captions."""
         viewer.frame()

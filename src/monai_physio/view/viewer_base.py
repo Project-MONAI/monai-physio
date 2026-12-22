@@ -45,6 +45,10 @@ class ViewerBase(MONAIPhysioBase):
         self.layers = list(layers)
         self.start_s = min(float(layer.times[0]) for layer in self.layers)
         self.end_s = max(float(layer.times[-1]) for layer in self.layers)
+        times = np.unique(np.concatenate([layer.times for layer in self.layers]))
+        #: Seconds the last frame is shown before a loop wraps to the first:
+        #: the time between the last two frames.
+        self.tail_s = float(times[-1] - times[-2]) if len(times) > 1 else 0.0
         self.set_time(self.time_s)
 
     @property
@@ -59,6 +63,8 @@ class ViewerBase(MONAIPhysioBase):
     def set_time(self, time_s: float) -> None:
         """Move the clock, clipped to the layers' span, and update the layers."""
         self.time_s = float(np.clip(time_s, self.start_s, self.end_s))
+        #: Seconds a playing loop has shown its last frame; see :meth:`step`.
+        self._held_s = 0.0
         for layer in self.layers:
             frame = int(np.searchsorted(layer.times, self.time_s + 1e-9, "right")) - 1
             layer.set_time(max(frame, 0))
@@ -95,20 +101,24 @@ class ViewerBase(MONAIPhysioBase):
     def step(self, elapsed_s: float) -> None:
         """Advance the clock by ``rate * elapsed_s`` seconds when playing.
 
-        At the end the clock wraps to the start, or, with looping off, stops
-        there and pauses.
+        At the end the clock shows the last frame for ``tail_s`` and wraps to
+        the start, or, with looping off, stops there and pauses.
         """
         if not self.playing:
             return
         span = self.end_s - self.start_s
-        time_s = self.time_s + self.rate * elapsed_s
+        time_s = self.time_s + self._held_s + self.rate * elapsed_s
+        held_s = 0.0
         if time_s > self.end_s:
             if self.loop and span > 0:
-                time_s = self.start_s + (time_s - self.start_s) % span
+                phase = (time_s - self.start_s) % (span + self.tail_s)
+                held_s = max(phase - span, 0.0)
+                time_s = self.start_s + min(phase, span)
             else:
                 time_s = self.end_s
                 self.playing = False
         self.set_time(time_s)
+        self._held_s = held_s
 
     def draw(self, target: DrawTarget) -> None:
         """Draw every layer at the current clock time."""

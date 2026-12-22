@@ -85,15 +85,22 @@ def test_a_rewritten_file_is_reported_once_it_stops_changing(
 
 
 def test_a_file_with_references_is_opened_in_place(tmp_path: Path) -> None:
-    _write(tmp_path / "part.usdc", 1.0)
+    _write(tmp_path / "part.usda", 1.0)
     path = tmp_path / "scene.usda"
     stage = Usd.Stage.CreateNew(str(path))
-    stage.DefinePrim("/part").GetReferences().AddReference("./part.usdc", "/wall")
+    stage.DefinePrim("/part").GetReferences().AddReference("./part.usda", "/wall")
     stage.GetRootLayer().Save()
     del stage
-    shown = ProcessUSDSource(path).layers()[0]
+    source = ProcessUSDSource(path)
+    shown = source.layers()[0]
     assert isinstance(shown, VisualizeUSD)
     assert shown.path == path and shown.surfaces() == ["/part"]
+    # A rewritten part is read again, though the shown stage has it open.
+    before = _width(shown)
+    _write(tmp_path / "part.usda", 3.0)
+    again = source.layers()[0]
+    assert isinstance(again, VisualizeUSD)
+    assert _width(again) == pytest.approx(3.0 * before)
 
 
 def test_closing_deletes_the_copies(
@@ -189,3 +196,30 @@ def test_the_command_leaves_no_copy_behind(
     assert main() == 0
     assert image.is_file() and not list(copies.iterdir())
     assert np.isfinite(image.stat().st_size)
+
+
+def test_a_file_that_could_not_be_read_is_tried_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ProcessUSDSource, "POLL_S", 0.0)
+    path = tmp_path / "scene.usdc"
+    _write(path, 1.0)
+    source = ProcessUSDSource(path)
+    source.layers()
+    _write(path, 2.0)
+    assert not source.changed()
+    assert source.changed()
+    snapshot = source._snapshot
+
+    def locked() -> Path:
+        raise OSError("locked")
+
+    monkeypatch.setattr(source, "_snapshot", locked)
+    with pytest.raises(OSError):
+        source.layers()
+    assert source.changed()
+    monkeypatch.setattr(source, "_snapshot", snapshot)
+    (shown,) = source.layers()
+    assert isinstance(shown, VisualizeUSD)
+    assert _width(shown) == pytest.approx(2.0)
+    assert not source.changed()

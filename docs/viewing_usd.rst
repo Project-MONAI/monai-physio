@@ -75,9 +75,20 @@ failure cannot affect it:
 of the viewer, which keeps running when the host exits. Its keyword arguments
 are the options of the command line; :func:`monai_physio.view.launch_command`
 returns that command line instead, for a host that starts processes its own
-way (``QProcess`` in Slicer) or whose Python has no ``monai_physio``
-(Simpleware's embedded Python). Neither function needs the viewer's packages
-in the host's Python.
+way (``QProcess`` in Slicer). Neither function needs the viewer's packages in
+the host's Python, but both need ``monai-physio`` itself there. A host whose
+Python has no ``monai_physio`` (Simpleware's embedded Python) starts the same
+command line itself, with the Python that has ``monai-physio[view]``:
+
+.. code-block:: python
+
+   import subprocess
+
+   subprocess.Popen(
+       [viewer_python, "-m", "monai_physio.cli.view", usd_path, "--cut", "x"]
+   )
+
+``monai-physio-view --help`` lists the options.
 
 ``python`` must be a Python with ``monai-physio[view]`` installed; the running
 one is used when it is omitted. Running the viewer with the Python bundled in
@@ -93,9 +104,10 @@ binary file mapped, which on Windows blocks overwriting it). The viewer looks
 at the file twice a second and shows it again once it has stopped changing.
 The clock, the camera and the cutting plane are kept; a surface keeps its
 visibility, opacity and coloring when the new file has a surface of the same
-name that carries the value. A file with sublayers, references or payloads is
-opened in place, without a copy. A file that cannot be read leaves the shown
-one in the window.
+name that carries the value, and a flow field of the same name keeps how it
+is drawn. A file with sublayers, references or payloads is opened in place,
+without a copy, and all of its layers are read again. A file that cannot be
+read leaves the shown one in the window and is tried again until it can.
 
 **Driving a running viewer.** With ``control=True`` (``--control``) the viewer
 obeys commands written to its standard input:
@@ -158,7 +170,8 @@ row, each with a checkbox that shows or hides it. The selected one offers the
 opacity of a surface and, with scalars, the colormap and the values at its
 ends; its color bar is shown, and Ctrl+click on it plots the value at the
 clicked point over the frames (see *Value over time* below). What is chosen
-there is kept when the name is sent again. They are cut by the cutting plane.
+there is kept when the name is sent again. The surfaces are cut by the
+cutting plane; the point clouds are not.
 The curve is shown with the item that was clicked.
 With ``--screenshot``
 the viewer waits for the host to close the pipe, renders what was sent
@@ -249,6 +262,14 @@ reference frame: they do not describe strain through the thickness of a wall,
 and stress cannot be derived from geometry, so stress is offered only when the
 file carries it. Displacement, speed and strain need a surface whose points are
 time-sampled with unchanging triangles; a static surface offers curvature only.
+A surface whose faces change over time is drawn with the faces of each frame
+and colored by the values the file stores, but it offers no derived value, no
+motion drawing and no value over time, because its points are not the same
+from frame to frame.
+
+The frames of the clock are the time samples of the points and of the stored
+values, so a value that changes on a surface that does not move is played too.
+While looping, the last frame is shown as long as the frame before it.
 
 *colormap* picks a matplotlib colormap; ``default`` is ``viridis``, or
 ``coolwarm`` when the range spans zero. *range* sets what the ends of the
@@ -267,8 +288,9 @@ triangles otherwise give extreme values that flatten the colors of the rest.
 
 Except with ``manual``, a range that spans zero is made symmetric about zero,
 so the middle color of a diverging colormap marks zero. A scalar bar at the
-right of the view shows the name and the range. Values are shown in the units
-the file stores; the viewer does not convert them.
+right of the view shows the name and the range. Values stored in the file are
+shown in the units the file stores; the viewer does not convert them. The
+derived values are in the units listed above.
 
 For a file with moving surfaces the panel also shows the motion itself:
 
@@ -289,7 +311,9 @@ value stored per face, the clicked face), selects the surface in the *Scene*
 tree and plots the value there over all frames among its controls, with the
 shown frame marked and its value printed. A surface in its USD color has no
 value to plot: choose one in *color by*. A part
-removed by the cutting plane cannot be clicked. The curve follows the chosen
+removed by the cutting plane cannot be clicked, nor a hidden or fully
+transparent surface; of several surfaces under the click, the nearest is
+taken. The curve follows the chosen
 value and reference frame; *clear probe* removes it. A surface or a point
 cloud sent from memory with scalars is probed the same way; for a point
 cloud the clicked point is marked.
@@ -331,7 +355,8 @@ flow field opens with *particles* (``--flow none`` opens it without a flow):
 *seeds* places the seed points over the *whole lumen* (the default) or on its
 cross-section with the *cutting plane*, so moving the plane moves the seeds. The plane need
 not be enabled for that: its rectangle is shown while a flow field is seeded on
-it. Everything is colored by speed through *colormap* over the range from
+it. A plane that does not cross the lumen gives no seeds, and no flow is
+drawn. Everything is colored by speed through *colormap* over the range from
 zero to *max speed*, shown on a second scalar bar; the default maximum is the
 99th percentile of the speeds at the mesh points over all frames.
 

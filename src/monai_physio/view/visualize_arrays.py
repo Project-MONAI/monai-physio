@@ -107,6 +107,8 @@ def _frames(points: ArrayLike) -> NDArray[np.float32]:
 
 
 def _rgb(color: tuple[float, float, float]) -> tuple[float, float, float]:
+    if len(color) != 3:
+        raise ValueError("color must be (red, green, blue)")
     return (float(color[0]), float(color[1]), float(color[2]))
 
 
@@ -155,7 +157,11 @@ class VisualizeArrays(VisualizeBase):
         if colormap not in colormaps:
             raise ValueError(f"Unknown colormap: {colormap}")
         values = np.atleast_2d(np.asarray(scalars, dtype=np.float32))
-        if values.ndim != 2 or values.shape[1] != item.points.shape[1]:
+        if (
+            values.ndim != 2
+            or len(values) == 0
+            or values.shape[1] != item.points.shape[1]
+        ):
             raise ValueError("scalars must be (points,) or (frames, points)")
         low, high = limits or (float(values.min()), float(values.max()))
         if not low <= high:
@@ -322,12 +328,17 @@ class VisualizeArrays(VisualizeBase):
         """Whether an item is colored by a value per point."""
         return self._named(name).scalars is not None
 
+    @staticmethod
+    def _drawn(item: _Item) -> bool:
+        """Whether an item is drawn: visible and not fully transparent."""
+        return item.visible and (item.opacity is None or item.opacity > 0.0)
+
     def colored(self) -> list[str]:
         """Names of the drawn items that are colored by their scalars."""
         return [
             name
             for name, item in self._items.items()
-            if item.visible and item.scalars is not None
+            if self._drawn(item) and item.scalars is not None
         ]
 
     def label(self, name: str) -> str:
@@ -373,7 +384,8 @@ class VisualizeArrays(VisualizeBase):
         direction: NDArray[np.float64],
         start: float = 0.0,
         reach: float = float(np.inf),
-    ) -> bool:
+        kept: tuple[float, float] = (0.0, float(np.inf)),
+    ) -> Optional[float]:
         """Probe the point of a drawn item that a ray hits first, as drawn now.
 
         Args:
@@ -381,21 +393,29 @@ class VisualizeArrays(VisualizeBase):
             direction: Unit direction of the ray.
             start: Distance [m] along the ray before which hits are ignored.
             reach: Distance [m] along the ray after which hits are ignored.
+            kept: Distances [m] along the ray between which a cutting plane
+                keeps surfaces. Point clouds are not cut, so they are hit
+                outside it too.
 
         Returns:
-            Whether an item was hit. A hit sets ``probe`` to the item and,
-            for a surface, the corner of the hit triangle nearest the hit,
-            for a point cloud, the hit sphere; a miss leaves it unchanged.
+            The distance [m] of the hit, or ``None`` when nothing was hit. A
+            hit sets ``probe`` to the item and, for a surface, the corner of
+            the hit triangle nearest the hit, for a point cloud, the hit
+            sphere; a miss leaves it unchanged.
         """
         best = float(reach)
         hit = None
         for name, item in self._items.items():
-            if not item.visible:
+            if not self._drawn(item):
                 continue
             points = item.at(self.index).astype(np.float64)
             if item.triangles is not None:
                 found = ray_triangles(
-                    origin, direction, points[item.triangles], start, best
+                    origin,
+                    direction,
+                    points[item.triangles],
+                    max(start, kept[0]),
+                    min(best, kept[1]),
                 )
                 if found is not None:
                     best, triangle, nearest = found
@@ -410,9 +430,10 @@ class VisualizeArrays(VisualizeBase):
             if reached.any():
                 point = int(np.argmin(np.where(reached, distance, np.inf)))
                 best, hit = float(distance[point]), (name, point)
-        if hit is not None:
-            self.probe = hit
-        return hit is not None
+        if hit is None:
+            return None
+        self.probe = hit
+        return best
 
     def clear_probe(self) -> None:
         """Remove the probe and its marker."""
@@ -443,7 +464,7 @@ class VisualizeArrays(VisualizeBase):
                         points,
                         item.radius,
                         item.color if values is None else values,
-                        hidden=hidden or not item.visible,
+                        hidden=hidden or not self._drawn(item),
                     )
                     continue
                 target.log_mesh(
@@ -455,10 +476,13 @@ class VisualizeArrays(VisualizeBase):
                     color=item.color,
                     opacity=item.opacity,
                     dynamic=True,
-                    hidden=hidden or not item.visible,
+                    hidden=hidden or not self._drawn(item),
                     backface_culling=False,
                 )
-        if self.probe is not None:
+        # The marker is hidden with the item it is on.
+        marked = self.probe is not None and self._drawn(self._items[self.probe[0]])
+        if marked:
+            assert self.probe is not None
             item = self._items[self.probe[0]]
             lower, upper = self.bounds()
             radius = PROBE_RADIUS * float(np.linalg.norm(upper - lower))
@@ -473,4 +497,4 @@ class VisualizeArrays(VisualizeBase):
             target.log_points(
                 _PROBE_NAME, wp.zeros(1, dtype=wp.vec3), 0.0, PROBE_COLOR, hidden=True
             )
-        self._probe_shown = self.probe is not None
+        self._probe_shown = marked

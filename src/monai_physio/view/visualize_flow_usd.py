@@ -110,8 +110,11 @@ class VisualizeFlowUSD(VisualizeBase):
         assert primvar is not None
         self._velocity = primvar
         self._points = UsdGeom.PointBased(self.prim).GetPointsAttr()
-        samples = primvar.GetAttr().GetTimeSamples()
-        self.timecodes: list[float] = list(samples) or [self.stage.GetStartTimeCode()]
+        # The frames of the velocity and of the points, which may differ.
+        samples = sorted(
+            {*primvar.GetAttr().GetTimeSamples(), *self._points.GetTimeSamples()}
+        )
+        self.timecodes: list[float] = samples or [self.stage.GetStartTimeCode()]
         rate = self.stage.GetTimeCodesPerSecond() or 24.0
         super().__init__(np.asarray(self.timecodes, dtype=np.float64) / rate, loop=loop)
         self._y_up = UsdGeom.GetStageUpAxis(self.stage) == UsdGeom.Tokens.y
@@ -181,7 +184,7 @@ class VisualizeFlowUSD(VisualizeBase):
         time = Usd.TimeCode(self.timecodes[index])
         points = np.asarray(self._points.Get(time), dtype=np.float64)
         matrix = np.array(UsdGeom.XformCache(time).GetLocalToWorldTransform(self.prim))
-        velocity = np.asarray(self._velocity.Get(time), dtype=np.float64)
+        velocity = np.asarray(self._velocity.ComputeFlattened(time), dtype=np.float64)
         points = (points @ matrix[:3, :3] + matrix[3, :3]) * self._scale
         velocity = velocity @ matrix[:3, :3]
         if self._y_up:
@@ -210,6 +213,25 @@ class VisualizeFlowUSD(VisualizeBase):
             return 0.0, self.manual_speed_limit
         return 0.0, self._speed_limit
 
+    def adopt(self, other: VisualizeFlowUSD) -> None:
+        """Draw as another flow field was drawn, for a file that replaces it."""
+        for name in (
+            "mode",
+            "seeding",
+            "colormap",
+            "manual_speed_limit",
+            "streamline_count",
+            "streamline_length_m",
+            "arrow_count",
+            "arrow_scale_s",
+            "particle_count",
+            "particle_step_s",
+            "trail_length",
+            "particle_radius_m",
+            "particle_life",
+        ):
+            setattr(self, name, getattr(other, name))
+
     def set_mode(self, mode: str) -> None:
         """Draw nothing, streamlines, arrows or particles; see ``MODES``."""
         if mode not in self.MODES:
@@ -219,7 +241,8 @@ class VisualizeFlowUSD(VisualizeBase):
     def set_seeding(self, seeding: str) -> None:
         """Seed on the plane of :meth:`set_seed_plane` or over the whole lumen.
 
-        Without a plane, ``"cutting plane"`` seeds the whole lumen.
+        Without a plane, ``"cutting plane"`` seeds the whole lumen; a plane
+        that does not cross the lumen gives no seeds, and nothing is drawn.
         """
         if seeding not in self.SEEDINGS:
             raise ValueError(f"seeding must be one of {self.SEEDINGS}")
@@ -319,7 +342,8 @@ class VisualizeFlowUSD(VisualizeBase):
         self._loaded = self.index
 
     def _seed_points(self, count: int) -> tuple[tuple[object, ...], Any]:
-        """A key of the seed choice and up to ``count`` seeds as a Warp array."""
+        """A key of the seed choice and up to ``count`` seeds as a Warp array,
+        or ``None`` when the seed plane does not cross the lumen."""
         plane = self.seed_plane if self.seeding == self.SEEDINGS[0] else None
         key = (count, plane)
         if self._seeds[0] != key:
@@ -328,15 +352,15 @@ class VisualizeFlowUSD(VisualizeBase):
                 origin, normal = np.array(plane[:3]), np.array(plane[3:])
                 height = (candidates - origin) @ normal
                 near = np.abs(height) <= 0.5 * self.tracers.spacing
-                if near.any():
-                    # The grid points next to the plane, moved onto it.
-                    candidates = (
-                        candidates[near] - height[near, None] * normal
-                    ).astype(np.float32)
+                # The grid points next to the plane, moved onto it.
+                candidates = (candidates[near] - height[near, None] * normal).astype(
+                    np.float32
+                )
             picks = np.random.default_rng(0).choice(
                 len(candidates), min(count, len(candidates)), replace=False
             )
-            self._seeds = (key, self.tracers.seeds(candidates[picks]))
+            seeds = self.tracers.seeds(candidates[picks]) if len(picks) else None
+            self._seeds = (key, seeds)
         return self._seeds
 
     def _colors(self) -> Any:
@@ -372,16 +396,24 @@ class VisualizeFlowUSD(VisualizeBase):
             if self.trail_length >= 2
             else ("particles",),
         }
-        self._hide(target, kinds[self.mode])
-        if self.mode == "none":
+        counts = {
+            "streamlines": self.streamline_count,
+            "arrows": self.arrow_count,
+            "particles": self.particle_count,
+        }
+        seeds = None
+        if self.mode != "none":
+            self._load()
+            seed_key, seeds = self._seed_points(counts[self.mode])
+        if seeds is None:
+            self._hide(target, ())
             return
-        self._load()
+        self._hide(target, kinds[self.mode])
         tracers, limits, lookup = self.tracers, self.speed_limits(), self._colors()
         width = 0.15 * tracers.spacing
         name = f"flow{self.name}"
         self._shown.update(kinds[self.mode])
         if self.mode == "streamlines":
-            seed_key, seeds = self._seed_points(self.streamline_count)
             step = 0.5 * tracers.spacing
             steps = max(int(self.streamline_length_m / step), 1)
             key = (self.index, seed_key, steps, self.colormap, limits)
@@ -392,7 +424,6 @@ class VisualizeFlowUSD(VisualizeBase):
             starts, ends, colors = self._lines[1]
             target.log_lines(f"{name}/streamlines", starts, ends, colors, width=width)
         elif self.mode == "arrows":
-            _, seeds = self._seed_points(self.arrow_count)
             target.log_arrows(
                 f"{name}/arrows",
                 seeds,
@@ -401,12 +432,18 @@ class VisualizeFlowUSD(VisualizeBase):
                 width=2.0 * width,
             )
         else:
-            self._draw_particles(target, name, width)
+            self._draw_particles(target, name, width, seed_key, seeds)
 
-    def _draw_particles(self, target: DrawTarget, name: str, width: float) -> None:
+    def _draw_particles(
+        self,
+        target: DrawTarget,
+        name: str,
+        width: float,
+        seed_key: tuple[object, ...],
+        seeds: Any,
+    ) -> None:
         """Move the particles a step and send them, with their trails."""
         tracers, limits, lookup = self.tracers, self.speed_limits(), self._colors()
-        seed_key, seeds = self._seed_points(self.particle_count)
         key = (seed_key, self.particle_count, self.trail_length)
         if self._particles[0] != key:
             picks = np.random.default_rng(1).choice(seeds.shape[0], self.particle_count)

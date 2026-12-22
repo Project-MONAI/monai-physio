@@ -117,6 +117,23 @@ def test_scalars_are_returned_only_when_given(plane: ProcessCuttingPlane) -> Non
     assert plane.clip("m", points, indices)[2] is None
 
 
+def test_buffers_follow_the_triangle_count_of_a_mesh(
+    plane: ProcessCuttingPlane,
+) -> None:
+    """Two meshes of one name whose points plus three times their triangles
+    are equal still get index buffers of their own size."""
+    square = _mesh(
+        [[-1, 0, 0], [1, 0, 0], [1, 1, 0], [-1, 1, 0]], [[0, 1, 2], [0, 2, 3]]
+    )
+    spare = np.zeros((4, 3), np.float32)
+    triangle = _mesh(
+        np.concatenate([[[-1, 0, 0], [1, 0, 0], [0, 1, 0]], spare]), [[0, 1, 2]]
+    )
+    assert plane.clip("m", *square)[1].shape[0] == 12
+    assert plane.clip("m", *triangle)[1].shape[0] == 6
+    assert _area(*_kept(*plane.clip("m", *triangle)[:2])) == pytest.approx(0.5)
+
+
 def test_flip_keeps_the_other_side_and_sizes_stay_constant(
     plane: ProcessCuttingPlane,
 ) -> None:
