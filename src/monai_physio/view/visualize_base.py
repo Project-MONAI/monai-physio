@@ -40,6 +40,7 @@ def ray_triangles(
     corners: NDArray[np.float64],
     start: float,
     reach: float,
+    front_only: bool = False,
 ) -> Optional[tuple[float, int, int]]:
     """Find the triangle that a ray hits first.
 
@@ -49,6 +50,8 @@ def ray_triangles(
         corners: Corner positions [m], ``(triangles, 3, 3)``.
         start: Distance [m] along the ray from which hits count.
         reach: Distance [m] along the ray before which hits count.
+        front_only: Whether only triangles that face the ray's origin count,
+            as a renderer that culls back faces draws them.
 
     Returns:
         The distance [m] of the hit, the triangle, and which of its three
@@ -67,6 +70,10 @@ def ray_triangles(
         distance = np.einsum("ij,ij->i", edge2, around) / determinant
     inside = (u >= 0) & (v >= 0) & (u + v <= 1) & (distance >= start)
     inside &= distance < reach
+    if front_only:
+        # A triangle faces the ray's origin when its corners turn
+        # counter-clockwise seen from there.
+        inside &= determinant > 0
     if not inside.any():
         return None
     triangle = int(np.argmin(np.where(inside, distance, np.inf)))

@@ -625,6 +625,12 @@ def test_a_ray_probes_the_nearest_corner_of_the_triangle_it_hits(
     # The tetrahedron is hit on its nearest face, not the far one.
     assert visualize.pick(np.array([2.1, 0.1, 3.0]), down)
     assert visualize.probe is not None and visualize.probe[0] == "/World/tet"
+    # From below, the single-sided pair shows its back, which is not drawn
+    # unless both sides are (a cutting plane, or ViewerRTX).
+    up = np.array([0.0, 0.0, 1.0])
+    assert not visualize.pick(np.array([0.9, 0.1, -3.0]), up)
+    assert visualize.pick(np.array([0.9, 0.1, -3.0]), up, both_sides=True)
+    assert visualize.probe == ("/World/pair", 1, 0)
 
 
 def _probe_values(visualize: VisualizeUSD) -> np.ndarray:

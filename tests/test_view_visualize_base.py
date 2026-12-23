@@ -129,3 +129,9 @@ def test_a_ray_reports_the_corner_nearest_its_hit() -> None:
     )
     assert found is not None
     assert found[0] == pytest.approx(1.0) and found[1:] == (0, 0)
+    # From behind, the triangle counts only when back faces do.
+    behind = (np.array([0.04, 0.0003, -1.0]), np.array([0.0, 0.0, 1.0]))
+    assert ray_triangles(*behind, corners, 0.0, 10.0) is not None
+    assert ray_triangles(*behind, corners, 0.0, 10.0, front_only=True) is None
+    front = (np.array([0.04, 0.0003, 1.0]), np.array([0.0, 0.0, -1.0]))
+    assert ray_triangles(*front, corners, 0.0, 10.0, front_only=True) is not None

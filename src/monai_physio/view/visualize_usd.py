@@ -618,6 +618,7 @@ class VisualizeUSD(VisualizeBase):
         direction: NDArray[np.float64],
         start: float = 0.0,
         reach: float = float(np.inf),
+        both_sides: bool = False,
     ) -> Optional[float]:
         """Probe the surface point that a ray hits first, as drawn now.
 
@@ -626,6 +627,9 @@ class VisualizeUSD(VisualizeBase):
             direction: Unit direction of the ray.
             start: Distance [m] along the ray before which hits are ignored.
             reach: Distance [m] along the ray after which hits are ignored.
+            both_sides: Whether every surface is drawn from both sides, as
+                with a cutting plane; else a surface that is not double-sided
+                is hit from its front only, as it is drawn.
 
         Returns:
             The distance [m] of the hit, or ``None`` when no drawn surface
@@ -643,7 +647,14 @@ class VisualizeUSD(VisualizeBase):
                 mesh, self._mesh_points(mesh, self.index).astype(np.float32)
             ).astype(np.float64)
             corners = points[mesh.triangles.reshape(-1, 3)]
-            found = ray_triangles(origin, direction, corners, start, best)
+            found = ray_triangles(
+                origin,
+                direction,
+                corners,
+                start,
+                best,
+                front_only=not (both_sides or mesh.double_sided),
+            )
             if found is not None:
                 best, triangle, nearest = found
                 corner = mesh.triangles[3 * triangle + nearest]

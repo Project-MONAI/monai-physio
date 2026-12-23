@@ -98,6 +98,9 @@ class _NewtonTarget:
         #: Per mesh name: the colorings ViewerRTX keeps, least recently drawn
         #: first. Content key -> [object name, texture, sent in the first frame].
         self._rtx_kept: dict[str, OrderedDict[int, list[Any]]] = {}
+        #: Per mesh name: object names of colorings given up when the mesh
+        #: grew, to use again before a new name.
+        self._rtx_spare: dict[str, list[str]] = {}
         #: Per mesh name: the kept coloring that is shown, as the arguments
         #: that hide it again (object name, points, indices, texture).
         self._rtx_shown: dict[str, tuple[str, Any, Any, Any]] = {}
@@ -190,11 +193,22 @@ class _NewtonTarget:
         limit = max(2, min(_RTX_KEPT_FRAMES, _RTX_KEPT_POINTS // points.shape[0]))
         send = entry is None
         if entry is None:
-            if len(kept) < limit:
-                entry = [f"colors{len(kept)}{name}", None, not self.built]
+            spare = self._rtx_spare.setdefault(name, [])
+            while len(kept) >= limit:
+                spare.append(kept.popitem(last=False)[1][0])
+                if len(kept) >= limit:
+                    # A mesh that grew keeps fewer colorings: all but the one
+                    # used again below give up their points.
+                    self.viewer.log_mesh(
+                        spare[-1],
+                        wp.zeros(3, dtype=wp.vec3),
+                        wp.array([0, 1, 2], dtype=wp.int32),
+                        hidden=True,
+                    )
+            if spare:
+                entry = [spare.pop(), None, False]
             else:
-                entry = kept.popitem(last=False)[1]
-                entry[2] = False
+                entry = [f"colors{len(kept)}{name}", None, not self.built]
             # A new texture object makes ViewerRTX apply the coloring.
             entry[1] = self._texture(colormap).copy()
             kept[key] = entry
@@ -1013,7 +1027,14 @@ class ViewerNewton(ViewerBase):
         for layer in self.layers:
             before = getattr(layer, "probe", None)
             if isinstance(layer, VisualizeUSD):
-                distance = layer.pick(origin, direction, start, min(end, best))
+                distance = layer.pick(
+                    origin,
+                    direction,
+                    start,
+                    min(end, best),
+                    # ViewerRTX draws back faces whatever it is asked.
+                    both_sides=self.cutting_plane.enabled or self.renderer == "rtx",
+                )
             elif isinstance(layer, VisualizeArrays):
                 distance = layer.pick(origin, direction, 0.0, best, kept=(start, end))
             else:

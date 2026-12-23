@@ -416,3 +416,44 @@ def test_the_first_frame_is_cut_through_the_center_of_all_meshes() -> None:
         assert viewer.cutting_plane.enabled
     finally:
         viewer.close()
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(find_spec("ovrtx") is None, reason="needs the view-rtx extra")
+def test_rtx_keeps_fewer_colorings_of_a_mesh_that_grew(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Four points fit four colorings in the budget; sixteen points fit two."""
+    monkeypatch.setattr("monai_physio.view.viewer_newton._RTX_KEPT_POINTS", 16)
+    strip = _Strip()
+    viewer = ViewerNewton([strip], renderer="rtx", headless=True, width=320, height=240)
+    try:
+        target = viewer._target
+
+        def show(points: Any, indices: Any, value: float) -> None:
+            scalars = wp.full(points.shape[0], value, dtype=wp.float32)
+
+            def draw(target: DrawTarget) -> None:
+                target.log_mesh(
+                    "strip", points, indices, scalars=scalars, colormap="coolwarm"
+                )
+
+            strip.draw = draw  # type: ignore[method-assign]
+            viewer.run(frames=2)
+
+        for value in (0.0, 0.3, 0.6, 0.9):
+            show(strip.points, strip.indices, value)
+        assert len(target._rtx_kept["strip"]) == 4
+        grown = np.tile(strip.points.numpy(), (4, 1))
+        show(wp.array(grown, dtype=wp.vec3), strip.indices, 1.0)
+        kept = [entry[0] for entry in target._rtx_kept["strip"].values()]
+        assert len(kept) == 2 and len(target._rtx_spare["strip"]) == 2
+        # The names given up are used again before a new one.
+        show(wp.array(grown, dtype=wp.vec3), strip.indices, 0.0)
+        names = [entry[0] for entry in target._rtx_kept["strip"].values()]
+        assert len(set(names)) == 2 and len(target._rtx_spare["strip"]) == 2
+        image = np.asarray(viewer.pixels(), dtype=int)
+        center = image[image.shape[0] // 2, image.shape[1] // 2, :3]
+        assert center[2] > 2 * center[0]
+    finally:
+        viewer.close()
