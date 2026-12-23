@@ -70,8 +70,9 @@ def ray_triangles(
     if not inside.any():
         return None
     triangle = int(np.argmin(np.where(inside, distance, np.inf)))
-    weights = (1 - u[triangle] - v[triangle], u[triangle], v[triangle])
-    return float(distance[triangle]), triangle, int(np.argmax(weights))
+    hit = origin + distance[triangle] * direction
+    nearest = np.linalg.norm(corners[triangle] - hit, axis=1).argmin()
+    return float(distance[triangle]), triangle, int(nearest)
 
 
 @dataclass(frozen=True)

@@ -9,6 +9,7 @@ import pytest
 from numpy.typing import NDArray
 
 from monai_physio.view import Camera, VisualizeBase
+from monai_physio.view.visualize_base import ray_triangles
 
 
 class _Constant(VisualizeBase):
@@ -118,3 +119,13 @@ def test_framing_camera_looks_at_the_box_center_from_the_anterior_side() -> None
         np.linalg.norm(np.asarray(front.position) - [0.5, 1.0, 2.0])
     )
     np.testing.assert_allclose(offset / np.linalg.norm(offset), forward, atol=1e-9)
+
+
+def test_a_ray_reports_the_corner_nearest_its_hit() -> None:
+    """In a sliver the corner of the largest weight is not the nearest one."""
+    corners = np.array([[[0, 0, 0], [0.1, 0, 0], [0, 0.001, 0]]], np.float64)
+    found = ray_triangles(
+        np.array([0.04, 0.0003, 1.0]), np.array([0.0, 0.0, -1.0]), corners, 0.0, 10.0
+    )
+    assert found is not None
+    assert found[0] == pytest.approx(1.0) and found[1:] == (0, 0)

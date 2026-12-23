@@ -94,9 +94,10 @@ command line itself, with the Python that has ``monai-physio[view]``:
 one is used when it is omitted. Running the viewer with the Python bundled in
 3D Slicer has not been tested. The command returns exit code 1 with an
 ``Error:`` line on stderr for a missing file, an unreadable scene or a missing
-install, which the host can show. Add ``rtx=True`` (``--rtx``) for the
-ray-traced renderer, on a machine with the ``view-rtx`` extra and an
-RTX-capable GPU.
+viewer package, which the host can show; a Python without ``monai_physio``
+ends with Python's own ``No module named`` message instead. Add ``rtx=True``
+(``--rtx``) for the ray-traced renderer, on a machine with the ``view-rtx``
+extra and an RTX-capable GPU.
 
 **Rewriting the file.** The viewer opens a private copy of the file, so the
 host can write the file again while it is shown (USD would otherwise keep a
