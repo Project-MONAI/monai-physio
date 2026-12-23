@@ -132,6 +132,11 @@ def test_buffers_follow_the_triangle_count_of_a_mesh(
     assert plane.clip("m", *square)[1].shape[0] == 12
     assert plane.clip("m", *triangle)[1].shape[0] == 6
     assert _area(*_kept(*plane.clip("m", *triangle)[:2])) == pytest.approx(0.5)
+    # A replaced scene gives up the buffers of its meshes.
+    before = plane.clip("m", *triangle)[1]
+    assert plane.clip("m", *triangle)[1] is before
+    plane.forget()
+    assert plane.clip("m", *triangle)[1] is not before
 
 
 def test_flip_keeps_the_other_side_and_sizes_stay_constant(

@@ -247,6 +247,8 @@ class ProcessCuttingPlane(MONAIPhysioBase):
         self._lower = np.full(3, np.inf)
         self._upper = np.full(3, -np.inf)
         self._seen.clear()
+        # The meshes of the scene before may never be clipped again.
+        self._buffers.clear()
 
     @property
     def sized(self) -> bool:
