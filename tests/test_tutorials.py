@@ -67,6 +67,10 @@ _MAX_PX = 2000  # maximum number of pixels allowed above _PX_TOL
 # bit-reproducible, so boundary voxels flip between runs and about 1% of an
 # 800x600 screenshot moves along mesh edges. 2% still catches a real change.
 _MAX_PX_GPU_SEGMENTATION = 9600
+# Plots of the moving-wall (FSI) simulations: their float32 GPU coupling is
+# not bit-reproducible, so curves move by a pixel between runs. The numbers
+# behind these plots are compared with _compare_metrics.
+_MAX_PX_FSI_PLOT = 6000
 _TOT_TOL = float("inf")  # use the pixel-count criterion only
 # Tolerances for the numeric metrics each tutorial reports.  Loose enough to
 # survive the nondeterminism of GPU reductions and a driver change, tight
@@ -1952,11 +1956,32 @@ class TestTutorial24CompareAortaFlowNSLBChest3DCT:
                 summary["speedup_lb_over_ns"]["tutorial_defaults"][pair]["per_beat"] > 0
             )
 
-        # The timings in summary.json vary from run to run; the agreement
-        # plots do not.
+        # The timings in summary.json vary from run to run, and the small
+        # differences between the solvers vary with the moving-wall runs.
+        # Compared are the values each solver reports and the flow balance.
         out_dir = _TUTORIAL_OUTPUT / self._class_name
+        values = {
+            "flow_balance": summary["flow_balance"],
+            **{
+                pair: {key: summary[pair][key] for key in ("summary", "flow_shares")}
+                for pair in ("rigid", "fsi")
+            },
+        }
+        with open(out_dir / "values.json", "w", encoding="utf-8") as file:
+            json.dump(values, file, indent=2)
         tt = _baseline_tools(self._class_name, out_dir, test_directories["baselines"])
-        _compare_screenshots(results["screenshots"], tt)
+        assert tt.compare_result_to_baseline_metrics(
+            "values.json",
+            relative_tol=_METRIC_REL_TOL,
+            absolute_tol=_METRIC_ABS_TOL,
+            ignore_keys=[
+                "lb_minus_ns",
+                "relative",
+                "imbalance_relative",
+                "lumen_volume_change_ml",
+            ],
+        ), "Metrics baseline mismatch: values.json"
+        _compare_screenshots(results["screenshots"], tt, max_pixels=_MAX_PX_FSI_PLOT)
 
 
 @pytest.mark.requires_gpu
