@@ -15,7 +15,7 @@ this script rewrites:
   ``import monai_physio`` gets ``import monai_physio.view`` after it, which
   the dotted names need.
 
-Comments inside a parenthesized ``from monai_physio import (...)`` that is
+Comments inside or after a ``from monai_physio import (...)`` that is
 rewritten are dropped.
 
 The Trame interface and the PyVista plotter are gone, so the script only
@@ -52,7 +52,7 @@ _SUFFIXES = {".py", ".rst", ".md"}
 _REVIEW = re.compile(r"\.create_app\(|\.plotter\b|rotate_camera|zoom_camera|off_screen")
 _FROM_PACKAGE = re.compile(
     r"^(?P<indent>[ \t]*)from monai_physio import "
-    r"(?P<names>\([^)]*\)|[^\n(]*)$",
+    r"(?P<names>\([^)]*\)|[^\n(]*)(?:[ \t]*#[^\n]*)?$",
     re.MULTILINE,
 )
 _FROM_MODULE = re.compile(

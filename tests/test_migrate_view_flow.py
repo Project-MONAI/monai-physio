@@ -51,6 +51,12 @@ def test_code_that_uses_a_dotted_name_imports_the_view() -> None:
     assert commented == new.replace("physio\n", "physio  # views\n", 1)
 
 
+def test_a_comment_after_a_parenthesized_import_does_not_hide_it() -> None:
+    old = "from monai_physio import (\n    VisualizeFlowFieldsNS,\n)  # noqa: F401\n"
+    new = "from monai_physio.view import VisualizeFlowFieldsNS\n"
+    assert _MODULE.convert(old) == new
+
+
 def test_comments_in_a_parenthesized_import_do_not_join_names() -> None:
     old = (
         "from monai_physio import (\n"
