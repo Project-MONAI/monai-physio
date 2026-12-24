@@ -148,6 +148,8 @@ def test_a_replaced_file_keeps_the_looks_and_hides_what_it_drew(
     assert isinstance(after, VisualizeUSD)
     after.adopt(before)
     assert after.look("/wall").field == "displacement" and after.ghost_visible
+    # The renderer updates the objects it has instead of adding new ones.
+    assert after.drawing_name == before.drawing_name
     before.retire()
     before.draw(recorder)
     assert all(hidden.values())

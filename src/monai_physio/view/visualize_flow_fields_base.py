@@ -29,7 +29,7 @@ from numpy.typing import NDArray
 from PIL import Image
 
 from ..process_flow_boundaries import ProcessFlowBoundaries
-from . import overlay
+from .overlay import FrameOverlay
 from .process_flow_tracers import ProcessFlowTracers
 from .visualize_base import Camera, DrawTarget, VisualizeBase
 
@@ -477,8 +477,7 @@ class VisualizeFlowFieldsBase(VisualizeBase):
         """Return the current frame of a viewer with the scalar bar and captions."""
         viewer.frame()
         label, colormap = self.fields[self.field]
-        return overlay.compose(
-            viewer.pixels(),
+        return FrameOverlay(viewer.pixels()).compose(
             header=(
                 f"t = {self.times[self.index]:.3f} s\n"
                 f"{label}; {self.COLOR_MODES[self.color_mode]}\n"

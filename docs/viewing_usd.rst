@@ -267,7 +267,9 @@ time-sampled with unchanging triangles; a static surface offers curvature only.
 A surface whose faces change over time is drawn with the faces of each frame
 and colored by the values the file stores, but it offers no derived value, no
 motion drawing and no value over time, because its points are not the same
-from frame to frame.
+from frame to frame. The same holds for a surface that has no points in some
+frames: it is not drawn there. A file may start with such frames; the camera is
+then placed for the first frame that has points.
 
 The frames of the clock are the time samples of the points and of the stored
 values, so a value that changes on a surface that does not move is played too.

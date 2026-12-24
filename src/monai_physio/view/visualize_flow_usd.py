@@ -33,27 +33,6 @@ from pxr import Usd, UsdGeom
 from .process_flow_tracers import ProcessFlowTracers
 from .visualize_base import DrawTarget, VisualizeBase
 
-#: Prefixes the VTK-to-USD exporter adds to point array names.
-_PREFIXES = ("vtk_point_",)
-
-
-def _velocity_primvar(prim: Usd.Prim) -> Optional[UsdGeom.Primvar]:
-    """The per-vertex vector primvar of a prim whose name starts with ``velocity``."""
-    for primvar in UsdGeom.PrimvarsAPI(prim).GetPrimvars():
-        name = primvar.GetPrimvarName()
-        for prefix in _PREFIXES:
-            name = name.removeprefix(prefix)
-        if (
-            name.startswith("velocity")
-            and primvar.GetInterpolation() == UsdGeom.Tokens.vertex
-        ):
-            samples = primvar.GetAttr().GetTimeSamples()
-            value = primvar.Get(samples[0] if samples else Usd.TimeCode.Default())
-            array = np.asarray([] if value is None else value)
-            if array.ndim == 2 and array.shape[1] == 3:
-                return primvar
-    return None
-
 
 class VisualizeFlowUSD(VisualizeBase):
     """Trace the velocity of a tetrahedral USD mesh on the GPU."""
@@ -69,8 +48,29 @@ class VisualizeFlowUSD(VisualizeBase):
     #: speeds of all frames.
     SPEED_PERCENTILE = 99.0
 
-    @staticmethod
-    def flow_prims(path: Path) -> list[str]:
+    #: Prefixes the VTK-to-USD exporter adds to point array names.
+    _PREFIXES = ("vtk_point_",)
+
+    @classmethod
+    def _velocity_primvar(cls, prim: Usd.Prim) -> Optional[UsdGeom.Primvar]:
+        """The per-vertex vector primvar of a prim whose name starts with ``velocity``."""
+        for primvar in UsdGeom.PrimvarsAPI(prim).GetPrimvars():
+            name = primvar.GetPrimvarName()
+            for prefix in cls._PREFIXES:
+                name = name.removeprefix(prefix)
+            if (
+                name.startswith("velocity")
+                and primvar.GetInterpolation() == UsdGeom.Tokens.vertex
+            ):
+                samples = primvar.GetAttr().GetTimeSamples()
+                value = primvar.Get(samples[0] if samples else Usd.TimeCode.Default())
+                array = np.asarray([] if value is None else value)
+                if array.ndim == 2 and array.shape[1] == 3:
+                    return primvar
+        return None
+
+    @classmethod
+    def flow_prims(cls, path: Path) -> list[str]:
         """Paths of the tetrahedral meshes of a USD file that carry a velocity."""
         if not Path(path).is_file():
             raise FileNotFoundError(path)
@@ -80,7 +80,7 @@ class VisualizeFlowUSD(VisualizeBase):
         return [
             str(prim.GetPath())
             for prim in stage.Traverse()
-            if prim.IsA(UsdGeom.TetMesh) and _velocity_primvar(prim) is not None
+            if prim.IsA(UsdGeom.TetMesh) and cls._velocity_primvar(prim) is not None
         ]
 
     def __init__(
@@ -106,12 +106,20 @@ class VisualizeFlowUSD(VisualizeBase):
         self.path = Path(path)
         self.prim = self.stage.GetPrimAtPath(prim_path or prims[0])
         self.name = str(self.prim.GetPath())
-        primvar = _velocity_primvar(self.prim)
+        primvar = self._velocity_primvar(self.prim)
         assert primvar is not None
         self._velocity = primvar
         self._points = UsdGeom.PointBased(self.prim).GetPointsAttr()
         # The frames of the velocity and of the points, which may differ.
-        samples = sorted({*primvar.GetTimeSamples(), *self._points.GetTimeSamples()})
+        # So may those of the tetrahedra, when they change.
+        self._corners = UsdGeom.TetMesh(self.prim).GetTetVertexIndicesAttr()
+        samples = sorted(
+            {
+                time
+                for sampled in (primvar, self._points, self._corners)
+                for time in sampled.GetTimeSamples()
+            }
+        )
         self.timecodes: list[float] = samples or [self.stage.GetStartTimeCode()]
         rate = self.stage.GetTimeCodesPerSecond() or 24.0
         super().__init__(np.asarray(self.timecodes, dtype=np.float64) / rate, loop=loop)
@@ -122,9 +130,13 @@ class VisualizeFlowUSD(VisualizeBase):
         speeds = []
         for index in range(self.frame_count):
             points, velocity = self._frame(index)
+            if not len(points):
+                continue
             lower = np.minimum(lower, points.min(axis=0))
             upper = np.maximum(upper, points.max(axis=0))
             speeds.append(np.linalg.norm(velocity, axis=1))
+        if not speeds:
+            raise ValueError(f"{self.name} in {path} has no points")
         #: Diagonal [m] of the box around the mesh over all frames.
         self.size = float(np.linalg.norm(upper - lower))
         self._speed_limit = max(
@@ -135,13 +147,7 @@ class VisualizeFlowUSD(VisualizeBase):
         counts = np.ceil((upper - lower) / spacing).astype(int) + 3
         self._dimensions = (int(counts[0]), int(counts[1]), int(counts[2]))
         self.tracers = ProcessFlowTracers(self._origin.tolist(), spacing)
-        self._tetrahedra = wp.array(
-            np.asarray(
-                UsdGeom.TetMesh(self.prim).GetTetVertexIndicesAttr().Get(),
-                dtype=np.int32,
-            ),
-            dtype=wp.int32,
-        )
+        self._tetrahedra = self._read_tetrahedra(Usd.TimeCode.EarliestTime())
 
         self.mode = "particles"
         self.seeding = "whole lumen"
@@ -192,9 +198,16 @@ class VisualizeFlowUSD(VisualizeBase):
             )
         return points.astype(np.float32), velocity.astype(np.float32)
 
+    def _read_tetrahedra(self, time: Usd.TimeCode) -> Any:
+        """The vertex indices of the tetrahedra at a time, as a Warp array."""
+        corners = np.asarray(self._corners.Get(time), dtype=np.int32)
+        return wp.array(corners.reshape(-1, 4), dtype=wp.int32)
+
     def bounds(self) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-        """Lower and upper corners [m] of the mesh at the first frame."""
-        points, _ = self._frame(0)
+        """Lower and upper corners [m] of the mesh at the first frame that has
+        points."""
+        frames = (self._frame(index)[0] for index in range(self.frame_count))
+        points = next(points for points in frames if len(points))
         return points.min(axis=0).astype(np.float64), points.max(axis=0).astype(
             np.float64
         )
@@ -212,8 +225,10 @@ class VisualizeFlowUSD(VisualizeBase):
         return 0.0, self._speed_limit
 
     def adopt(self, other: VisualizeFlowUSD) -> None:
-        """Draw as another flow field was drawn, for a file that replaces it."""
+        """Draw as another flow field was drawn, and under its drawing name,
+        for a file that replaces it."""
         for name in (
+            "drawing_name",
             "mode",
             "seeding",
             "colormap",
@@ -321,11 +336,21 @@ class VisualizeFlowUSD(VisualizeBase):
         if radius_m is not None:
             self.particle_radius_m = float(radius_m)
 
-    def _load(self) -> None:
-        """Sample the shown frame onto the grid, once per frame."""
+    def _load(self) -> bool:
+        """Sample the shown frame onto the grid, once per frame.
+
+        Returns:
+            Whether the frame has a mesh; one without points has no flow.
+        """
         if self._loaded == self.index:
-            return
+            return True
         points, velocity = self._frame(self.index)
+        if not len(points):
+            return False
+        if self._corners.GetNumTimeSamples() > 1:
+            self._tetrahedra = self._read_tetrahedra(
+                Usd.TimeCode(self.timecodes[self.index])
+            )
         self.tracers.load_tetrahedra(
             points, self._tetrahedra, velocity, self._dimensions
         )
@@ -338,6 +363,7 @@ class VisualizeFlowUSD(VisualizeBase):
                 np.float32
             )
         self._loaded = self.index
+        return True
 
     def _seed_points(self, count: int) -> tuple[tuple[object, ...], Any]:
         """A key of the seed choice and up to ``count`` seeds as a Warp array,
@@ -400,8 +426,7 @@ class VisualizeFlowUSD(VisualizeBase):
             "particles": self.particle_count,
         }
         seeds = None
-        if self.mode != "none":
-            self._load()
+        if self.mode != "none" and self._load():
             seed_key, seeds = self._seed_points(counts[self.mode])
         if seeds is None:
             self._hide(target, ())

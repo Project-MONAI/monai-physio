@@ -272,12 +272,15 @@ def test_rtx_starts_with_the_light_at_the_camera_and_keeps_colorings() -> None:
             viewer.run(frames=3)
             image = np.asarray(viewer.pixels(), dtype=int)
             seen.append(image[image.shape[0] // 2, image.shape[1] // 2, :3])
-            shown = target._rtx_shown.get("strip")
+            shown = target._rtx_shown.get(f"{strip.drawing_name}/strip")
             assert (shown is None) == (value is None)
         # Two colorings were sent; the repeated ones reused them.
-        assert [entry[0] for entry in target._rtx_kept["strip"].values()] == [
-            "colors0strip",
-            "colors1strip",
+        assert [
+            entry[0]
+            for entry in target._rtx_kept[f"{strip.drawing_name}/strip"].values()
+        ] == [
+            f"colors0{strip.drawing_name}/strip",
+            f"colors1{strip.drawing_name}/strip",
         ]
         red, blue, red_again, green, blue_again = seen
         assert red[0] > 2 * blue[0] and blue[2] > 2 * red[2]
@@ -443,15 +446,27 @@ def test_rtx_keeps_fewer_colorings_of_a_mesh_that_grew(
 
         for value in (0.0, 0.3, 0.6, 0.9):
             show(strip.points, strip.indices, value)
-        assert len(target._rtx_kept["strip"]) == 4
+        assert len(target._rtx_kept[f"{strip.drawing_name}/strip"]) == 4
         grown = np.tile(strip.points.numpy(), (4, 1))
         show(wp.array(grown, dtype=wp.vec3), strip.indices, 1.0)
-        kept = [entry[0] for entry in target._rtx_kept["strip"].values()]
-        assert len(kept) == 2 and len(target._rtx_spare["strip"]) == 2
+        kept = [
+            entry[0]
+            for entry in target._rtx_kept[f"{strip.drawing_name}/strip"].values()
+        ]
+        assert (
+            len(kept) == 2
+            and len(target._rtx_spare[f"{strip.drawing_name}/strip"]) == 2
+        )
         # The names given up are used again before a new one.
         show(wp.array(grown, dtype=wp.vec3), strip.indices, 0.0)
-        names = [entry[0] for entry in target._rtx_kept["strip"].values()]
-        assert len(set(names)) == 2 and len(target._rtx_spare["strip"]) == 2
+        names = [
+            entry[0]
+            for entry in target._rtx_kept[f"{strip.drawing_name}/strip"].values()
+        ]
+        assert (
+            len(set(names)) == 2
+            and len(target._rtx_spare[f"{strip.drawing_name}/strip"]) == 2
+        )
         image = np.asarray(viewer.pixels(), dtype=int)
         center = image[image.shape[0] // 2, image.shape[1] // 2, :3]
         assert center[2] > 2 * center[0]
@@ -485,20 +500,28 @@ def test_rtx_gives_up_its_colorings_when_layers_are_retired() -> None:
 
         show("before", 0.0)
         show("before", 1.0)
-        assert len(target._rtx_kept["before"]) == 2
+        assert len(target._rtx_kept[f"{strip.drawing_name}/before"]) == 2
         # What frame() does once the layers of a replaced file are hidden.
         target.release_colorings()
-        assert not target._rtx_kept["before"] and not target._rtx_shown
+        assert (
+            not target._rtx_kept[f"{strip.drawing_name}/before"]
+            and not target._rtx_shown
+        )
         show("after", 0.0)
-        assert len(target._rtx_kept["after"]) == 1
+        assert len(target._rtx_kept[f"{strip.drawing_name}/after"]) == 1
         image = np.asarray(viewer.pixels(), dtype=int)
         center = image[image.shape[0] // 2, image.shape[1] // 2, :3]
         assert center[2] > 2 * center[0]
         # A mesh that is drawn again uses the names it gave up.
         show("before", 1.0)
-        names = [entry[0] for entry in target._rtx_kept["before"].values()]
-        assert names == ["colors1before"]
-        assert target._rtx_spare["before"] == ["colors0before"]
+        names = [
+            entry[0]
+            for entry in target._rtx_kept[f"{strip.drawing_name}/before"].values()
+        ]
+        assert names == [f"colors1{strip.drawing_name}/before"]
+        assert target._rtx_spare[f"{strip.drawing_name}/before"] == [
+            f"colors0{strip.drawing_name}/before"
+        ]
     finally:
         viewer.close()
 
@@ -546,17 +569,97 @@ def test_a_mesh_without_triangles_is_drawn_as_nothing(cut: bool) -> None:
 
 def test_texture_coordinates_are_given_up_when_layers_are_retired() -> None:
     """Those of a mesh that is drawn no more do not stay on the GPU."""
-    viewer = ViewerNewton([_Strip()], headless=True, width=64, height=48)
+    strip = _Strip()
+    viewer = ViewerNewton([strip], headless=True, width=64, height=48)
     try:
         viewer.run(frames=1)
         target = viewer._target
-        assert list(target._uvs) == ["strip"]
+        assert list(target._uvs) == [f"{strip.drawing_name}/strip"]
         shown = np.asarray(viewer.pixels(), dtype=int)
         target.release_colorings()
         assert not target._uvs
         # A mesh that is still drawn gets new ones and looks the same.
         viewer.run(frames=1)
-        assert list(target._uvs) == ["strip"]
+        assert list(target._uvs) == [f"{strip.drawing_name}/strip"]
         np.testing.assert_array_equal(np.asarray(viewer.pixels(), dtype=int), shown)
+    finally:
+        viewer.close()
+
+
+def _write_triangle(path: Path, left: float, frames: tuple[bool, ...]) -> None:
+    """Write a red triangle ``/wall``, which has points in some frames only."""
+    from pxr import Usd, UsdGeom
+
+    stage = Usd.Stage.CreateNew(str(path))
+    stage.SetTimeCodesPerSecond(1.0)
+    UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
+    UsdGeom.SetStageMetersPerUnit(stage, 1.0)
+    mesh = UsdGeom.Mesh.Define(stage, "/wall")
+    mesh.CreateDoubleSidedAttr(True)
+    mesh.GetDisplayColorAttr().Set([(1.0, 0.0, 0.0)])
+    mesh.GetFaceVertexCountsAttr().Set([3])
+    mesh.GetFaceVertexIndicesAttr().Set([0, 1, 2])
+    corners = [(left, 0, -0.5), (left + 1, 0, -0.5), (left + 0.5, 0, 0.5)]
+    for frame, shown in enumerate(frames):
+        mesh.GetPointsAttr().Set(corners if shown else [], frame)
+    stage.GetRootLayer().Save()
+
+
+def _reds(viewer: ViewerNewton) -> tuple[int, int]:
+    """Number of red pixels in the left and in the right half of the view."""
+    image = np.asarray(viewer.pixels(), dtype=int)
+    red = image[..., 0] > 2 * np.maximum(image[..., 1], image[..., 2])
+    half = image.shape[1] // 2
+    return int(red[:, :half].sum()), int(red[:, half:].sum())
+
+
+@pytest.mark.parametrize("renderer", _RENDERERS)
+def test_two_files_with_the_same_prim_paths_are_both_drawn(
+    tmp_path: Path, renderer: str
+) -> None:
+    from monai_physio.view.visualize_usd import VisualizeUSD
+
+    _write_triangle(tmp_path / "left.usda", -1.2, (True,))
+    _write_triangle(tmp_path / "right.usda", 0.2, (True,))
+    left = VisualizeUSD(tmp_path / "left.usda")
+    right = VisualizeUSD(tmp_path / "right.usda")
+    viewer = ViewerNewton(
+        [_Empty(), left, right], renderer=renderer, headless=True, width=320, height=240
+    )
+    try:
+        viewer.run(frames=3)
+        assert min(_reds(viewer)) > 100
+        # Hiding the surface of one file leaves that of the other.
+        left.set_visible(False)
+        viewer.run(frames=3)
+        reds = _reds(viewer)
+        assert reds[0] == 0 and reds[1] > 100
+    finally:
+        viewer.close()
+
+
+@pytest.mark.parametrize("cut", [False, True])
+@pytest.mark.parametrize("renderer", _RENDERERS)
+def test_a_file_that_starts_empty_appears_when_it_has_points(
+    tmp_path: Path, renderer: str, cut: bool
+) -> None:
+    """With the plane along x, the cut removes the right half."""
+    from monai_physio.view.visualize_usd import VisualizeUSD
+
+    _write_triangle(tmp_path / "late.usda", -0.5, (False, True))
+    layer = VisualizeUSD(tmp_path / "late.usda")
+    viewer = ViewerNewton(
+        [layer], renderer=renderer, headless=True, width=320, height=240
+    )
+    try:
+        viewer.cutting_plane.enabled = cut
+        viewer.cutting_plane.opacity = 0.0
+        viewer.run(frames=2)
+        assert _reds(viewer) == (0, 0)
+        viewer.set_time(1.0)
+        # ViewerRTX blends a few frames: wait until the uncut one is gone.
+        viewer.run(frames=10)
+        shown = sorted(_reds(viewer))
+        assert shown[1] > 100 and (shown[0] < 10 if cut else shown[0] > 100)
     finally:
         viewer.close()

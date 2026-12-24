@@ -114,6 +114,15 @@ class _Mesh:
     #: texture coordinates ``st``, and names that contain one of the others.
     SKIPPED = ("displayColor", "displayOpacity", "vtkOriginal")
 
+    #: Shader inputs holding a base color, most specific first: OmniSurface, then
+    #: UsdPreviewSurface. The exporters author the real tissue color on OmniSurface
+    #: and leave the UsdPreviewSurface fallback grey.
+    _COLOR_INPUTS = (
+        "diffuse_reflection_color",
+        "diffuse_color_constant",
+        "diffuseColor",
+    )
+
     def __init__(self, prim: Usd.Prim) -> None:
         self.prim = prim
         self.name = str(prim.GetPath())
@@ -121,35 +130,40 @@ class _Mesh:
         self.points = gprim.GetPointsAttr()
         #: Flat triangle indices, and the face each triangle came from
         #: (``None`` for the surface of tetrahedra, which has no face values).
+        #: Both are empty at a time at which the mesh has no points.
         self.triangles: NDArray[np.int32]
         self.faces: Optional[NDArray[np.int64]] = None
         self.face_count = 0
-        #: Whether the faces change over time. Such a mesh has no point that
-        #: stays the same from frame to frame, so it offers no motion, no
-        #: derived value and no probe.
-        self.varying = False
         self._topology_time: Optional[Usd.TimeCode] = None
-        #: The attributes that hold the faces of a polygon mesh.
-        self.topology: tuple[Usd.Attribute, ...] = ()
+        #: The attributes that hold the faces of a polygon mesh, or the
+        #: tetrahedra and their surface.
+        self.topology: tuple[Usd.Attribute, ...]
         if prim.IsA(UsdGeom.TetMesh):
-            self.triangles = _tetrahedra_surface(UsdGeom.TetMesh(prim))
-            self.indices = wp.array(self.triangles, dtype=wp.int32)
+            tetrahedra = UsdGeom.TetMesh(prim)
+            self.topology = (
+                tetrahedra.GetTetVertexIndicesAttr(),
+                tetrahedra.GetSurfaceFaceVertexIndicesAttr(),
+            )
         else:
             mesh = UsdGeom.Mesh(prim)
             self.topology = (
                 mesh.GetFaceVertexCountsAttr(),
                 mesh.GetFaceVertexIndicesAttr(),
             )
-            # The same corners are other faces under other counts.
-            self.varying = any(
-                attribute.GetNumTimeSamples() > 1 for attribute in self.topology
-            )
-            self.set_topology(Usd.TimeCode.EarliestTime())
+        start = self._first_drawn()
+        #: Whether the faces or the number of points change over time. Such a
+        #: mesh has no point that stays the same from frame to frame, so it
+        #: offers no motion, no derived value and no probe. The same corners
+        #: are other faces under other counts.
+        self.varying = (
+            any(attribute.GetNumTimeSamples() > 1 for attribute in self.topology)
+            or len({len(self.points.Get(t)) for t in self.points.GetTimeSamples()}) > 1
+        )
         colors = gprim.GetDisplayColorAttr().Get()
         self.color = (
             (float(colors[0][0]), float(colors[0][1]), float(colors[0][2]))
             if colors is not None and len(colors)
-            else _material_color(prim) or self.DEFAULT_COLOR
+            else self._material_color() or self.DEFAULT_COLOR
         )
         opacities = gprim.GetDisplayOpacityAttr().Get()
         self.opacity = (
@@ -158,7 +172,7 @@ class _Mesh:
         #: Whether the file asks for both sides of the surface to be drawn.
         self.double_sided = bool(UsdGeom.Gprim(prim).GetDoubleSidedAttr().Get())
         self.look = SurfaceLook()
-        self.fields = self._find_fields()
+        self.fields = self._find_fields(start)
         #: Whether the points change over time, which strain and motion need.
         self.moving = not self.varying and len(self.points.GetTimeSamples()) > 1
         self.surface_fields: Optional[ProcessSurfaceFields] = None
@@ -173,16 +187,38 @@ class _Mesh:
         #: Per-face drawing arrays last sent, to hide that object again.
         self.face_arrays: Optional[tuple[wp.array, wp.array]] = None
 
+    def _first_drawn(self) -> Usd.TimeCode:
+        """The first time at which the mesh has points and faces, which are
+        then read, or the earliest time if it never has."""
+        earliest = Usd.TimeCode.EarliestTime()
+        samples = {
+            time
+            for sampled in (self.points, *self.topology)
+            for time in sampled.GetTimeSamples()
+        }
+        for time in (earliest, *map(Usd.TimeCode, sorted(samples))):
+            self.set_topology(time)
+            if len(self.triangles):
+                return time
+        return earliest
+
     def set_topology(self, time: Usd.TimeCode) -> None:
-        """Read the faces of a polygon mesh at a time, once per time."""
+        """Read the faces, or the surface of the tetrahedra, at a time, once
+        per time."""
         if time == self._topology_time:
             return
         self._topology_time = time
-        counts = np.asarray(self.topology[0].Get(time), dtype=np.int64)
-        self.face_count = len(counts)
-        self.triangles, self.faces = _triangulate(
-            counts, np.asarray(self.topology[1].Get(time), dtype=np.int32)
-        )
+        if self.prim.IsA(UsdGeom.TetMesh):
+            self.triangles = _tetrahedra_surface(UsdGeom.TetMesh(self.prim), time)
+        else:
+            counts = np.asarray(self.topology[0].Get(time), dtype=np.int64)
+            self.face_count = len(counts)
+            self.triangles, self.faces = _triangulate(
+                counts, np.asarray(self.topology[1].Get(time), dtype=np.int32)
+            )
+        if not len(self.points.Get(time)):
+            self.triangles = self.triangles[:0]
+            self.faces = None if self.faces is None else self.faces[:0]
         self.indices = wp.array(self.triangles, dtype=wp.int32)
 
     def has(self, field: str) -> bool:
@@ -193,16 +229,34 @@ class _Mesh:
             and (self.moving or field == self.CURVATURE)
         )
 
-    def _find_fields(self) -> dict[str, _Field]:
+    def _material_color(self) -> Optional[tuple[float, float, float]]:
+        """Return the base color of the material bound to the prim, or ``None``."""
+        material = UsdShade.MaterialBindingAPI(self.prim).ComputeBoundMaterial()[0]
+        if not material:
+            return None
+        shaders = [
+            UsdShade.Shader(child)
+            for child in Usd.PrimRange(material.GetPrim())
+            if child.IsA(UsdShade.Shader)
+        ]
+        for name in self._COLOR_INPUTS:
+            for shader in shaders:
+                attribute = shader.GetInput(name)
+                value = attribute.Get() if attribute else None
+                if value is not None:
+                    return (float(value[0]), float(value[1]), float(value[2]))
+        return None
+
+    def _find_fields(self, time: Usd.TimeCode) -> dict[str, _Field]:
         """Numeric per-point and per-face primvars, by name without the VTK prefix.
+
+        They are recognized by their number of values at ``time``.
 
         A vector primvar gives its magnitude under its name and, with three
         components, ``name x``, ``name y`` and ``name z``. A per-point primvar
         wins over a per-face one of the same name. Tetrahedral meshes offer
         per-point primvars only.
         """
-        samples = self.points.GetTimeSamples()
-        time = Usd.TimeCode(samples[0]) if samples else Usd.TimeCode.Default()
         self.point_count = len(self.points.Get(time))
         counts = {
             UsdGeom.Tokens.vertex: self.point_count,
@@ -222,10 +276,7 @@ class _Mesh:
                 or any(skipped in name for skipped in self.SKIPPED)
             ):
                 continue
-            samples = primvar.GetTimeSamples()
-            value = primvar.ComputeFlattened(
-                Usd.TimeCode(samples[0]) if samples else time
-            )
+            value = primvar.ComputeFlattened(time)
             array: NDArray[Any] = np.asarray([] if value is None else value)
             if array.dtype.kind not in "fiu" or array.ndim > 2 or len(array) != count:
                 continue
@@ -239,31 +290,6 @@ class _Mesh:
                         f"{name} {axis}", _Field(primvar, column, per_face)
                     )
         return fields
-
-
-#: Shader inputs holding a base color, most specific first: OmniSurface, then
-#: UsdPreviewSurface. The exporters author the real tissue color on OmniSurface
-#: and leave the UsdPreviewSurface fallback grey.
-_COLOR_INPUTS = ("diffuse_reflection_color", "diffuse_color_constant", "diffuseColor")
-
-
-def _material_color(prim: Usd.Prim) -> Optional[tuple[float, float, float]]:
-    """Return the base color of the material bound to a prim, or ``None``."""
-    material = UsdShade.MaterialBindingAPI(prim).ComputeBoundMaterial()[0]
-    if not material:
-        return None
-    shaders = [
-        UsdShade.Shader(child)
-        for child in Usd.PrimRange(material.GetPrim())
-        if child.IsA(UsdShade.Shader)
-    ]
-    for name in _COLOR_INPUTS:
-        for shader in shaders:
-            attribute = shader.GetInput(name)
-            value = attribute.Get() if attribute else None
-            if value is not None:
-                return (float(value[0]), float(value[1]), float(value[2]))
-    return None
 
 
 def _triangulate(
@@ -289,11 +315,11 @@ def _triangulate(
     return np.asarray(triangles, dtype=np.int32), np.asarray(faces, dtype=np.int64)
 
 
-def _tetrahedra_surface(mesh: UsdGeom.TetMesh) -> NDArray[np.int32]:
-    """Flat triangle indices of the boundary of a tetrahedral mesh."""
-    faces = mesh.GetSurfaceFaceVertexIndicesAttr().Get()
+def _tetrahedra_surface(mesh: UsdGeom.TetMesh, time: Usd.TimeCode) -> NDArray[np.int32]:
+    """Flat triangle indices of the boundary of a tetrahedral mesh at a time."""
+    faces = mesh.GetSurfaceFaceVertexIndicesAttr().Get(time)
     if faces is None or not len(faces):
-        faces = UsdGeom.TetMesh.ComputeSurfaceFaces(mesh, Usd.TimeCode.Default())
+        faces = UsdGeom.TetMesh.ComputeSurfaceFaces(mesh, time)
     return np.asarray(faces, dtype=np.int32).reshape(-1)
 
 
@@ -395,8 +421,8 @@ class VisualizeUSD(VisualizeBase):
     def _add_cameras(self) -> None:
         """Offer every USD camera, as placed at the first frame.
 
-        A file without cameras gets a ``front`` view framing the meshes. The
-        mouse rotates about the center of the meshes.
+        A file without cameras gets a ``front`` view framing the meshes at
+        the first frame that has points. The mouse rotates about the center of the meshes.
         """
         lower, upper = self.bounds()
         center = (lower + upper) / 2.0
@@ -419,10 +445,13 @@ class VisualizeUSD(VisualizeBase):
             self.cameras["front"] = Camera.framing(lower, upper)
 
     def bounds(self) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-        """Lower and upper corners [m] of the meshes at the first frame."""
-        points = self._frame_points(0)
-        stacked = np.concatenate(list(points.values()))
-        return stacked.min(axis=0), stacked.max(axis=0)
+        """Lower and upper corners [m] of the meshes at the first frame that
+        has points."""
+        for index in range(self.frame_count):
+            stacked = np.concatenate(list(self._frame_points(index).values()))
+            if len(stacked):
+                return stacked.min(axis=0), stacked.max(axis=0)
+        raise ValueError(f"No mesh in {self.path} has points")
 
     def _mesh_points(
         self, mesh: _Mesh, index: int, cache: Optional[UsdGeom.XformCache] = None
@@ -507,8 +536,10 @@ class VisualizeUSD(VisualizeBase):
 
         A surface takes the look of the other file's surface of the same
         name, unless it lacks the value that one was colored by. The ghost,
-        arrows, amplification and reference frame are taken over too.
+        arrows, amplification, reference frame and drawing name are taken
+        over too.
         """
+        self.drawing_name = other.drawing_name
         looks = {mesh.name: mesh.look for mesh in other.meshes}
         for mesh in self.meshes:
             look = looks.get(mesh.name)

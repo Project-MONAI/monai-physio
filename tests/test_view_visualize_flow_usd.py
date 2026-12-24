@@ -426,3 +426,40 @@ def test_another_way_of_showing_the_flow_keeps_the_chosen_opacity(
         assert surface.shown_opacity() == 0.3
     finally:
         viewer.close()
+
+
+@pytest.mark.parametrize("corners_change", [True, False])
+def test_a_flow_that_starts_empty_is_shown_from_its_first_points(
+    tmp_path: Path, corners_change: bool
+) -> None:
+    """The first frame has no mesh: nothing is drawn there, and the flow after."""
+    path = write_flow_stage(tmp_path / "flow.usda")
+    stage = Usd.Stage.Open(str(path))
+    mesh = UsdGeom.TetMesh(stage.GetPrimAtPath(PRIM))
+    velocity = UsdGeom.PrimvarsAPI(mesh).GetPrimvar("vtk_point_velocity_m_s")
+    points, corners = mesh.GetPointsAttr(), mesh.GetTetVertexIndicesAttr()
+    whole, tetrahedra = points.Get(), corners.Get()
+    points.Clear()
+    points.Set(Vt.Vec3fArray(), 0)
+    points.Set(whole, 1)
+    if corners_change:
+        corners.Clear()
+        corners.Set(Vt.Vec4iArray(), 0)
+        corners.Set(tetrahedra, 1)
+    velocity.Set(Vt.Vec3fArray(), 0)
+    stage.GetRootLayer().Save()
+
+    flow = VisualizeFlowUSD(path)
+    np.testing.assert_allclose(flow.bounds()[1], [1.0, 0.2, 0.2], atol=1e-6)
+    assert flow.speed_limits() == pytest.approx((0.0, 1.0))
+    assert _draw(flow) == {}
+    flow.set_time(1)
+    assert not _draw(flow)[f"{NAME}/particles"]["hidden"]
+    flow.set_time(0)
+    assert _draw(flow)[f"{NAME}/particles"]["hidden"]
+
+    # The surface of the tetrahedra appears with them.
+    surface = VisualizeUSD(path)
+    surface.set_time(1)
+    np.testing.assert_allclose(surface.bounds()[1], [1.0, 0.2, 0.2], atol=1e-6)
+    assert [len(mesh.triangles) for mesh in surface.meshes] == [36]

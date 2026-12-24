@@ -9,21 +9,7 @@ import numpy as np
 import pytest
 from pxr import Sdf, Usd, UsdGeom
 
-from monai_physio.view.panels import (
-    APP_NAME,
-    COLORMAPS,
-    CREDIT,
-    LINKS,
-    SENT_DATA,
-    about_panel,
-    apply_style,
-    cutting_panel,
-    scalar_bar,
-    scene_panel,
-    surface_labels,
-    time_panel,
-    view_panel,
-)
+from monai_physio.view.panels import ViewerPanels
 from monai_physio.view.process_cutting_plane import ProcessCuttingPlane
 from monai_physio.view.viewer_base import ViewerBase
 from monai_physio.view.visualize_arrays import VisualizeArrays
@@ -229,7 +215,7 @@ def layer(tmp_path: Path) -> VisualizeUSD:
 
 def _scene(imgui: _Imgui, layer: VisualizeUSD, surface: Any = None) -> Any:
     """Draw the scene panel of one layer with a surface (or the file) selected."""
-    return scene_panel(imgui, [layer], (0, surface))
+    return ViewerPanels(imgui).scene([layer], (0, surface))
 
 
 def _widgets(imgui: _Imgui) -> list[str]:
@@ -259,9 +245,12 @@ def test_the_tree_lists_the_file_and_its_surfaces_and_selects_the_clicked_row(
 
 
 def test_surface_labels_drop_the_shared_leading_part() -> None:
-    assert surface_labels(["/World/heart/Mesh"]) == ["Mesh"]
-    assert surface_labels(["/World/a/Mesh", "/World/b/Mesh"]) == ["a/Mesh", "b/Mesh"]
-    assert surface_labels(["/World/a", "/World/a/b"]) == ["a", "a/b"]
+    assert ViewerPanels.surface_labels(["/World/heart/Mesh"]) == ["Mesh"]
+    assert ViewerPanels.surface_labels(["/World/a/Mesh", "/World/b/Mesh"]) == [
+        "a/Mesh",
+        "b/Mesh",
+    ]
+    assert ViewerPanels.surface_labels(["/World/a", "/World/a/b"]) == ["a", "a/b"]
 
 
 def test_the_tree_checkboxes_show_and_hide_a_surface_or_the_file(
@@ -284,7 +273,7 @@ def test_the_panel_sets_field_colormap_and_range(layer: VisualizeUSD) -> None:
     _scene(imgui, layer)
     assert _widgets(imgui) == ["color by", "colormap", "range", "opacity"]
     assert layer.look().colormap == "turbo"
-    assert "turbo" in COLORMAPS
+    assert "turbo" in ViewerPanels.COLORMAPS
     _scene(_Imgui(range="manual"), layer)
     assert layer.look().range_mode == "manual"
     assert layer.look().manual_limits == pytest.approx((-3.0, 3.0))
@@ -327,8 +316,8 @@ def test_the_scalar_bar_shows_the_label_and_the_limits_inside_the_view() -> None
     imgui.add_text = lambda position, color, text: positions.append(  # type: ignore[method-assign]
         (position.x, text)
     )
-    scalar_bar(
-        imgui, "A long label", "viridis", (-2.0, 6.0), (100.0, 0.0, 500.0, 400.0)
+    ViewerPanels(imgui).scalar_bar(
+        "A long label", "viridis", (-2.0, 6.0), (100.0, 0.0, 500.0, 400.0)
     )
     assert imgui.rectangles == 64
     assert [text for _, text in positions] == ["A long label", "6", "2", "-2"]
@@ -427,12 +416,16 @@ def test_items_held_in_memory_are_listed_and_the_selected_one_is_edited(
     sent.set_points("cells", square, 0.1)
 
     imgui = _Imgui(clicked="wall")
-    assert scene_panel(imgui, [layer, sent], (0, None)) == (1, "wall")
-    assert imgui.rows[-3:] == [(SENT_DATA, False), ("wall", False), ("cells", False)]
+    assert ViewerPanels(imgui).scene([layer, sent], (0, None)) == (1, "wall")
+    assert imgui.rows[-3:] == [
+        (ViewerPanels.SENT_DATA, False),
+        ("wall", False),
+        ("cells", False),
+    ]
 
     picks = {"opacity": 0.5, "colormap": "plasma", "low": 1.0, "high": 5.0}
     imgui = _Imgui(**picks)
-    scene_panel(imgui, [layer, sent], (1, "wall"))
+    ViewerPanels(imgui).scene([layer, sent], (1, "wall"))
     assert imgui.rows[-2] == ("wall", True)
     assert "colored by pressure (Pa)" in imgui.texts
     assert sent.shown_opacity("wall") == 0.5
@@ -443,7 +436,7 @@ def test_items_held_in_memory_are_listed_and_the_selected_one_is_edited(
     # The probe curve of a probed point, and the checkbox that hides an item.
     assert sent.pick(np.array([0.7, -5.0, -0.8]), np.array([0.0, 1.0, 0.0]))
     imgui = _Imgui(**{"##visiblecells": False})
-    scene_panel(imgui, [layer, sent], (1, "wall"))
+    ViewerPanels(imgui).scene([layer, sent], (1, "wall"))
     ((values, overlay),) = imgui.plots
     np.testing.assert_array_equal(values, [1.0, 5.0])
     assert overlay == "1"
@@ -452,23 +445,23 @@ def test_items_held_in_memory_are_listed_and_the_selected_one_is_edited(
     # The curve is shown with the probed item only.
     sent.set_points("blood", square, 0.1, scalars=[1.0, 2.0, 3.0, 4.0])
     imgui = _Imgui()
-    scene_panel(imgui, [layer, sent], (1, "blood"))
+    ViewerPanels(imgui).scene([layer, sent], (1, "blood"))
     assert imgui.plots == [] and "The probe is on wall" in imgui.texts
 
     # A point cloud without scalars offers nothing; a removed item is deselected.
     imgui = _Imgui()
-    scene_panel(imgui, [layer, sent], (1, "cells"))
+    ViewerPanels(imgui).scene([layer, sent], (1, "cells"))
     assert _widgets(imgui) == []
     sent.remove("cells")
-    assert scene_panel(_Imgui(), [layer, sent], (1, "cells")) == (1, None)
+    assert ViewerPanels(_Imgui()).scene([layer, sent], (1, "cells")) == (1, None)
     imgui = _Imgui()
-    scene_panel(imgui, [layer, sent], (1, None))
+    ViewerPanels(imgui).scene([layer, sent], (1, None))
     assert any("sent by another program" in text for text in imgui.texts)
 
 
 def _flow(imgui: _Imgui, flow: VisualizeFlowUSD) -> None:
     """Draw the scene panel of one flow layer, which is selected."""
-    scene_panel(imgui, [flow], (0, None))
+    ViewerPanels(imgui).scene([flow], (0, None))
 
 
 def test_the_tree_lists_the_flow_field_of_a_file_under_it_and_selects_one_row(
@@ -479,20 +472,23 @@ def test_the_tree_lists_the_flow_field_of_a_file_under_it_and_selects_one_row(
     wall, flow = VisualizeUSD(path), VisualizeFlowUSD(path)
     name = flow.name.rsplit("/", 1)[-1]
     imgui = _Imgui(clicked="flow")
-    assert scene_panel(imgui, [layer, wall, flow], (1, wall.surfaces()[0])) == (2, None)
+    assert ViewerPanels(imgui).scene([layer, wall, flow], (1, wall.surfaces()[0])) == (
+        2,
+        None,
+    )
     assert imgui.rows == [
         ("panel.usda", False),
         ("a", False),
         ("b", False),
         ("flow.usda", False),
-        (surface_labels(wall.surfaces())[0], True),
+        (ViewerPanels.surface_labels(wall.surfaces())[0], True),
         (f"{name} (flow)", False),
     ]
     # The controls are those of the row that is now selected.
     assert "show" in imgui.labels and "color by" not in imgui.labels
     flow.set_mode("none")
     imgui = _Imgui()
-    scene_panel(imgui, [layer, flow], (1, None))
+    ViewerPanels(imgui).scene([layer, flow], (1, None))
     assert imgui.rows[-1] == (f"{name} (flow)", True)
     assert [selected for _, selected in imgui.rows].count(True) == 1
     assert _widgets(imgui) == ["show"]
@@ -550,8 +546,12 @@ def test_a_selected_flow_field_offers_the_parameters_of_the_shown_mode(
 
 def test_a_second_scalar_bar_is_drawn_to_the_left_of_the_first() -> None:
     first, second = _Imgui(), _Imgui()
-    scalar_bar(first, "speed", "turbo", (0.0, 1.0), (0.0, 0.0, 800.0, 600.0))
-    scalar_bar(second, "speed", "turbo", (0.0, 1.0), (0.0, 0.0, 800.0, 600.0), 1)
+    ViewerPanels(first).scalar_bar(
+        "speed", "turbo", (0.0, 1.0), (0.0, 0.0, 800.0, 600.0)
+    )
+    ViewerPanels(second).scalar_bar(
+        "speed", "turbo", (0.0, 1.0), (0.0, 0.0, 800.0, 600.0), 1
+    )
     assert first.rectangles == second.rectangles > 0
     assert second.lefts[0] < first.lefts[0] - 100.0
 
@@ -561,27 +561,29 @@ def test_the_time_panel_scrubs_plays_steps_and_sets_the_rate(
 ) -> None:
     viewer = ViewerBase([layer])
     viewer.end_s = 2.0  # The one-frame layer alone gives a clock without a span.
-    time_panel(_Imgui(**{"time (s)": 1.5, "play": True}), viewer)
+    ViewerPanels(_Imgui(**{"time (s)": 1.5, "play": True})).time(viewer)
     assert viewer.time_s == 1.5 and viewer.playing
-    time_panel(_Imgui(**{"pause": True, "loop": False, "rate (x)": 0.25}), viewer)
+    ViewerPanels(_Imgui(**{"pause": True, "loop": False, "rate (x)": 0.25})).time(
+        viewer
+    )
     assert (viewer.playing, viewer.loop, viewer.rate) == (False, False, 0.25)
-    time_panel(_Imgui(**{"|<": True}), viewer)
+    ViewerPanels(_Imgui(**{"|<": True})).time(viewer)
     assert viewer.time_s == 0.0
-    time_panel(_Imgui(**{">|": True}), viewer)
+    ViewerPanels(_Imgui(**{">|": True})).time(viewer)
     assert viewer.time_s == 2.0
-    time_panel(_Imgui(**{"rate (x)": 0.0}), viewer)  # Not positive: ignored.
+    ViewerPanels(_Imgui(**{"rate (x)": 0.0})).time(viewer)  # Not positive: ignored.
     assert viewer.rate == 0.25
 
 
 def test_the_cutting_panel_offers_its_controls_whether_or_not_enabled() -> None:
     plane = ProcessCuttingPlane()
     imgui = _Imgui(**{"offset (m)": 0.0})
-    cutting_panel(imgui, plane)
+    ViewerPanels(imgui).cutting_plane(plane)
     assert not plane.enabled
     assert imgui.labels[:3] == ["enabled", "opacity", "offset (m)"]
     picks = {"enabled": True, "opacity": 0.8, "Y": True, "offset (m)": 0.0}
     imgui = _Imgui(flip=True, **picks)
-    cutting_panel(imgui, plane)
+    ViewerPanels(imgui).cutting_plane(plane)
     assert (plane.enabled, plane.flipped, plane.opacity) == (True, True, 0.8)
     assert plane.azimuth == 90.0
     assert imgui.labels == [
@@ -597,7 +599,7 @@ def test_the_cutting_panel_offers_its_controls_whether_or_not_enabled() -> None:
 
 def test_the_style_rounds_the_corners_and_colors_the_controls_with_the_accent() -> None:
     imgui = _Imgui()
-    apply_style(imgui)
+    ViewerPanels(imgui).apply_style()
     settings = vars(imgui.style)
     assert settings["frame_rounding"] == settings["child_rounding"] == 6.0
     assert settings["window_border_size"] == 0.0
@@ -607,10 +609,10 @@ def test_the_style_rounds_the_corners_and_colors_the_controls_with_the_accent() 
 
 
 def test_the_view_panel_returns_the_pressed_camera() -> None:
-    assert view_panel(_Imgui(), ["front", "side"]) is None
+    assert ViewerPanels(_Imgui()).view(["front", "side"]) is None
     imgui = _Imgui(**{"Reset Camera: side": True})
-    assert view_panel(imgui, ["front", "side"]) == "side"
-    assert view_panel(_Imgui(**{"Reset Camera": True}), ["front"]) == "front"
+    assert ViewerPanels(imgui).view(["front", "side"]) == "side"
+    assert ViewerPanels(_Imgui(**{"Reset Camera": True})).view(["front"]) == "front"
     assert any("rotate" in text for text in imgui.texts)
 
 
@@ -618,11 +620,11 @@ def test_the_about_panel_names_the_viewer_its_developer_and_links_to_the_project
     None
 ):
     imgui = _Imgui()
-    about_panel(imgui)
+    ViewerPanels(imgui).about()
     assert imgui.texts == ["MONAI-Physio Viewer", "Developed by NVIDIA"]
-    assert (APP_NAME, CREDIT) == tuple(imgui.texts)
-    assert imgui.links == list(LINKS)
-    urls = [url for _, url in LINKS]
+    assert (ViewerPanels.APP_NAME, ViewerPanels.CREDIT) == tuple(imgui.texts)
+    assert imgui.links == list(ViewerPanels.LINKS)
+    urls = [url for _, url in ViewerPanels.LINKS]
     assert any(url.endswith("/issues") for url in urls)
     assert any(url.endswith("/discussions") for url in urls)
     assert "https://project-monai.github.io/monai-physio/" in urls
@@ -631,10 +633,10 @@ def test_the_about_panel_names_the_viewer_its_developer_and_links_to_the_project
 def test_scene_and_time_start_open_and_the_others_closed(layer: VisualizeUSD) -> None:
     imgui = _Imgui()
     _scene(imgui, layer)
-    time_panel(imgui, ViewerBase([layer]))
-    cutting_panel(imgui, ProcessCuttingPlane())
-    view_panel(imgui, [])
-    about_panel(imgui)
+    ViewerPanels(imgui).time(ViewerBase([layer]))
+    ViewerPanels(imgui).cutting_plane(ProcessCuttingPlane())
+    ViewerPanels(imgui).view([])
+    ViewerPanels(imgui).about()
     assert imgui.headers == {
         "Scene": True,
         "Time": True,

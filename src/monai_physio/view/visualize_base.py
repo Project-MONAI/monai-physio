@@ -10,9 +10,11 @@ USD) on a shared clock.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, ClassVar, Optional, Protocol
+from itertools import count
+from typing import TYPE_CHECKING, Any, ClassVar, Optional, Protocol
 
 import numpy as np
 from numpy.typing import NDArray
@@ -125,7 +127,8 @@ class DrawTarget(Protocol):
     """The drawing calls a visualizer may make; Newton's viewers provide them.
 
     Arrays are Warp arrays already on the GPU. Names are unique per
-    visualizer and stable across frames, so a viewer can update in place.
+    visualizer and stable across frames, so a viewer can update in place;
+    :class:`LayerTarget` keeps those of different visualizers apart.
     """
 
     def log_mesh(
@@ -185,6 +188,38 @@ class DrawTarget(Protocol):
         """
 
 
+class LayerTarget:
+    """A draw target that puts the name of a layer before every drawn name.
+
+    Two layers may use the same names, as two USD files with the same prim
+    paths do, and a renderer draws one object per name.
+    """
+
+    def __init__(self, inner: DrawTarget, layer: VisualizeBase) -> None:
+        """Pass the drawing of ``layer`` on to ``inner``."""
+        self.inner = inner
+        self._prefix = f"{layer.drawing_name}/"
+
+    def _name(self, name: str) -> str:
+        return self._prefix + name.lstrip("/")
+
+    def log_mesh(self, name: str, *args: Any, **kwargs: Any) -> None:
+        """Draw a mesh of the layer."""
+        self.inner.log_mesh(self._name(name), *args, **kwargs)
+
+    def log_points(self, name: str, *args: Any, **kwargs: Any) -> None:
+        """Draw a point cloud of the layer."""
+        self.inner.log_points(self._name(name), *args, **kwargs)
+
+    def log_lines(self, name: str, *args: Any, **kwargs: Any) -> None:
+        """Draw line segments of the layer."""
+        self.inner.log_lines(self._name(name), *args, **kwargs)
+
+    def log_arrows(self, name: str, *args: Any, **kwargs: Any) -> None:
+        """Draw arrows of the layer."""
+        self.inner.log_arrows(self._name(name), *args, **kwargs)
+
+
 class VisualizeBase(MONAIPhysioBase):
     """Frame clock and named fields shared by every visualizer.
 
@@ -201,6 +236,8 @@ class VisualizeBase(MONAIPhysioBase):
     #: the scene size.
     PROBE_COLOR: ClassVar[tuple[float, float, float]] = (1.0, 0.0, 1.0)
     PROBE_RADIUS: ClassVar[float] = 0.01
+    #: Numbers the visualizers of this process, for their drawing names.
+    _numbers: ClassVar[Iterator[int]] = count()
 
     def __init__(self, times: NDArray[np.float64], *, loop: bool = True) -> None:
         """Set the time axis.
@@ -219,6 +256,10 @@ class VisualizeBase(MONAIPhysioBase):
         self.field = next(iter(self.fields), "")
         self.index = 0
         self.playing = False
+        #: Name that sets what this visualizer draws apart from the drawing
+        #: of the others. One that replaces another takes over its name, so
+        #: that the renderer updates the objects it has.
+        self.drawing_name = f"layer{next(self._numbers)}"
         #: Named viewpoints this visualizer offers.
         self.cameras: dict[str, Camera] = {}
 

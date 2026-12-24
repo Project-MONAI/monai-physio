@@ -13,7 +13,7 @@ from collections.abc import Sequence
 import numpy as np
 
 from ..monai_physio_base import MONAIPhysioBase
-from .visualize_base import Camera, DrawTarget, VisualizeBase
+from .visualize_base import Camera, DrawTarget, LayerTarget, VisualizeBase
 
 
 class ViewerBase(MONAIPhysioBase):
@@ -128,6 +128,6 @@ class ViewerBase(MONAIPhysioBase):
         self._held_s = held_s
 
     def draw(self, target: DrawTarget) -> None:
-        """Draw every layer at the current clock time."""
+        """Draw every layer at the current clock time, under its own name."""
         for layer in self.layers:
-            layer.draw(target)
+            layer.draw(LayerTarget(target, layer))

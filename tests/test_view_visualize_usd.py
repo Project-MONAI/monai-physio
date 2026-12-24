@@ -897,3 +897,61 @@ def test_the_probe_marker_is_hidden_with_its_surface(field_path: Path) -> None:
     visualize.set_opacity(None, "/World/pair")
     visualize.draw(recorder)  # type: ignore[arg-type]
     assert not recorder.points["probe"]["hidden"]
+
+
+@pytest.mark.parametrize("faces_change", [True, False])
+def test_a_file_that_starts_empty_is_shown_from_its_first_points(
+    tmp_path: Path, faces_change: bool
+) -> None:
+    """The camera, the box and the offered values come from the first frame
+    that has a mesh, whether the faces or the points alone start empty."""
+    path = tmp_path / "appears.usda"
+    stage = Usd.Stage.CreateNew(str(path))
+    stage.SetTimeCodesPerSecond(1.0)
+    UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
+    UsdGeom.SetStageMetersPerUnit(stage, 1.0)
+    mesh = UsdGeom.Mesh.Define(stage, "/wall")
+    primvars = UsdGeom.PrimvarsAPI(mesh)
+    floats = Sdf.ValueTypeNames.FloatArray
+    load = primvars.CreatePrimvar("load", floats, UsdGeom.Tokens.uniform)
+    heat = primvars.CreatePrimvar("heat", floats, UsdGeom.Tokens.vertex)
+    counts, corners = [3, 3], [0, 1, 2, 0, 2, 3]
+    square = [(0, 0, 0), (2, 0, 0), (2, 1, 0), (0, 1, 0)]
+    if not faces_change:
+        mesh.GetFaceVertexCountsAttr().Set(counts)
+        mesh.GetFaceVertexIndicesAttr().Set(corners)
+    for frame, shown in enumerate((False, True, True, False)):
+        time = Usd.TimeCode(frame)
+        if faces_change:
+            mesh.GetFaceVertexCountsAttr().Set(counts if shown else [], time)
+            mesh.GetFaceVertexIndicesAttr().Set(corners if shown else [], time)
+        mesh.GetPointsAttr().Set(square if shown else [], time)
+        load.Set([1.0, 3.0] if shown else [], time)
+        heat.Set([0.0, 1.0, 2.0, 4.0] if shown else [], time)
+    stage.GetRootLayer().Save()
+    visualize = VisualizeUSD(path)
+    lower, upper = visualize.bounds()
+    np.testing.assert_allclose((lower, upper), [(0, 0, 0), (2, 1, 0)])
+    assert visualize.cameras["front"].target == pytest.approx((1.0, 0.5, 0.0))
+    assert list(visualize.fields) == [VisualizeUSD.USD_COLOR, "heat", "load"]
+    for field, drawn, limits in (
+        ("load", "faces/wall", (1.0, 3.0)),
+        ("heat", "/wall", (0.0, 4.0)),
+    ):
+        visualize.set_field(field)
+        assert visualize.display_limits() == limits
+        for frame, triangles in enumerate((0, 2, 2, 0)):
+            visualize.set_time(frame)
+            assert len(_draw(visualize)[drawn]["indices"]) == 3 * triangles
+
+
+def test_a_file_without_points_in_any_frame_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "nothing.usda"
+    stage = Usd.Stage.CreateNew(str(path))
+    mesh = UsdGeom.Mesh.Define(stage, "/wall")
+    mesh.GetFaceVertexCountsAttr().Set([])
+    mesh.GetFaceVertexIndicesAttr().Set([])
+    mesh.GetPointsAttr().Set([])
+    stage.GetRootLayer().Save()
+    with pytest.raises(ValueError, match="has points"):
+        VisualizeUSD(path)

@@ -22,23 +22,13 @@ import warp as wp
 from numpy.typing import NDArray
 
 from .interactor import TrackballInteractor, view_ray
-from .panels import (
-    APP_NAME,
-    Listed,
-    about_panel,
-    apply_style,
-    cutting_panel,
-    scalar_bar,
-    scene_panel,
-    time_panel,
-    view_panel,
-)
+from .panels import Listed, ViewerPanels
 from .process_control import ProcessControl
 from .process_cutting_plane import CuttingTarget, ProcessCuttingPlane
 from .process_usd_source import ProcessUSDSource
 from .viewer_base import ViewerBase
 from .visualize_arrays import VisualizeArrays
-from .visualize_base import VisualizeBase
+from .visualize_base import LayerTarget, VisualizeBase
 from .visualize_flow_usd import VisualizeFlowUSD
 from .visualize_usd import VisualizeUSD
 
@@ -776,7 +766,9 @@ class ViewerNewton(ViewerBase):
             # No name keeps a retired layer, so its stage is closed before
             # the copies of its file are removed below.
             while self._retired:
-                self._retired.pop().draw(self._cut_target)
+                retired = self._retired.pop()
+                retired.draw(LayerTarget(self._cut_target, retired))
+                del retired
             self.cutting_plane.forget()
             self._target.release_colorings()
             for replaced in self._replaced:
@@ -850,10 +842,10 @@ class ViewerNewton(ViewerBase):
         import pyglet
 
         for window in pyglet.app.windows:
-            window.set_caption(APP_NAME)
+            window.set_caption(ViewerPanels.APP_NAME)
         from imgui_bundle import imgui
 
-        apply_style(imgui)
+        ViewerPanels(imgui).apply_style()
         if callable(getattr(gui, "_render_left_panel", None)):
             gui._render_left_panel = self._panel
         else:
@@ -861,7 +853,7 @@ class ViewerNewton(ViewerBase):
             self.log_warning(
                 "This Newton version draws its sidebar differently; the %s "
                 "panels are shown inside Newton's sidebar.",
-                APP_NAME,
+                ViewerPanels.APP_NAME,
             )
 
     def _panel(self) -> None:
@@ -873,7 +865,7 @@ class ViewerNewton(ViewerBase):
         first = imgui.Cond_.first_use_ever.value
         imgui.set_next_window_pos(imgui.ImVec2(10.0, 10.0), first)
         imgui.set_next_window_size(imgui.ImVec2(28.0 * unit, height - 20.0), first)
-        if imgui.begin(APP_NAME)[0]:
+        if imgui.begin(ViewerPanels.APP_NAME)[0]:
             self._panels(imgui)
         imgui.end()
 
@@ -995,20 +987,21 @@ class ViewerNewton(ViewerBase):
 
     def _panels(self, imgui: Any) -> None:
         """The scene, time, cutting plane, view and about panels."""
+        panels = ViewerPanels(imgui)
         listed = self._listed()
         if listed:
             if self.selection[0] >= len(listed):
                 self.selection = (0, None)
             flowing = self._flowing()
-            self.selection = scene_panel(imgui, listed, self.selection)
+            self.selection = panels.scene(listed, self.selection)
             if flowing != self._flowing():
                 self._reveal_flow()
-        time_panel(imgui, self)
-        cutting_panel(imgui, self.cutting_plane)
-        camera = view_panel(imgui, list(self.cameras))
+        panels.time(self)
+        panels.cutting_plane(self.cutting_plane)
+        camera = panels.view(list(self.cameras))
         if camera is not None:
             self.pick_camera(camera)
-        about_panel(imgui)
+        panels.about()
 
     def _overlays(self, imgui: Any) -> None:
         """Probe on Ctrl+click, and draw the scalar bars.
@@ -1051,7 +1044,9 @@ class ViewerNewton(ViewerBase):
             if legend is not None:
                 bars.append(legend)
         for column, (label, colormap, limits) in enumerate(bars):
-            scalar_bar(imgui, label, colormap, limits, self._viewport(imgui), column)
+            ViewerPanels(imgui).scalar_bar(
+                label, colormap, limits, self._viewport(imgui), column
+            )
 
     def _probe_on_click(self, imgui: Any) -> None:
         """Probe the surface or point under the mouse when it is clicked with

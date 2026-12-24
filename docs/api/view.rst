@@ -108,7 +108,7 @@ Processing on the GPU
 Window panels
 =============
 
-.. automodule:: monai_physio.view.panels
-   :members: scene_panel, time_panel, cutting_panel, view_panel, about_panel, scalar_bar
+.. autoclass:: monai_physio.view.panels.ViewerPanels
+   :members:
 
 .. autofunction:: monai_physio.view.interactor.view_ray

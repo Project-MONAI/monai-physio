@@ -22,7 +22,7 @@ from numpy.typing import NDArray
 from PIL import Image
 
 from ..process_flow_boundaries import ProcessFlowBoundaries
-from . import overlay
+from .overlay import FrameOverlay
 from .visualize_base import Camera, DrawTarget, VisualizeBase
 
 if TYPE_CHECKING:
@@ -151,8 +151,7 @@ class VisualizeFlowFields1DNS(VisualizeBase):
         """Return the current frame of a viewer with the scalar bar and inflow."""
         viewer.frame()
         label, colormap = self.fields[self.field]
-        return overlay.compose(
-            viewer.pixels(),
+        return FrameOverlay(viewer.pixels()).compose(
             header=(
                 f"t = {self.times[self.index]:.3f} s\n{label}\n"
                 f"Q = {self.flux[self.index] * 1e6:.1f} mL/s"
