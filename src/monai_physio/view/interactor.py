@@ -24,12 +24,6 @@ from typing import Any, Optional
 import numpy as np
 from numpy.typing import NDArray
 
-#: VTK's MotionFactor: a drag across the window turns the view by 200 degrees.
-_MOTION_FACTOR = 10.0
-#: VTK zooms by 1.1 ** (MotionFactor * drag / half window height) per drag, and
-#: by 1.1 ** (MotionFactor * 0.2) per wheel notch.
-_ZOOM_BASE = 1.1
-
 
 def view_ray(
     camera: Any, viewport: tuple[float, float, float, float], x: float, y: float
@@ -60,6 +54,12 @@ def view_ray(
 
 class TrackballInteractor:
     """Drive a Newton viewer's camera with VTK trackball-camera mouse controls."""
+
+    #: VTK's MotionFactor: a drag across the window turns the view by 200 degrees.
+    _MOTION_FACTOR = 10.0
+    #: VTK zooms by 1.1 ** (MotionFactor * drag / half window height) per drag, and
+    #: by 1.1 ** (MotionFactor * 0.2) per wheel notch.
+    _ZOOM_BASE = 1.1
 
     #: Newton internals this class relies on. They are not public API, so
     #: :meth:`unsupported` checks them before anything is replaced.
@@ -179,11 +179,13 @@ class TrackballInteractor:
             camera.pan(-dx * visible / height, -dy * visible / height)
         elif buttons & mouse.LEFT:
             camera.orbit(
-                delta_yaw=-dx * 20.0 * _MOTION_FACTOR / width,
-                delta_pitch=dy * 20.0 * _MOTION_FACTOR / height,
+                delta_yaw=-dx * 20.0 * self._MOTION_FACTOR / width,
+                delta_pitch=dy * 20.0 * self._MOTION_FACTOR / height,
             )
         elif buttons & mouse.RIGHT:
-            camera.dolly(math.log(_ZOOM_BASE) * _MOTION_FACTOR * dy / (height / 2.0))
+            camera.dolly(
+                math.log(self._ZOOM_BASE) * self._MOTION_FACTOR * dy / (height / 2.0)
+            )
         else:
             return
         self._mark_camera_changed()
@@ -192,7 +194,9 @@ class TrackballInteractor:
         """Zoom for a wheel notch, as VTK does (1.1 ** 2 per notch)."""
         if self.gui.should_ignore_mouse_input():
             return
-        self.viewer.camera.dolly(math.log(_ZOOM_BASE) * _MOTION_FACTOR * 0.2 * scroll_y)
+        self.viewer.camera.dolly(
+            math.log(self._ZOOM_BASE) * self._MOTION_FACTOR * 0.2 * scroll_y
+        )
         self._mark_camera_changed()
 
     def _mark_camera_changed(self) -> None:

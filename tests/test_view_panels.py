@@ -28,7 +28,7 @@ from monai_physio.view.process_cutting_plane import ProcessCuttingPlane
 from monai_physio.view.viewer_base import ViewerBase
 from monai_physio.view.visualize_arrays import VisualizeArrays
 from monai_physio.view.visualize_flow_usd import VisualizeFlowUSD
-from monai_physio.view.visualize_usd import USD_COLOR, VisualizeUSD
+from monai_physio.view.visualize_usd import VisualizeUSD
 from tests.test_view_visualize_flow_usd import write_flow_stage
 
 pytestmark = pytest.mark.requires_gpu
@@ -241,7 +241,7 @@ def test_usd_color_offers_only_the_field_choice(layer: VisualizeUSD) -> None:
     imgui = _Imgui()
     _scene(imgui, layer)
     assert _widgets(imgui) == ["color by", "opacity"]
-    assert layer.field == USD_COLOR
+    assert layer.field == VisualizeUSD.USD_COLOR
 
 
 def test_the_tree_lists_the_file_and_its_surfaces_and_selects_the_clicked_row(
@@ -306,7 +306,7 @@ def test_each_selected_surface_keeps_its_own_value_colormap_and_range(
 ) -> None:
     _scene(_Imgui(**{"color by": "Strain"}, colormap="turbo"), layer, "/World/b")
     assert layer.look("/World/b").field == "Strain"
-    assert layer.look("/World/a").field == USD_COLOR
+    assert layer.look("/World/a").field == VisualizeUSD.USD_COLOR
     # The other surface still has its USD color, and its controls say so.
     imgui = _Imgui()
     _scene(imgui, layer, "/World/a")
@@ -316,7 +316,7 @@ def test_each_selected_surface_keeps_its_own_value_colormap_and_range(
     assert [look.colormap for look in looks] == [None, "turbo"]
     assert [look.range_mode for look in looks] == ["manual", "all frames"]
     _scene(_Imgui(**{"color by": "USD color"}), layer, "/World/b")
-    assert layer.look("/World/b").field == USD_COLOR
+    assert layer.look("/World/b").field == VisualizeUSD.USD_COLOR
     assert layer.look("/World/a").field == "Strain"
 
 

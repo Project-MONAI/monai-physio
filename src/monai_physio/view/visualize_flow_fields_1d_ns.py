@@ -28,9 +28,6 @@ from .visualize_base import Camera, DrawTarget, VisualizeBase
 if TYPE_CHECKING:
     from .viewer_newton import ViewerNewton
 
-#: The saved surface and centerline are in millimetres; the viewer's world is metres.
-_METRES_PER_MM = 1e-3
-
 
 class VisualizeFlowFields1DNS(VisualizeBase):
     """Render saved 1D velocity and pressure over the lumen with the inflow.
@@ -48,6 +45,9 @@ class VisualizeFlowFields1DNS(VisualizeBase):
     ANATOMY_COLOR = (0.796, 0.839, 0.886)
     #: Offscreen width [pixels] of the wide centerline.
     LINE_WIDTH_PX = 11.0
+    #: The saved surface and centerline are in millimetres; the viewer's world
+    #: is in metres.
+    _METRES_PER_MM = 1e-3
 
     def __init__(self, results: Path, *, caption: str = "") -> None:
         """Load the saved fields and build the scene.
@@ -77,7 +77,7 @@ class VisualizeFlowFields1DNS(VisualizeBase):
         self.surface = surface
         self._lumen = (
             wp.array(
-                np.asarray(surface.points, dtype=np.float32) * _METRES_PER_MM,
+                np.asarray(surface.points, dtype=np.float32) * self._METRES_PER_MM,
                 dtype=wp.vec3,
             ),
             wp.array(
@@ -92,7 +92,7 @@ class VisualizeFlowFields1DNS(VisualizeBase):
             second.append(ids[1:])
             start += len(ids) + 1
         self._segments = (np.concatenate(first), np.concatenate(second))
-        points = np.asarray(centerline.points, dtype=np.float32) * _METRES_PER_MM
+        points = np.asarray(centerline.points, dtype=np.float32) * self._METRES_PER_MM
         self._lines = (
             wp.array(points[self._segments[0]], dtype=wp.vec3),
             wp.array(points[self._segments[1]], dtype=wp.vec3),
@@ -116,7 +116,7 @@ class VisualizeFlowFields1DNS(VisualizeBase):
         The view turns ``azimuth`` degrees about the vertical and tilts
         ``elevation`` degrees above the horizontal.
         """
-        bounds = _METRES_PER_MM * np.asarray(self.surface.bounds).reshape(3, 2)
+        bounds = self._METRES_PER_MM * np.asarray(self.surface.bounds).reshape(3, 2)
         self.cameras["front"] = Camera.framing(
             bounds[:, 0], bounds[:, 1], azimuth, elevation
         )

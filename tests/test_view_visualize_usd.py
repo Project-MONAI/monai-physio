@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade, Vt
 
-from monai_physio.view.visualize_usd import USD_COLOR, VisualizeUSD
+from monai_physio.view.visualize_usd import VisualizeUSD
 
 pytestmark = pytest.mark.requires_gpu
 
@@ -288,7 +288,7 @@ def test_fields_are_the_numeric_primvars_and_usd_color_is_the_default(
     """Names lose the VTK prefix, vectors add components, bookkeeping ids are left out."""
     visualize = VisualizeUSD(field_path)
     assert list(visualize.fields) == [
-        USD_COLOR,
+        VisualizeUSD.USD_COLOR,
         "Motion",
         "Motion x",
         "Motion y",
@@ -307,7 +307,7 @@ def test_fields_are_the_numeric_primvars_and_usd_color_is_the_default(
     # The tetrahedron does not move, so it offers curvature but no strain.
     assert visualize.surfaces("area strain") == ["/World/pair"]
     assert visualize.surfaces("mean curvature") == ["/World/pair", "/World/tet"]
-    assert visualize.field == USD_COLOR
+    assert visualize.field == VisualizeUSD.USD_COLOR
     assert visualize.surfaces("Stretch") == ["/World/pair", "/World/tet"]
     assert visualize.surfaces("Label") == ["/World/pair"]
     meshes = _draw(visualize)
@@ -377,7 +377,7 @@ def test_two_surfaces_can_show_different_values_with_their_own_range_and_colorma
     visualize.set_field("Stretch", "/World/pair")
     assert visualize.display_limits("/World/tet") == pytest.approx((0.0, 9.0))
     # Naming no surface colors every surface that has the value.
-    visualize.set_field(USD_COLOR)
+    visualize.set_field(VisualizeUSD.USD_COLOR)
     assert visualize.colored_surfaces() == []
 
 
@@ -444,7 +444,7 @@ def test_a_per_face_field_is_drawn_with_unshared_points(field_path: Path) -> Non
     assert len(faces["points"]) == 6
     assert faces["indices"].tolist() == [0, 1, 2, 3, 4, 5]
     np.testing.assert_allclose(faces["scalars"], [0, 0, 0, 1, 1, 1])
-    visualize.set_field(USD_COLOR)
+    visualize.set_field(VisualizeUSD.USD_COLOR)
     meshes = _draw(visualize)
     assert meshes["faces/World/pair"]["hidden"]
     assert not meshes["/World/pair"]["hidden"]
@@ -771,7 +771,7 @@ def test_faces_that_change_over_time_are_read_at_each_frame(tmp_path: Path) -> N
         mesh.GetPointsAttr().Set(points, time)
     stage.GetRootLayer().Save()
     visualize = VisualizeUSD(path)
-    assert list(visualize.fields) == [USD_COLOR]
+    assert list(visualize.fields) == [VisualizeUSD.USD_COLOR]
     drawn = _draw(visualize)["/wall"]
     assert (len(drawn["points"]), len(drawn["indices"])) == (3, 3)
     visualize.set_time(1)
@@ -863,7 +863,7 @@ def test_stress_is_a_field_and_texture_coordinates_are_not(tmp_path: Path) -> No
     )
     stage.GetRootLayer().Save()
     assert list(VisualizeUSD(path).fields) == [
-        USD_COLOR,
+        VisualizeUSD.USD_COLOR,
         "von_mises_stress",
         "mean curvature",
     ]

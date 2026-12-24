@@ -424,7 +424,7 @@ def test_rtx_keeps_fewer_colorings_of_a_mesh_that_grew(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Four points fit four colorings in the budget; sixteen points fit two."""
-    monkeypatch.setattr("monai_physio.view.viewer_newton._RTX_KEPT_POINTS", 16)
+    monkeypatch.setattr(_NewtonTarget, "_RTX_KEPT_POINTS", 16)
     strip = _Strip()
     viewer = ViewerNewton([strip], renderer="rtx", headless=True, width=320, height=240)
     try:
@@ -540,5 +540,23 @@ def test_a_mesh_without_triangles_is_drawn_as_nothing(cut: bool) -> None:
         before, shown, after = seen
         assert np.abs(shown - before).max() > 50
         np.testing.assert_array_equal(after, before)
+    finally:
+        viewer.close()
+
+
+def test_texture_coordinates_are_given_up_when_layers_are_retired() -> None:
+    """Those of a mesh that is drawn no more do not stay on the GPU."""
+    viewer = ViewerNewton([_Strip()], headless=True, width=64, height=48)
+    try:
+        viewer.run(frames=1)
+        target = viewer._target
+        assert list(target._uvs) == ["strip"]
+        shown = np.asarray(viewer.pixels(), dtype=int)
+        target.release_colorings()
+        assert not target._uvs
+        # A mesh that is still drawn gets new ones and looks the same.
+        viewer.run(frames=1)
+        assert list(target._uvs) == ["strip"]
+        np.testing.assert_array_equal(np.asarray(viewer.pixels(), dtype=int), shown)
     finally:
         viewer.close()

@@ -28,17 +28,11 @@ from matplotlib import colormaps
 from numpy.typing import ArrayLike, NDArray
 
 from .visualize_base import (
-    PROBE_COLOR,
-    PROBE_RADIUS,
     Camera,
     DrawTarget,
     VisualizeBase,
     ray_triangles,
 )
-
-_DEFAULT_COLOR = (0.7, 0.7, 0.7)
-#: Name under which the probe marker is drawn.
-_PROBE_NAME = "sent data probe"
 
 
 @dataclass
@@ -116,6 +110,11 @@ def _rgb(color: tuple[float, float, float]) -> tuple[float, float, float]:
 
 class VisualizeArrays(VisualizeBase):
     """Draw named surfaces and point clouds held in memory."""
+
+    #: Color of an item that is given none.
+    _DEFAULT_COLOR = (0.7, 0.7, 0.7)
+    #: Name under which the probe marker is drawn.
+    _PROBE_NAME = "sent data probe"
 
     def __init__(self, times: Optional[ArrayLike] = None, *, loop: bool = True) -> None:
         """Start empty.
@@ -487,16 +486,20 @@ class VisualizeArrays(VisualizeBase):
             assert self.probe is not None
             item = self._items[self.probe[0]]
             lower, upper = self.bounds()
-            radius = PROBE_RADIUS * float(np.linalg.norm(upper - lower))
+            radius = self.PROBE_RADIUS * float(np.linalg.norm(upper - lower))
             marker = item.at(self.index)[self.probe[1] : self.probe[1] + 1]
             target.log_points(
-                _PROBE_NAME,
+                self._PROBE_NAME,
                 wp.array(marker, dtype=wp.vec3),
                 max(radius, 1.5 * item.radius),
-                PROBE_COLOR,
+                self.PROBE_COLOR,
             )
         elif self._probe_shown:
             target.log_points(
-                _PROBE_NAME, wp.zeros(1, dtype=wp.vec3), 0.0, PROBE_COLOR, hidden=True
+                self._PROBE_NAME,
+                wp.zeros(1, dtype=wp.vec3),
+                0.0,
+                self.PROBE_COLOR,
+                hidden=True,
             )
         self._probe_shown = marked

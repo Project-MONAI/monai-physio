@@ -29,7 +29,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, ClassVar, Optional
 
 import numpy as np
 import warp as wp
@@ -39,8 +39,6 @@ from pxr import Gf, Usd, UsdGeom, UsdShade
 
 from .process_surface_fields import ProcessSurfaceFields
 from .visualize_base import (
-    PROBE_COLOR,
-    PROBE_RADIUS,
     Camera,
     DrawTarget,
     VisualizeBase,
@@ -51,44 +49,13 @@ from .visualize_base import (
 # "<kind><prim path>", not "<prim path>/<kind>": ViewerRTX makes a prim of
 # every name, and a prim under the mesh's prim is hidden with the mesh.
 
-_DEFAULT_COLOR = (0.7, 0.7, 0.7)
-#: Color and opacity of the ghost of the reference frame, and the arrow color.
-_GHOST_COLOR, _GHOST_OPACITY = (0.85, 0.85, 0.85), 0.25
-_ARROW_COLOR = (1.0, 1.0, 1.0)
-#: Arrow shaft radius as a fraction of the size of the scene.
-_ARROW_RADIUS = 0.001
-
-#: The field that shows every surface in its USD color.
-USD_COLOR = "usd color"
-
-#: Values derived from the points of a surface: name -> (label, factor from
-#: metres and seconds to the shown unit). All but the curvature need motion.
-_DERIVED = {
-    "displacement": ("displacement (mm)", 1e3),
-    "speed": ("speed (mm/s)", 1e3),
-    **{name: (name, 1.0) for name in ProcessSurfaceFields.STRAINS},
-    "mean curvature": ("mean curvature (1/mm)", 1e-3),
-}
-_CURVATURE = "mean curvature"
-#: Derived values whose extremes come from a few badly shaped triangles; their
-#: default range is a percentile one, or those triangles flatten the colors.
-_ROBUST = (*ProcessSurfaceFields.STRAINS, _CURVATURE)
-
-#: Derived values are kept for the frames they were last computed for: at most
-#: this many frames, and fewer for a mesh so large that they would cover more
-#: than this many points together (but at least two).
-_KEPT_FRAMES, _KEPT_POINTS = 64, 8_000_000
-
-#: Prefixes the VTK-to-USD exporter adds to point and cell array names.
-_PREFIXES = ("vtk_point_", "vtk_cell_")
-#: Primvars that are appearance or VTK bookkeeping, not values to show: the
-#: texture coordinates ``st``, and names that contain one of the others.
-_SKIPPED = ("displayColor", "displayOpacity", "vtkOriginal")
-
 
 @dataclass
 class SurfaceLook:
     """How one surface is drawn; changed through the setters of :class:`VisualizeUSD`."""
+
+    #: The field that shows a surface in its USD color.
+    USD_COLOR: ClassVar[str] = "usd color"
 
     visible: bool = True
     #: Opacity chosen in the viewer; ``None`` keeps the opacity of the USD file.
@@ -130,6 +97,23 @@ class _Field:
 class _Mesh:
     """One mesh or tetrahedral mesh prim and what is constant over time."""
 
+    #: Color of a mesh for which the file gives none.
+    DEFAULT_COLOR = (0.7, 0.7, 0.7)
+    #: Values derived from the points of a surface: name -> (label, factor from
+    #: metres and seconds to the shown unit). All but the curvature need motion.
+    CURVATURE = "mean curvature"
+    DERIVED: ClassVar[dict[str, tuple[str, float]]] = {
+        "displacement": ("displacement (mm)", 1e3),
+        "speed": ("speed (mm/s)", 1e3),
+        **{name: (name, 1.0) for name in ProcessSurfaceFields.STRAINS},
+        CURVATURE: ("mean curvature (1/mm)", 1e-3),
+    }
+    #: Prefixes the VTK-to-USD exporter adds to point and cell array names.
+    PREFIXES = ("vtk_point_", "vtk_cell_")
+    #: Primvars that are appearance or VTK bookkeeping, not values to show: the
+    #: texture coordinates ``st``, and names that contain one of the others.
+    SKIPPED = ("displayColor", "displayOpacity", "vtkOriginal")
+
     def __init__(self, prim: Usd.Prim) -> None:
         self.prim = prim
         self.name = str(prim.GetPath())
@@ -165,7 +149,7 @@ class _Mesh:
         self.color = (
             (float(colors[0][0]), float(colors[0][1]), float(colors[0][2]))
             if colors is not None and len(colors)
-            else _material_color(prim) or _DEFAULT_COLOR
+            else _material_color(prim) or self.DEFAULT_COLOR
         )
         opacities = gprim.GetDisplayOpacityAttr().Get()
         self.opacity = (
@@ -204,9 +188,9 @@ class _Mesh:
     def has(self, field: str) -> bool:
         """Whether the mesh carries a field, in the file or derived."""
         return field in self.fields or (
-            field in _DERIVED
+            field in self.DERIVED
             and not self.varying
-            and (self.moving or field == _CURVATURE)
+            and (self.moving or field == self.CURVATURE)
         )
 
     def _find_fields(self) -> dict[str, _Field]:
@@ -235,7 +219,7 @@ class _Mesh:
             if (
                 not count
                 or name == "st"
-                or any(skipped in name for skipped in _SKIPPED)
+                or any(skipped in name for skipped in self.SKIPPED)
             ):
                 continue
             samples = primvar.GetTimeSamples()
@@ -245,7 +229,7 @@ class _Mesh:
             array: NDArray[Any] = np.asarray([] if value is None else value)
             if array.dtype.kind not in "fiu" or array.ndim > 2 or len(array) != count:
                 continue
-            for prefix in _PREFIXES:
+            for prefix in self.PREFIXES:
                 name = name.removeprefix(prefix)
             per_face = primvar.GetInterpolation() == UsdGeom.Tokens.uniform
             fields.setdefault(name, _Field(primvar, None, per_face))
@@ -318,6 +302,21 @@ class VisualizeUSD(VisualizeBase):
 
     #: How the color range of a field is chosen; see :meth:`set_range`.
     RANGE_MODES = ("all frames", "current frame", "percentile", "manual")
+    #: The field that shows a surface in its USD color.
+    USD_COLOR = SurfaceLook.USD_COLOR
+    #: Color and opacity of the ghost of the reference frame, and the arrow color.
+    _GHOST_COLOR, _GHOST_OPACITY = (0.85, 0.85, 0.85), 0.25
+    _ARROW_COLOR = (1.0, 1.0, 1.0)
+    #: Arrow shaft radius as a fraction of the size of the scene.
+    _ARROW_RADIUS = 0.001
+    #: Derived values whose extremes come from a few badly shaped triangles;
+    #: their default range is a percentile one, or those triangles flatten the
+    #: colors.
+    _ROBUST = (*ProcessSurfaceFields.STRAINS, _Mesh.CURVATURE)
+    #: Derived values are kept for the frames they were last computed for: at
+    #: most this many frames, and fewer for a mesh so large that they would
+    #: cover more than this many points together (but at least two).
+    _KEPT_FRAMES, _KEPT_POINTS = 64, 8_000_000
 
     def __init__(self, path: Path, *, loop: bool = True) -> None:
         """Open the stage and index its meshes, fields, cameras and time samples.
@@ -359,14 +358,14 @@ class VisualizeUSD(VisualizeBase):
         super().__init__(np.asarray(self.timecodes, dtype=np.float64) / rate, loop=loop)
         self.up_axis = UsdGeom.GetStageUpAxis(self.stage)
         self.scale = UsdGeom.GetStageMetersPerUnit(self.stage) or 1.0
-        self.fields = {USD_COLOR: ("USD color", "")}
+        self.fields = {self.USD_COLOR: ("USD color", "")}
         for mesh in self.meshes:
             for name in mesh.fields:
                 self.fields.setdefault(name, (name, ""))
-        for name, (label, _) in _DERIVED.items():
+        for name, (label, _) in _Mesh.DERIVED.items():
             if any(mesh.has(name) for mesh in self.meshes):
                 self.fields.setdefault(name, (label, ""))
-        self.field = USD_COLOR
+        self.field = self.USD_COLOR
         #: Frame that displacement and strain are measured from.
         self.reference_frame = 0
         self.ghost_visible = False
@@ -462,7 +461,7 @@ class VisualizeUSD(VisualizeBase):
         a value, else the first mesh."""
         if surface is not None:
             return self._named(surface)[0]
-        colored = [mesh for mesh in self.meshes if mesh.look.field != USD_COLOR]
+        colored = [mesh for mesh in self.meshes if mesh.look.field != self.USD_COLOR]
         return (colored or self.meshes)[0]
 
     def look(self, surface: Optional[str] = None) -> SurfaceLook:
@@ -500,7 +499,7 @@ class VisualizeUSD(VisualizeBase):
         return [
             mesh.name
             for mesh in self.meshes
-            if mesh.look.field != USD_COLOR and self._shown(mesh)
+            if mesh.look.field != self.USD_COLOR and self._shown(mesh)
         ]
 
     def adopt(self, other: VisualizeUSD) -> None:
@@ -513,7 +512,9 @@ class VisualizeUSD(VisualizeBase):
         looks = {mesh.name: mesh.look for mesh in other.meshes}
         for mesh in self.meshes:
             look = looks.get(mesh.name)
-            if look is not None and (look.field == USD_COLOR or mesh.has(look.field)):
+            if look is not None and (
+                look.field == self.USD_COLOR or mesh.has(look.field)
+            ):
                 mesh.look = replace(look)
         self.reference_frame = min(other.reference_frame, self.frame_count - 1)
         self.ghost_visible, self.arrows_visible = (
@@ -535,7 +536,7 @@ class VisualizeUSD(VisualizeBase):
         corners = wp.zeros(3, dtype=wp.vec3)
         triangle = wp.array([0, 1, 2], dtype=wp.int32)
         if self._probe_shown:
-            target.log_points("probe", point, 0.0, PROBE_COLOR, hidden=True)
+            target.log_points("probe", point, 0.0, self.PROBE_COLOR, hidden=True)
         for mesh in self.meshes:
             names = [mesh.name]
             if mesh.face_arrays is not None:
@@ -546,7 +547,7 @@ class VisualizeUSD(VisualizeBase):
                 target.log_mesh(name, corners, triangle, dynamic=True, hidden=True)
             if mesh.arrows_shown:
                 target.log_arrows(
-                    f"arrows{mesh.name}", point, point, _ARROW_COLOR, hidden=True
+                    f"arrows{mesh.name}", point, point, self._ARROW_COLOR, hidden=True
                 )
 
     def set_reference_frame(self, index: int) -> None:
@@ -683,7 +684,7 @@ class VisualizeUSD(VisualizeBase):
         name, point, triangle = self.probe
         mesh = self._named(name)[0]
         chosen = mesh.look.field
-        if chosen == USD_COLOR:
+        if chosen == self.USD_COLOR:
             return None
         key = (chosen, self.probe, self.reference_frame)
         if self._probe_curve[0] != key:
@@ -711,8 +712,8 @@ class VisualizeUSD(VisualizeBase):
                 f"ghost{mesh.name}",
                 wp.array(reference, dtype=wp.vec3),
                 mesh.indices,
-                color=_GHOST_COLOR,
-                opacity=_GHOST_OPACITY,
+                color=self._GHOST_COLOR,
+                opacity=self._GHOST_OPACITY,
                 dynamic=True,
                 hidden=not (self.ghost_visible and mesh.look.visible),
                 backface_culling=not mesh.double_sided,
@@ -725,8 +726,8 @@ class VisualizeUSD(VisualizeBase):
                 f"arrows{mesh.name}",
                 wp.array(reference[picks], dtype=wp.vec3),
                 wp.array(positions[picks], dtype=wp.vec3),
-                _ARROW_COLOR,
-                width=_ARROW_RADIUS * self._size,
+                self._ARROW_COLOR,
+                width=self._ARROW_RADIUS * self._size,
                 hidden=not (self.arrows_visible and mesh.look.visible),
             )
         return positions
@@ -743,14 +744,16 @@ class VisualizeUSD(VisualizeBase):
             return mesh.fields[field].values(Usd.TimeCode(self.timecodes[index]))
         key = (index, self.reference_frame)
         if key not in mesh.derived:
-            limit = min(_KEPT_FRAMES, _KEPT_POINTS // max(mesh.point_count, 1))
+            limit = min(
+                self._KEPT_FRAMES, self._KEPT_POINTS // max(mesh.point_count, 1)
+            )
             while len(mesh.derived) >= max(limit, 2):
                 del mesh.derived[next(iter(mesh.derived))]
             mesh.derived[key] = {}
         values = mesh.derived[key]
         if field not in values:
             values.update(self._derive(mesh, field, index))
-        return values[field] * np.float32(_DERIVED[field][1])
+        return values[field] * np.float32(_Mesh.DERIVED[field][1])
 
     def _derive(
         self, mesh: _Mesh, field: str, index: int
@@ -770,7 +773,7 @@ class VisualizeUSD(VisualizeBase):
             return {field: speed.astype(np.float32)}
         if mesh.surface_fields is None:
             mesh.surface_fields = ProcessSurfaceFields(mesh.triangles)
-        if field == _CURVATURE:
+        if field == _Mesh.CURVATURE:
             return {field: mesh.surface_fields.mean_curvature(points)}
         return mesh.surface_fields.strains(self._reference_points(mesh), points)
 
@@ -790,13 +793,13 @@ class VisualizeUSD(VisualizeBase):
         """
         super().set_field(field)
         meshes = self._named(surface)
-        if surface is not None and field != USD_COLOR and not meshes[0].has(field):
+        if surface is not None and field != self.USD_COLOR and not meshes[0].has(field):
             raise ValueError(f"Surface {surface} has no field {field}")
         for mesh in meshes:
-            chosen = field if mesh.has(field) else USD_COLOR
+            chosen = field if mesh.has(field) else self.USD_COLOR
             if chosen != mesh.look.field:
                 mesh.look.field = chosen
-                robust = chosen in _ROBUST and chosen not in mesh.fields
+                robust = chosen in self._ROBUST and chosen not in mesh.fields
                 mesh.look.range_mode = "percentile" if robust else "all frames"
 
     def set_colormap(
@@ -881,7 +884,7 @@ class VisualizeUSD(VisualizeBase):
                 that is colored by a value.
         """
         look = self._first(surface).look
-        if look.field == USD_COLOR:
+        if look.field == self.USD_COLOR:
             return 0.0, 1.0
         if look.range_mode == "manual":
             return look.manual_limits
@@ -940,7 +943,7 @@ class VisualizeUSD(VisualizeBase):
         if not marked and self._probe_shown:
             self._probe_shown = False
             target.log_points(
-                "probe", wp.zeros(1, dtype=wp.vec3), 0.0, PROBE_COLOR, hidden=True
+                "probe", wp.zeros(1, dtype=wp.vec3), 0.0, self.PROBE_COLOR, hidden=True
             )
         for mesh in self.meshes:
             if mesh.varying:
@@ -954,14 +957,14 @@ class VisualizeUSD(VisualizeBase):
                 target.log_points(
                     "probe",
                     wp.array(marker, dtype=wp.vec3),
-                    PROBE_RADIUS * self._size,
-                    PROBE_COLOR,
+                    self.PROBE_RADIUS * self._size,
+                    self.PROBE_COLOR,
                 )
             opacity = self._opacity(mesh)
             shown = self._shown(mesh)
             scalars = colormap = None
             chosen = mesh.look.field
-            if chosen != USD_COLOR and shown:
+            if chosen != self.USD_COLOR and shown:
                 low, high = self.display_limits(mesh.name)
                 colormap = self.colormap_name(mesh.name)
                 values = self._field_values(mesh, chosen, self.index)

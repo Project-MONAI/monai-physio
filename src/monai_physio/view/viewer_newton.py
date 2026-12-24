@@ -47,46 +47,36 @@ if find_spec("newton") is None:
         "ViewerNewton needs Newton. Install it with: pip install monai-physio[view]"
     )
 
-#: ViewerRTX lights added by this module: a hidden carrier mesh instance whose
-#: transform aims its child distant light, and a dome light. Intensities and
-#: angle are those of ViewerRTX's default environment.
-_CARRIER_MESH, _CARRIER = "monai_physio_light_carrier_mesh", "monai_physio_light"
-_DOME_LIGHT, _DISTANT_LIGHT = "monai_physio_dome_light", "distant_light"
-_DOME_INTENSITY, _DISTANT_INTENSITY, _DISTANT_ANGLE = 150.0, 900.0, 0.53
-_CARRIER_POINTS = np.array([[0, 0, 0], [1e-4, 0, 0], [0, 1e-4, 0]], dtype=np.float32)
-#: Color of a ViewerRTX mesh that is given none.
-_RTX_DEFAULT_COLOR = (0.7, 0.7, 0.7)
-#: Color of ViewerRTX arrows whose own colors are shown as spheres.
-_RTX_ARROW_COLOR = (0.9, 0.9, 0.9)
-#: Opacity of the USD surfaces while a flow is shown inside them.
-_FLOW_WALL_OPACITY = 0.3
-
-#: Colormap texture size: height 16 because Newton ignores single-row textures.
-_COLORMAP_ROWS, _COLORMAP_COLUMNS = 16, 256
-
-#: ViewerRTX keeps the most recently drawn colorings of a mesh as objects of
-#: their own: at most this many, and fewer for a mesh so large that they would
-#: hold more than this many points together (but at least two).
-_RTX_KEPT_FRAMES, _RTX_KEPT_POINTS = 64, 8_000_000
-#: Roughness of ViewerRTX meshes: matte, because the light is at the camera
-#: and a highlight adds white to the colors where a surface faces it.
-_RTX_ROUGHNESS = 1.0
-
 
 @wp.kernel
 def _scalar_uv_kernel(
     scalars: wp.array(dtype=wp.float32),  # type: ignore[valid-type]
+    columns: wp.int32,
     uvs: wp.array(dtype=wp.vec2),  # type: ignore[valid-type]
 ) -> None:
     index = wp.tid()
     # Texel centers, so the ends of the colormap are not blended with the wrapped
     # opposite end.
-    texel = wp.clamp(scalars[index], 0.0, 1.0) * float(_COLORMAP_COLUMNS - 1)
-    uvs[index] = wp.vec2((texel + 0.5) / float(_COLORMAP_COLUMNS), 0.5)
+    texel = wp.clamp(scalars[index], 0.0, 1.0) * float(columns - 1)
+    uvs[index] = wp.vec2((texel + 0.5) / float(columns), 0.5)
 
 
 class _NewtonTarget:
     """The drawing calls of a visualizer, forwarded to a Newton viewer."""
+
+    #: Colormap texture size: height 16 because Newton ignores single-row textures.
+    _COLORMAP_ROWS, _COLORMAP_COLUMNS = 16, 256
+    #: ViewerRTX keeps the most recently drawn colorings of a mesh as objects of
+    #: their own: at most this many, and fewer for a mesh so large that they would
+    #: hold more than this many points together (but at least two).
+    _RTX_KEPT_FRAMES, _RTX_KEPT_POINTS = 64, 8_000_000
+    #: Roughness of ViewerRTX meshes: matte, because the light is at the camera
+    #: and a highlight adds white to the colors where a surface faces it.
+    _RTX_ROUGHNESS = 1.0
+    #: Color of a ViewerRTX mesh that is given none.
+    _RTX_DEFAULT_COLOR = (0.7, 0.7, 0.7)
+    #: Color of ViewerRTX arrows whose own colors are shown as spheres.
+    _RTX_ARROW_COLOR = (0.9, 0.9, 0.9)
 
     def __init__(self, viewer: Any, *, rtx: bool = False) -> None:
         self.viewer = viewer
@@ -115,9 +105,11 @@ class _NewtonTarget:
         if colormap not in self._textures:
             from matplotlib import colormaps
 
-            row = colormaps[colormap](np.linspace(0.0, 1.0, _COLORMAP_COLUMNS))[:, :3]
+            row = colormaps[colormap](np.linspace(0.0, 1.0, self._COLORMAP_COLUMNS))[
+                :, :3
+            ]
             self._textures[colormap] = np.repeat(
-                (row[None] * 255).astype(np.uint8), _COLORMAP_ROWS, axis=0
+                (row[None] * 255).astype(np.uint8), self._COLORMAP_ROWS, axis=0
             )
         return self._textures[colormap]
 
@@ -150,8 +142,10 @@ class _NewtonTarget:
         """
         sent = self._rtx_flat.get(name)
         if sent is None or sent[:2] != (color, opacity) or sent[3]:
-            rgb = np.asarray(_RTX_DEFAULT_COLOR if color is None else color)
-            texture = np.empty((_COLORMAP_ROWS, _COLORMAP_ROWS, 3), dtype=np.uint8)
+            rgb = np.asarray(self._RTX_DEFAULT_COLOR if color is None else color)
+            texture = np.empty(
+                (self._COLORMAP_ROWS, self._COLORMAP_ROWS, 3), dtype=np.uint8
+            )
             texture[:] = (rgb * 255).astype(np.uint8)
             sent = self._rtx_flat[name] = (color, opacity, texture, sent is None)
         return sent[2]
@@ -190,7 +184,9 @@ class _NewtonTarget:
         )
         kept = self._rtx_kept.setdefault(name, OrderedDict())
         entry = kept.get(key)
-        limit = max(2, min(_RTX_KEPT_FRAMES, _RTX_KEPT_POINTS // points.shape[0]))
+        limit = max(
+            2, min(self._RTX_KEPT_FRAMES, self._RTX_KEPT_POINTS // points.shape[0])
+        )
         send = entry is None
         if entry is None:
             spare = self._rtx_spare.setdefault(name, [])
@@ -225,7 +221,7 @@ class _NewtonTarget:
             indices,
             uvs=uvs,
             texture=entry[1],
-            roughness=_RTX_ROUGHNESS,
+            roughness=self._RTX_ROUGHNESS,
             opacity=opacity,
             # A replaced coloring may have other triangles.
             dynamic=send,
@@ -243,12 +239,14 @@ class _NewtonTarget:
         )
 
     def release_colorings(self) -> None:
-        """Give up every coloring that ViewerRTX keeps.
+        """Give up the texture coordinates and every coloring that ViewerRTX keeps.
 
-        The limit on kept colorings is checked when a mesh is drawn, so the
-        colorings of a mesh that is drawn no more would stay. A mesh that is
-        still drawn sends its colorings again, under the same object names.
+        Both are replaced only when their mesh is drawn, so those of a mesh
+        that is drawn no more would stay. A mesh that is still drawn gets new
+        texture coordinates, and sends its colorings again under the same
+        object names.
         """
+        self._uvs.clear()
         for name, kept in self._rtx_kept.items():
             for coloring, _, _ in kept.values():
                 self._rtx_give_up(coloring)
@@ -301,7 +299,11 @@ class _NewtonTarget:
             uvs = self._uvs[name] = wp.empty(
                 scalars.shape[0], dtype=wp.vec2, device=scalars.device
             )
-        wp.launch(_scalar_uv_kernel, dim=scalars.shape[0], inputs=[scalars, uvs])
+        wp.launch(
+            _scalar_uv_kernel,
+            dim=scalars.shape[0],
+            inputs=[scalars, self._COLORMAP_COLUMNS, uvs],
+        )
         if kept:
             if name not in self._rtx_shown:
                 self._log_flat(name, points, indices, color, opacity, dynamic, True)
@@ -343,7 +345,7 @@ class _NewtonTarget:
                 self._rtx_color_texture(name, color, opacity) if self._rtx else None
             ),
             color=color,
-            roughness=_RTX_ROUGHNESS if self._rtx else None,
+            roughness=self._RTX_ROUGHNESS if self._rtx else None,
             opacity=opacity,
             dynamic=dynamic,
             hidden=hidden,
@@ -433,7 +435,7 @@ class _NewtonTarget:
         with a sphere of their own color at each start; see :meth:`log_lines`.
         """
         if self._beaded(f"{name}/colors", starts, 2.0 * width, colors, hidden):
-            colors = _RTX_ARROW_COLOR
+            colors = self._RTX_ARROW_COLOR
         self.viewer.log_arrows(name, starts, ends, colors, width=width, hidden=hidden)
 
 
@@ -441,6 +443,17 @@ class ViewerNewton(ViewerBase):
     """Draw visualizer layers in a Newton window, or offscreen."""
 
     RENDERERS = ("gl", "rtx")
+    #: ViewerRTX lights added by this class: a hidden carrier mesh instance whose
+    #: transform aims its child distant light, and a dome light. Intensities and
+    #: angle are those of ViewerRTX's default environment.
+    _CARRIER_MESH, _CARRIER = "monai_physio_light_carrier_mesh", "monai_physio_light"
+    _DOME_LIGHT, _DISTANT_LIGHT = "monai_physio_dome_light", "distant_light"
+    _DOME_INTENSITY, _DISTANT_INTENSITY, _DISTANT_ANGLE = 150.0, 900.0, 0.53
+    _CARRIER_POINTS = np.array(
+        [[0, 0, 0], [1e-4, 0, 0], [0, 1e-4, 0]], dtype=np.float32
+    )
+    #: Opacity of the USD surfaces while a flow is shown inside them.
+    _FLOW_WALL_OPACITY = 0.3
 
     def __init__(
         self,
@@ -541,7 +554,7 @@ class ViewerNewton(ViewerBase):
         flowing = self._flowing()
         for layer in self.layers:
             if isinstance(layer, VisualizeUSD):
-                layer.set_opacity(_FLOW_WALL_OPACITY if flowing else None)
+                layer.set_opacity(self._FLOW_WALL_OPACITY if flowing else None)
 
     def _flowing(self) -> bool:
         """Whether a flow field of the shown file shows its flow."""
@@ -906,11 +919,11 @@ class ViewerNewton(ViewerBase):
         device = wp.get_device()
         if self._light_carrier is None:
             self._light_carrier = (
-                wp.array(_CARRIER_POINTS, dtype=wp.vec3, device=device),
+                wp.array(self._CARRIER_POINTS, dtype=wp.vec3, device=device),
                 wp.array([0, 1, 2], dtype=wp.int32, device=device),
             )
         points, indices = self._light_carrier
-        self.viewer.log_mesh(_CARRIER_MESH, points, indices, hidden=True)
+        self.viewer.log_mesh(self._CARRIER_MESH, points, indices, hidden=True)
         # A distant light shines along its local -Z axis.
         rotation = wp.quat_between_vectors(
             wp.vec3(0.0, 0.0, -1.0), wp.vec3(*self._light_direction)
@@ -920,7 +933,9 @@ class ViewerNewton(ViewerBase):
             dtype=wp.transform,
             device=device,
         )
-        self.viewer.log_instances(_CARRIER, _CARRIER_MESH, transform, None, None, None)
+        self.viewer.log_instances(
+            self._CARRIER, self._CARRIER_MESH, transform, None, None, None
+        )
         if not self._light_authored:
             self._author_rtx_lights()
             self._light_authored = True
@@ -933,18 +948,20 @@ class ViewerNewton(ViewerBase):
         carriers = [
             prim.GetPath()
             for prim in stage.Traverse()
-            if prim.GetParent().GetName() == _CARRIER
+            if prim.GetParent().GetName() == self._CARRIER
         ]
         if not carriers:
             raise RuntimeError("ViewerRTX did not create the light carrier prim")
         carrier = carriers[0]
         dome = UsdLux.DomeLight.Define(
-            stage, carrier.GetParentPath().GetParentPath().AppendChild(_DOME_LIGHT)
+            stage, carrier.GetParentPath().GetParentPath().AppendChild(self._DOME_LIGHT)
         )
-        dome.GetIntensityAttr().Set(_DOME_INTENSITY)
-        distant = UsdLux.DistantLight.Define(stage, carrier.AppendChild(_DISTANT_LIGHT))
-        distant.GetIntensityAttr().Set(_DISTANT_INTENSITY)
-        distant.GetAngleAttr().Set(_DISTANT_ANGLE)
+        dome.GetIntensityAttr().Set(self._DOME_INTENSITY)
+        distant = UsdLux.DistantLight.Define(
+            stage, carrier.AppendChild(self._DISTANT_LIGHT)
+        )
+        distant.GetIntensityAttr().Set(self._DISTANT_INTENSITY)
+        distant.GetAngleAttr().Set(self._DISTANT_ANGLE)
 
     def pixels(self) -> NDArray[np.uint8]:
         """Return the last drawn frame as an image array."""

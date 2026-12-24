@@ -15,15 +15,13 @@ so a viewer can update them in place while the plane moves.
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any, ClassVar, Optional
 
 import numpy as np
 import warp as wp
 from numpy.typing import NDArray
 
 from ..monai_physio_base import MONAIPhysioBase
-
-_AXES = {"x": (0.0, 0.0), "y": (90.0, 0.0), "z": (0.0, 90.0)}
 
 
 @wp.kernel
@@ -144,10 +142,6 @@ def _clip_triangles_kernel(
     out_indices[6 * t + 5] = f  # type: ignore[operator]
 
 
-#: Size of the rectangle that marks the plane, as a multiple of the scene's box.
-_QUAD_MARGIN = 1.1
-
-
 class ProcessCuttingPlane(MONAIPhysioBase):
     """An adjustable plane that clips meshes on the GPU.
 
@@ -156,6 +150,15 @@ class ProcessCuttingPlane(MONAIPhysioBase):
     far, moved ``offset`` metres along the unflipped normal. Meshes are kept on
     the side the normal points away from.
     """
+
+    #: Azimuth and elevation of the normal along each axis.
+    _AXES: ClassVar[dict[str, tuple[float, float]]] = {
+        "x": (0.0, 0.0),
+        "y": (90.0, 0.0),
+        "z": (0.0, 90.0),
+    }
+    #: Size of the rectangle that marks the plane, as a multiple of the scene's box.
+    _QUAD_MARGIN = 1.1
 
     def __init__(self) -> None:
         """Start disabled, facing +X through the origin."""
@@ -237,9 +240,9 @@ class ProcessCuttingPlane(MONAIPhysioBase):
 
     def set_axis(self, axis: str) -> None:
         """Face the plane along ``"x"``, ``"y"`` or ``"z"`` through the center."""
-        if axis not in _AXES:
-            raise ValueError(f"axis must be one of {tuple(_AXES)}")
-        self.azimuth, self.elevation = _AXES[axis]
+        if axis not in self._AXES:
+            raise ValueError(f"axis must be one of {tuple(self._AXES)}")
+        self.azimuth, self.elevation = self._AXES[axis]
         self.offset = 0.0
 
     def forget(self) -> None:
@@ -337,7 +340,7 @@ class ProcessCuttingPlane(MONAIPhysioBase):
         u /= np.linalg.norm(u)
         v = np.cross(normal, u)
         if np.all(np.isfinite(self._lower)):
-            box = _QUAD_MARGIN * (self._upper - self._lower) / 2.0
+            box = self._QUAD_MARGIN * (self._upper - self._lower) / 2.0
             u, v = u * (np.abs(u) @ box), v * (np.abs(v) @ box)
         origin = self.origin
         corners = [-u - v, u - v, u + v, -u + v]

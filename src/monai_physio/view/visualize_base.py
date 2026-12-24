@@ -25,15 +25,6 @@ if TYPE_CHECKING:
     from .viewer_newton import ViewerNewton
 
 
-#: Vertical field of view of Newton's viewer camera, and the framing margin.
-_FIELD_OF_VIEW_DEGREES = 45.0
-_ZOOM = 0.85
-
-#: Color of the marker of a probed point, and its radius as a fraction of the
-#: scene size.
-PROBE_COLOR, PROBE_RADIUS = (1.0, 0.0, 1.0), 0.01
-
-
 def ray_triangles(
     origin: NDArray[np.float64],
     direction: NDArray[np.float64],
@@ -92,6 +83,10 @@ class Camera:
     view direction when it is ``None``.
     """
 
+    #: Vertical field of view of Newton's viewer camera, and the framing margin.
+    _FIELD_OF_VIEW_DEGREES: ClassVar[float] = 45.0
+    _ZOOM: ClassVar[float] = 0.85
+
     position: tuple[float, float, float]
     yaw: float
     pitch: float
@@ -116,8 +111,8 @@ class Camera:
             [np.cos(yaw) * np.cos(pitch), np.sin(yaw) * np.cos(pitch), np.sin(pitch)]
         )
         radius = 0.5 * float(np.linalg.norm(upper - lower))
-        distance = radius / np.sin(np.radians(_FIELD_OF_VIEW_DEGREES) / 2.0)
-        position = center - distance / _ZOOM * direction
+        distance = radius / np.sin(np.radians(cls._FIELD_OF_VIEW_DEGREES) / 2.0)
+        position = center - distance / cls._ZOOM * direction
         return cls(
             (float(position[0]), float(position[1]), float(position[2])),
             float(np.degrees(yaw)),
@@ -202,6 +197,10 @@ class VisualizeBase(MONAIPhysioBase):
     #: Size [pixels] and line width of this visualizer's offscreen frames.
     FRAME_SIZE: ClassVar[tuple[int, int]] = (1100, 800)
     LINE_WIDTH_PX: ClassVar[float] = 2.0
+    #: Color of the marker of a probed point, and its radius as a fraction of
+    #: the scene size.
+    PROBE_COLOR: ClassVar[tuple[float, float, float]] = (1.0, 0.0, 1.0)
+    PROBE_RADIUS: ClassVar[float] = 0.01
 
     def __init__(self, times: NDArray[np.float64], *, loop: bool = True) -> None:
         """Set the time axis.

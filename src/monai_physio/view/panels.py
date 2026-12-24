@@ -22,7 +22,7 @@ from .process_cutting_plane import ProcessCuttingPlane
 from .viewer_base import ViewerBase
 from .visualize_arrays import VisualizeArrays
 from .visualize_flow_usd import VisualizeFlowUSD
-from .visualize_usd import USD_COLOR, VisualizeUSD
+from .visualize_usd import VisualizeUSD
 
 #: Colormaps offered by the panels: perceptually uniform ones, two diverging
 #: ones for signed values, and grey and jet for comparison with older figures.
@@ -435,7 +435,9 @@ def _color_controls(imgui: Any, layer: VisualizeUSD, surface: Optional[str]) -> 
     names = [
         name
         for name in layer.fields
-        if name == USD_COLOR or surface is None or surface in layer.surfaces(name)
+        if name == VisualizeUSD.USD_COLOR
+        or surface is None
+        or surface in layer.surfaces(name)
     ]
     look = layer.look(surface)
     changed, picked = imgui.combo(
@@ -444,7 +446,7 @@ def _color_controls(imgui: Any, layer: VisualizeUSD, surface: Optional[str]) -> 
     if changed:
         layer.set_field(names[picked], surface)
         look = layer.look(surface)
-    if look.field == USD_COLOR:
+    if look.field == VisualizeUSD.USD_COLOR:
         imgui.text("Color by a value to plot it over time at a Ctrl+clicked point")
         return
     maps = ["default", *COLORMAPS]
