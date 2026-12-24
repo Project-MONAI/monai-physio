@@ -280,6 +280,12 @@ class _NewtonTarget:
         """Draw a mesh, colored by ``scalars`` through ``colormap`` if given."""
         if scalars is not None and colormap is None:
             raise ValueError("scalars need a colormap")
+        if points.shape[0] == 0 or indices.shape[0] == 0:
+            # Newton cannot draw a mesh without triangles, as a time sample
+            # of a USD mesh may be: one hidden triangle stands in for it.
+            points = wp.zeros(3, dtype=wp.vec3, device=points.device)
+            indices = wp.array([0, 1, 2], dtype=wp.int32, device=points.device)
+            scalars, hidden = None, True
         # With ViewerRTX, colorings are objects of their own beside the mesh.
         kept = self._rtx and scalars is not None and not hidden and len(points) > 0
         if scalars is None or (self._rtx and not kept):
@@ -530,13 +536,20 @@ class ViewerNewton(ViewerBase):
         Called when a flow is turned on or off, so an opacity chosen
         afterwards in the scene panel is kept.
         """
-        flows = [layer for layer in self.layers if isinstance(layer, VisualizeFlowUSD)]
-        if not flows:
+        if not any(isinstance(layer, VisualizeFlowUSD) for layer in self.layers):
             return
-        flowing = any(flow.mode != "none" for flow in flows)
+        flowing = self._flowing()
         for layer in self.layers:
             if isinstance(layer, VisualizeUSD):
                 layer.set_opacity(_FLOW_WALL_OPACITY if flowing else None)
+
+    def _flowing(self) -> bool:
+        """Whether a flow field of the shown file shows its flow."""
+        return any(
+            layer.mode != "none"
+            for layer in self.layers
+            if isinstance(layer, VisualizeFlowUSD)
+        )
 
     def open_usd(self, source: ProcessUSDSource) -> None:
         """Show a USD file in place of the USD file that is shown.
@@ -658,9 +671,13 @@ class ViewerNewton(ViewerBase):
             ]
             if not flows:
                 raise ValueError("the shown file has no flow field")
+            flowing = self._flowing()
             for flow in flows:
                 flow.set_mode(message["mode"])
-            self._reveal_flow()
+            # Not from one way of showing the flow to another, which would
+            # undo the opacities chosen since.
+            if flowing != self._flowing():
+                self._reveal_flow()
         elif name == "cut":
             if message["axis"] is not None:
                 self.cutting_plane.set_axis(message["axis"])
@@ -964,10 +981,9 @@ class ViewerNewton(ViewerBase):
         if listed:
             if self.selection[0] >= len(listed):
                 self.selection = (0, None)
-            flows = [layer for layer in listed if isinstance(layer, VisualizeFlowUSD)]
-            modes = [flow.mode for flow in flows]
+            flowing = self._flowing()
             self.selection = scene_panel(imgui, listed, self.selection)
-            if modes != [flow.mode for flow in flows]:
+            if flowing != self._flowing():
                 self._reveal_flow()
         time_panel(imgui, self)
         cutting_panel(imgui, self.cutting_plane)

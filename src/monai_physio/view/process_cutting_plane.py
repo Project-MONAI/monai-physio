@@ -256,8 +256,11 @@ class ProcessCuttingPlane(MONAIPhysioBase):
         return bool(self._seen)
 
     def observe(self, name: str, points: Any) -> None:
-        """Grow the box of seen meshes by a mesh, the first time its name is seen."""
-        if name in self._seen:
+        """Grow the box of seen meshes by a mesh, the first time its name is seen.
+
+        A mesh without points is not seen yet: it may have points later.
+        """
+        if name in self._seen or points.shape[0] == 0:
             return
         self._seen.add(name)
         array = points.numpy()

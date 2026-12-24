@@ -213,6 +213,16 @@ def test_the_rectangle_spans_the_box_of_the_scene() -> None:
     )
 
 
+def test_a_mesh_without_points_is_not_seen() -> None:
+    """It gives the box nothing, and counts once it has points."""
+    plane = ProcessCuttingPlane()
+    plane.observe("t", wp.empty(0, dtype=wp.vec3))
+    assert not plane.sized
+    points, _ = _mesh([[0, -1, 0], [3, 1, 0], [0, 0, 4]], [[0, 1, 2]])
+    plane.observe("t", points)
+    assert plane.sized
+
+
 def test_target_passes_meshes_through_until_enabled() -> None:
     """Disabled: the mesh is untouched and the plane square is hidden; enabled: clipped."""
     recorder = _Recorder()

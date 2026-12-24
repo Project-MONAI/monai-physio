@@ -402,3 +402,27 @@ def test_a_reloaded_file_keeps_how_its_flow_and_surfaces_were_drawn(
         assert (flow.arrow_count, flow.arrow_scale_s) == (40, 0.2)
     finally:
         viewer.close()
+
+
+def test_another_way_of_showing_the_flow_keeps_the_chosen_opacity(
+    tmp_path: Path,
+) -> None:
+    """Only turning the flow on or off sets the opacity of the surfaces."""
+    pytest.importorskip("newton")
+    from monai_physio.view.viewer_newton import ViewerNewton
+
+    path = write_flow_stage(tmp_path / "flow.usda")
+    surface, flow = VisualizeUSD(path), VisualizeFlowUSD(path)
+    flow.set_mode("particles")
+    viewer = ViewerNewton([surface, flow], headless=True, width=64, height=64)
+    try:
+        assert surface.shown_opacity() == 0.3
+        surface.set_opacity(0.0)
+        viewer.command({"command": "flow", "mode": "arrows"})
+        assert (flow.mode, surface.shown_opacity()) == ("arrows", 0.0)
+        viewer.command({"command": "flow", "mode": "none"})
+        assert surface.shown_opacity() == 1.0
+        viewer.command({"command": "flow", "mode": "streamlines"})
+        assert surface.shown_opacity() == 0.3
+    finally:
+        viewer.close()

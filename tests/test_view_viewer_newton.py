@@ -501,3 +501,44 @@ def test_rtx_gives_up_its_colorings_when_layers_are_retired() -> None:
         assert target._rtx_spare["before"] == ["colors0before"]
     finally:
         viewer.close()
+
+
+@pytest.mark.parametrize("cut", [False, True])
+def test_a_mesh_without_triangles_is_drawn_as_nothing(cut: bool) -> None:
+    """A time sample of a USD mesh may be empty; the mesh shows again after."""
+    strip = _Strip()
+    full = (strip.points, strip.indices, strip.scalars)
+    none = (
+        wp.empty(0, dtype=wp.vec3),
+        wp.empty(0, dtype=wp.int32),
+        wp.empty(0, dtype=wp.float32),
+    )
+    viewer = ViewerNewton([strip], headless=True, width=160, height=120)
+    try:
+        viewer.cutting_plane.enabled = cut
+        # Cut along y, the strip is whole whichever side is removed.
+        viewer.cutting_plane.set_axis("y")
+        viewer.cutting_plane.offset = 1.0
+        # Its rectangle shows once a mesh gave the scene a size: hide it.
+        viewer.cutting_plane.opacity = 0.0
+        seen = []
+        for points, indices, scalars in (none, full, none):
+
+            def draw(
+                target: DrawTarget,
+                points: Any = points,
+                indices: Any = indices,
+                scalars: Any = scalars,
+            ) -> None:
+                target.log_mesh(
+                    "strip", points, indices, scalars=scalars, colormap="coolwarm"
+                )
+
+            strip.draw = draw  # type: ignore[method-assign]
+            viewer.run(frames=2)
+            seen.append(np.asarray(viewer.pixels(), dtype=int)[..., :3])
+        before, shown, after = seen
+        assert np.abs(shown - before).max() > 50
+        np.testing.assert_array_equal(after, before)
+    finally:
+        viewer.close()

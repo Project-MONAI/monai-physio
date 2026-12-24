@@ -288,6 +288,12 @@ Choosing a value resets the range to ``all frames``, except for the derived
 strains and curvature, which start with ``percentile`` (99): a few badly shaped
 triangles otherwise give extreme values that flatten the colors of the rest.
 
+A value outside the range takes the color at the nearer end of the colormap.
+That is done at the mesh points, before the colors are spread over a triangle:
+inside a triangle with a corner outside the range, the colors run from the
+end color at that corner, not from the corner's value, so they differ from
+the values there. Triangles with all corners inside the range are exact.
+
 Except with ``manual``, a range that spans zero is made symmetric about zero,
 so the middle color of a diverging colormap marks zero. A scalar bar at the
 right of the view shows the name and the range. Values stored in the file are
