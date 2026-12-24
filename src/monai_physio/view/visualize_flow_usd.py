@@ -340,23 +340,25 @@ class VisualizeFlowUSD(VisualizeBase):
         """Sample the shown frame onto the grid, once per frame.
 
         Returns:
-            Whether the frame has a mesh; one without points has no flow.
+            Whether the frame has a mesh; one without points or tetrahedra
+            has no flow.
         """
         if self._loaded == self.index:
             return True
         points, velocity = self._frame(self.index)
-        if not len(points):
-            return False
         if self._corners.GetNumTimeSamples() > 1:
             self._tetrahedra = self._read_tetrahedra(
                 Usd.TimeCode(self.timecodes[self.index])
             )
+        if not len(points) or not self._tetrahedra.shape[0]:
+            return False
         self.tracers.load_tetrahedra(
             points, self._tetrahedra, velocity, self._dimensions
         )
-        if self._loaded is None:
-            # Seeds come from the lumen of the first frame shown, so they do
-            # not jump from frame to frame when the wall moves.
+        if not len(self._lumen):
+            # Seeds come from the lumen of the first frame shown that has one,
+            # so they do not jump from frame to frame when the wall moves.
+            self._seeds = ((), None)
             assert self.tracers.mask is not None
             inside = np.argwhere(self.tracers.mask.numpy() > 0.5)  # type: ignore[attr-defined]
             self._lumen = (self._origin + self.tracers.spacing * inside).astype(

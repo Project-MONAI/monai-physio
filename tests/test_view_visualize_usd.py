@@ -955,3 +955,30 @@ def test_a_file_without_points_in_any_frame_is_rejected(tmp_path: Path) -> None:
     stage.GetRootLayer().Save()
     with pytest.raises(ValueError, match="has points"):
         VisualizeUSD(path)
+
+
+def test_values_of_the_surface_are_not_offered_by_a_mesh_without_faces(
+    tmp_path: Path,
+) -> None:
+    """An empty mesh beside a moving one does not stop its values and motion."""
+    path = tmp_path / "beside.usda"
+    stage = Usd.Stage.CreateNew(str(path))
+    wall = UsdGeom.Mesh.Define(stage, "/wall")
+    wall.GetFaceVertexCountsAttr().Set([3])
+    wall.GetFaceVertexIndicesAttr().Set([0, 1, 2])
+    empty = UsdGeom.Mesh.Define(stage, "/empty")
+    empty.GetFaceVertexCountsAttr().Set([])
+    empty.GetFaceVertexIndicesAttr().Set([])
+    for frame in range(2):
+        corners = [(0, 0, 0), (1 + frame, 0, 0), (0, 1, 0)]
+        wall.GetPointsAttr().Set(corners, Usd.TimeCode(frame))
+        empty.GetPointsAttr().Set([], Usd.TimeCode(frame))
+    stage.GetRootLayer().Save()
+    visualize = VisualizeUSD(path)
+    visualize.set_time(1)
+    visualize.set_ghost(True)
+    visualize.set_displacement_arrows(True)
+    for field in ("mean curvature", "displacement", "max principal strain"):
+        assert visualize.surfaces(field) == ["/wall"]
+        visualize.set_field(field)
+        assert _draw(visualize)["/wall"]["scalars"] is not None

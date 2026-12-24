@@ -173,8 +173,13 @@ class _Mesh:
         self.double_sided = bool(UsdGeom.Gprim(prim).GetDoubleSidedAttr().Get())
         self.look = SurfaceLook()
         self.fields = self._find_fields(start)
-        #: Whether the points change over time, which strain and motion need.
-        self.moving = not self.varying and len(self.points.GetTimeSamples()) > 1
+        #: Whether the points of a surface change over time, which strain and
+        #: motion need.
+        self.moving = (
+            not self.varying
+            and len(self.triangles) > 0
+            and len(self.points.GetTimeSamples()) > 1
+        )
         self.surface_fields: Optional[ProcessSurfaceFields] = None
         #: The reference frame last read, and its world points.
         self.reference: tuple[int, NDArray[np.float64]] = (-1, np.empty((0, 3)))
@@ -222,10 +227,12 @@ class _Mesh:
         self.indices = wp.array(self.triangles, dtype=wp.int32)
 
     def has(self, field: str) -> bool:
-        """Whether the mesh carries a field, in the file or derived."""
+        """Whether the mesh carries a field, in the file or derived from its
+        surface, which a mesh without faces does not have."""
         return field in self.fields or (
             field in self.DERIVED
             and not self.varying
+            and len(self.triangles) > 0
             and (self.moving or field == self.CURVATURE)
         )
 

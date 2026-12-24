@@ -463,3 +463,23 @@ def test_a_flow_that_starts_empty_is_shown_from_its_first_points(
     surface.set_time(1)
     np.testing.assert_allclose(surface.bounds()[1], [1.0, 0.2, 0.2], atol=1e-6)
     assert [len(mesh.triangles) for mesh in surface.meshes] == [36]
+
+
+def test_a_flow_appears_with_its_tetrahedra(tmp_path: Path) -> None:
+    """The points and the velocity are there from the first frame on."""
+    path = write_flow_stage(tmp_path / "flow.usda")
+    stage = Usd.Stage.Open(str(path))
+    corners = UsdGeom.TetMesh(stage.GetPrimAtPath(PRIM)).GetTetVertexIndicesAttr()
+    tetrahedra = corners.Get()
+    corners.Clear()
+    corners.Set(Vt.Vec4iArray(), 0)
+    corners.Set(tetrahedra, 1)
+    stage.GetRootLayer().Save()
+    flow = VisualizeFlowUSD(path)
+    assert _draw(flow) == {}
+    flow.set_time(1)
+    assert not _draw(flow)[f"{NAME}/particles"]["hidden"]
+    flow.set_time(0)
+    assert _draw(flow)[f"{NAME}/particles"]["hidden"]
+    flow.set_time(1)
+    assert not _draw(flow)[f"{NAME}/particles"]["hidden"]
