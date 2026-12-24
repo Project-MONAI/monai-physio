@@ -790,6 +790,61 @@ def test_faces_that_change_over_time_are_read_at_each_frame(tmp_path: Path) -> N
     )
 
 
+def test_faces_that_change_by_their_counts_alone_are_read_at_each_frame(
+    tmp_path: Path,
+) -> None:
+    """The same six corners are two triangles, then one hexagon."""
+    path = tmp_path / "counts.usda"
+    stage = Usd.Stage.CreateNew(str(path))
+    stage.SetTimeCodesPerSecond(1.0)
+    UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
+    mesh = UsdGeom.Mesh.Define(stage, "/wall")
+    mesh.GetPointsAttr().Set(
+        [(0, 0, 0), (1, 0, 0), (2, 1, 0), (1, 2, 0), (0, 2, 0), (-1, 1, 0)]
+    )
+    mesh.GetFaceVertexIndicesAttr().Set([0, 1, 2, 3, 4, 5])
+    mesh.GetFaceVertexCountsAttr().Set([3, 3], Usd.TimeCode(0))
+    mesh.GetFaceVertexCountsAttr().Set([6], Usd.TimeCode(1))
+    stage.GetRootLayer().Save()
+    visualize = VisualizeUSD(path)
+    assert len(_draw(visualize)["/wall"]["indices"]) == 6
+    visualize.set_time(1)
+    assert len(_draw(visualize)["/wall"]["indices"]) == 12
+
+
+def test_a_frame_without_faces_is_drawn_empty_over_the_range_of_all_frames(
+    tmp_path: Path,
+) -> None:
+    """The range of the shown frame has no values to span there."""
+    path = tmp_path / "emptied.usda"
+    stage = Usd.Stage.CreateNew(str(path))
+    stage.SetTimeCodesPerSecond(1.0)
+    UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
+    mesh = UsdGeom.Mesh.Define(stage, "/wall")
+    load = UsdGeom.PrimvarsAPI(mesh).CreatePrimvar(
+        "load", Sdf.ValueTypeNames.FloatArray, UsdGeom.Tokens.uniform
+    )
+    square = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+    frames: tuple[tuple[Any, ...], ...] = (
+        ([3, 3], [0, 1, 2, 0, 2, 3], square, [1.0, 3.0]),
+        ([], [], [], []),
+    )
+    for frame, (counts, corners, points, values) in enumerate(frames):
+        time = Usd.TimeCode(frame)
+        mesh.GetFaceVertexCountsAttr().Set(counts, time)
+        mesh.GetFaceVertexIndicesAttr().Set(corners, time)
+        mesh.GetPointsAttr().Set(points, time)
+        load.Set(values, time)
+    stage.GetRootLayer().Save()
+    visualize = VisualizeUSD(path)
+    visualize.set_field("load")
+    visualize.set_range("current frame")
+    assert visualize.display_limits() == (1.0, 3.0)
+    visualize.set_time(1)
+    assert visualize.display_limits() == (1.0, 3.0)
+    assert all(len(mesh["indices"]) == 0 for mesh in _draw(visualize).values())
+
+
 def test_stress_is_a_field_and_texture_coordinates_are_not(tmp_path: Path) -> None:
     """``st`` is skipped by its whole name, not as a part of ``stress``."""
     path = tmp_path / "stress.usda"

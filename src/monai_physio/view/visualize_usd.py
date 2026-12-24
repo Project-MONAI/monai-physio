@@ -156,7 +156,10 @@ class _Mesh:
                 mesh.GetFaceVertexCountsAttr(),
                 mesh.GetFaceVertexIndicesAttr(),
             )
-            self.varying = self.topology[1].GetNumTimeSamples() > 1
+            # The same corners are other faces under other counts.
+            self.varying = any(
+                attribute.GetNumTimeSamples() > 1 for attribute in self.topology
+            )
             self.set_topology(Usd.TimeCode.EarliestTime())
         colors = gprim.GetDisplayColorAttr().Get()
         self.color = (
@@ -889,8 +892,13 @@ class VisualizeUSD(VisualizeBase):
             look.range_mode,
             self.reference_frame,
         )
+        # A frame whose surfaces have no faces has no values: the range of
+        # all frames stands in.
+        shown = np.empty(0, np.float32)
         if look.range_mode == "current frame":
-            low, high = self.field_limits(look.field, np.array([self.index]))
+            shown = self._values(look.field, np.array([self.index]))
+        if shown.size:
+            low, high = float(shown.min()), float(shown.max())
         elif look.range_mode == "percentile":
             key = (*key, look.range_percentile)
             if key not in self._limits:

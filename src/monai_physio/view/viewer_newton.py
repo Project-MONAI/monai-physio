@@ -760,9 +760,10 @@ class ViewerNewton(ViewerBase):
         self._last_frame_s = now
         self.viewer.begin_frame(self.time_s)
         if self._retired:
-            for retired in self._retired:
-                retired.draw(self._cut_target)
-            self._retired.clear()
+            # No name keeps a retired layer, so its stage is closed before
+            # the copies of its file are removed below.
+            while self._retired:
+                self._retired.pop().draw(self._cut_target)
             self.cutting_plane.forget()
             self._target.release_colorings()
             for replaced in self._replaced:
