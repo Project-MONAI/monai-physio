@@ -199,12 +199,7 @@ class _NewtonTarget:
                 if len(kept) >= limit:
                     # A mesh that grew keeps fewer colorings: all but the one
                     # used again below give up their points.
-                    self.viewer.log_mesh(
-                        spare[-1],
-                        wp.zeros(3, dtype=wp.vec3),
-                        wp.array([0, 1, 2], dtype=wp.int32),
-                        hidden=True,
-                    )
+                    self._rtx_give_up(spare[-1])
             if spare:
                 entry = [spare.pop(), None, False]
             else:
@@ -237,6 +232,29 @@ class _NewtonTarget:
             backface_culling=backface_culling,
         )
         self._rtx_shown[name] = (entry[0], points, indices, entry[1])
+
+    def _rtx_give_up(self, coloring: str) -> None:
+        """Replace a kept coloring by one hidden triangle, so it holds no mesh."""
+        self.viewer.log_mesh(
+            coloring,
+            wp.zeros(3, dtype=wp.vec3),
+            wp.array([0, 1, 2], dtype=wp.int32),
+            hidden=True,
+        )
+
+    def release_colorings(self) -> None:
+        """Give up every coloring that ViewerRTX keeps.
+
+        The limit on kept colorings is checked when a mesh is drawn, so the
+        colorings of a mesh that is drawn no more would stay. A mesh that is
+        still drawn sends its colorings again, under the same object names.
+        """
+        for name, kept in self._rtx_kept.items():
+            for coloring, _, _ in kept.values():
+                self._rtx_give_up(coloring)
+                self._rtx_spare.setdefault(name, []).append(coloring)
+            kept.clear()
+        self._rtx_shown.clear()
 
     def _rtx_hide_colored(self, name: str, uvs: Any) -> None:
         """Hide the kept coloring of a mesh that is shown."""
@@ -729,6 +747,7 @@ class ViewerNewton(ViewerBase):
                 retired.draw(self._cut_target)
             self._retired.clear()
             self.cutting_plane.forget()
+            self._target.release_colorings()
             for replaced in self._replaced:
                 replaced.close()
             self._replaced.clear()

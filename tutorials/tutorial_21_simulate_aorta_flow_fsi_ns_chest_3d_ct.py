@@ -127,14 +127,10 @@ Under ``output/tutorial_21_simulate_aorta_flow_fsi_ns_chest_3d_ct/``, a
     displacement (``save_movie``; skipped with a warning when imageio-ffmpeg
     is not installed)
 
-To explore the fields interactively::
+To explore the fields interactively, open the USD file; the panels of the
+window choose the field, its range and how the flow is shown::
 
-  from pathlib import Path
-  from monai_physio.view import VisualizeFlowFieldsNS
-  from monai_physio.view.viewer_newton import ViewerNewton
-  visualize = VisualizeFlowFieldsNS(Path(OUTPUT_DIR))
-  visualize.set_streamlines(True)
-  ViewerNewton([visualize]).run()
+  monai-physio-view OUTPUT_DIR/aorta_flow.usd
 
 This needs ``pip install monai-physio[view]``.
 """

@@ -457,3 +457,47 @@ def test_rtx_keeps_fewer_colorings_of_a_mesh_that_grew(
         assert center[2] > 2 * center[0]
     finally:
         viewer.close()
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(find_spec("ovrtx") is None, reason="needs the view-rtx extra")
+def test_rtx_gives_up_its_colorings_when_layers_are_retired() -> None:
+    """Colorings of a mesh that is drawn no more are not kept."""
+    strip = _Strip()
+    viewer = ViewerNewton([strip], renderer="rtx", headless=True, width=320, height=240)
+    try:
+        target = viewer._target
+
+        def show(name: str, value: float) -> None:
+            scalars = wp.full(strip.points.shape[0], value, dtype=wp.float32)
+
+            def draw(target: DrawTarget) -> None:
+                target.log_mesh(
+                    name,
+                    strip.points,
+                    strip.indices,
+                    scalars=scalars,
+                    colormap="coolwarm",
+                )
+
+            strip.draw = draw  # type: ignore[method-assign]
+            viewer.run(frames=2)
+
+        show("before", 0.0)
+        show("before", 1.0)
+        assert len(target._rtx_kept["before"]) == 2
+        # What frame() does once the layers of a replaced file are hidden.
+        target.release_colorings()
+        assert not target._rtx_kept["before"] and not target._rtx_shown
+        show("after", 0.0)
+        assert len(target._rtx_kept["after"]) == 1
+        image = np.asarray(viewer.pixels(), dtype=int)
+        center = image[image.shape[0] // 2, image.shape[1] // 2, :3]
+        assert center[2] > 2 * center[0]
+        # A mesh that is drawn again uses the names it gave up.
+        show("before", 1.0)
+        names = [entry[0] for entry in target._rtx_kept["before"].values()]
+        assert names == ["colors1before"]
+        assert target._rtx_spare["before"] == ["colors0before"]
+    finally:
+        viewer.close()

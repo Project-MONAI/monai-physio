@@ -46,6 +46,9 @@ def test_code_that_uses_a_dotted_name_imports_the_view() -> None:
     assert _MODULE.convert(old) == new
     assert _MODULE.convert(new) == new
     compile(new, "migrated.py", "exec")
+    # A comment after the import does not hide it.
+    commented = _MODULE.convert(old.replace("physio\n", "physio  # views\n", 1))
+    assert commented == new.replace("physio\n", "physio  # views\n", 1)
 
 
 def test_comments_in_a_parenthesized_import_do_not_join_names() -> None:

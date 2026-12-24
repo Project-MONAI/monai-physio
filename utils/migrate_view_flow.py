@@ -60,7 +60,7 @@ _FROM_MODULE = re.compile(
 )
 _DOTTED = re.compile(rf"\bmonai_physio\.(?P<name>{'|'.join(CLASSES)})\b")
 _IMPORT_PACKAGE = re.compile(
-    r"^(?P<indent>[ \t]*)import monai_physio[ \t]*$", re.MULTILINE
+    r"^(?P<indent>[ \t]*)import monai_physio[ \t]*(?:#[^\n]*)?$", re.MULTILINE
 )
 _COMMENT = re.compile(r"#[^\n]*")
 
