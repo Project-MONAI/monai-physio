@@ -154,9 +154,10 @@ class _Mesh:
         #: Whether the faces or the number of points change over time. Such a
         #: mesh has no point that stays the same from frame to frame, so it
         #: offers no motion, no derived value and no probe. The same corners
-        #: are other faces under other counts.
+        #: are other faces under other counts. A file may repeat the same faces
+        #: at every time, so their values are compared.
         self.varying = (
-            any(attribute.GetNumTimeSamples() > 1 for attribute in self.topology)
+            any(self._changes(attribute) for attribute in self.topology)
             or len({len(self.points.Get(t)) for t in self.points.GetTimeSamples()}) > 1
         )
         colors = gprim.GetDisplayColorAttr().Get()
@@ -191,6 +192,18 @@ class _Mesh:
         self.derived: dict[tuple[int, int], dict[str, NDArray[np.float32]]] = {}
         #: Per-face drawing arrays last sent, to hide that object again.
         self.face_arrays: Optional[tuple[wp.array, wp.array]] = None
+
+    @staticmethod
+    def _changes(attribute: Usd.Attribute) -> bool:
+        """Whether an array attribute has different values at different times."""
+        times = attribute.GetTimeSamples()
+        if len(times) < 2:
+            return False
+        first = np.asarray(attribute.Get(times[0]))
+        return any(
+            not np.array_equal(first, np.asarray(attribute.Get(time)))
+            for time in times[1:]
+        )
 
     def _first_drawn(self) -> Usd.TimeCode:
         """The first time at which the mesh has points and faces, which are

@@ -50,9 +50,11 @@ MODULES = (
 )
 _SUFFIXES = {".py", ".rst", ".md"}
 _REVIEW = re.compile(r"\.create_app\(|\.plotter\b|rotate_camera|zoom_camera|off_screen")
+#: Space between words, which a backslash can continue on the next line.
+_SPACE = r"(?:[ \t]|\\\n)+"
 _FROM_PACKAGE = re.compile(
-    r"^(?P<indent>[ \t]*)from monai_physio import "
-    r"(?P<names>\([^)]*\)|[^\n(]*)(?:[ \t]*#[^\n]*)?$",
+    rf"^(?P<indent>[ \t]*)from{_SPACE}monai_physio{_SPACE}import{_SPACE}"
+    r"(?P<names>\([^)]*\)|(?:\\\n|[^\n(#])*)(?:[ \t]*#[^\n]*)?$",
     re.MULTILINE,
 )
 _FROM_MODULE = re.compile(
@@ -66,9 +68,9 @@ _COMMENT = re.compile(r"#[^\n]*")
 
 
 def _split_imports(match: re.Match[str]) -> str:
-    """Move the visualizer names of one ``from monai_physio import`` line."""
+    """Move the visualizer names of one ``from monai_physio import``."""
     listed = _COMMENT.sub("", match["names"].strip("()"))
-    names = [n.strip() for n in listed.replace("\n", " ").split(",")]
+    names = [n.strip() for n in re.sub(r"\\?\n", " ", listed).split(",")]
     names = [n for n in names if n]
     moved = [n for n in names if n.split(" as ")[0] in CLASSES]
     if not moved:

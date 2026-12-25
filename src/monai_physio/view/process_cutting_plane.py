@@ -324,6 +324,10 @@ class ProcessCuttingPlane(MONAIPhysioBase):
         )
         return out_points, out_indices, out_scalars if scalars is not None else None
 
+    def release(self, name: str) -> None:
+        """Free the output buffers of a mesh, which may never be clipped again."""
+        self._buffers.pop(name, None)
+
     def quad(self) -> tuple[NDArray[np.float32], NDArray[np.int32]]:
         """Return a rectangle [m] on the plane, as points and triangle indices.
 
@@ -373,11 +377,14 @@ class CuttingTarget:
         """Draw a mesh, cut by the plane when it is enabled.
 
         The cut opens the surface, so the inside is seen through it: both sides
-        of every triangle are drawn while the plane is enabled.
+        of every triangle are drawn while the plane is enabled. A hidden mesh
+        is not cut and keeps no buffers: it may have been removed.
         """
         self._device = points.device
         self.plane.observe(name, points)
-        if self.plane.enabled:
+        if options.get("hidden", False):
+            self.plane.release(name)
+        elif self.plane.enabled:
             points, indices, scalars = self.plane.clip(name, points, indices, scalars)
             options["backface_culling"] = False
         if scalars is None:

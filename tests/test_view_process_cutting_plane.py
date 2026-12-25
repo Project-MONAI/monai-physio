@@ -250,6 +250,21 @@ def test_target_passes_meshes_through_until_enabled() -> None:
     assert recorder.meshes["cutting_plane"]["hidden"] is False
 
 
+def test_a_hidden_mesh_is_not_cut_and_keeps_no_buffers() -> None:
+    """A mesh that is removed is hidden once and never drawn again."""
+    recorder = _Recorder()
+    plane = ProcessCuttingPlane()
+    plane.enabled = True
+    target = CuttingTarget(recorder, plane)
+    points, indices = _mesh([[-1, 0, 0], [1, 0, 0], [0, 1, 0]], [[0, 1, 2]])
+    target.log_mesh("t", points, indices, hidden=False)
+    assert list(plane._buffers) == ["t"]
+    target.log_mesh("t", points, indices, hidden=True)
+    assert plane._buffers == {}
+    assert recorder.meshes["t"]["points"] is points
+    assert recorder.meshes["t"]["hidden"]
+
+
 def test_kept_span_is_the_part_of_a_ray_the_plane_does_not_remove() -> None:
     """A plane facing +x through the origin removes x > 0."""
     plane = ProcessCuttingPlane()

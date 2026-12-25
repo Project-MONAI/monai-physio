@@ -790,6 +790,23 @@ def test_faces_that_change_over_time_are_read_at_each_frame(tmp_path: Path) -> N
     )
 
 
+def test_faces_repeated_at_every_time_do_not_stop_the_motion(tmp_path: Path) -> None:
+    """Some exporters write the same faces at each time."""
+    path = tmp_path / "repeated.usda"
+    stage = Usd.Stage.CreateNew(str(path))
+    mesh = UsdGeom.Mesh.Define(stage, "/wall")
+    for frame in range(3):
+        time = Usd.TimeCode(frame)
+        mesh.GetFaceVertexCountsAttr().Set([3], time)
+        mesh.GetFaceVertexIndicesAttr().Set([0, 1, 2], time)
+        mesh.GetPointsAttr().Set([(0, 0, 0), (1 + frame, 0, 0), (0, 1, 0)], time)
+    stage.GetRootLayer().Save()
+    visualize = VisualizeUSD(path)
+    assert visualize.moves()
+    assert visualize.surfaces("displacement") == ["/wall"]
+    assert visualize.surfaces("max principal strain") == ["/wall"]
+
+
 def test_faces_that_change_by_their_counts_alone_are_read_at_each_frame(
     tmp_path: Path,
 ) -> None:

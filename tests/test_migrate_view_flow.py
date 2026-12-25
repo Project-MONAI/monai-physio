@@ -70,3 +70,21 @@ def test_comments_in_a_parenthesized_import_do_not_join_names() -> None:
         "from monai_physio.view import VisualizeFlowFieldsNS\n"
     )
     compile(new, "migrated.py", "exec")
+
+
+def test_an_import_continued_by_backslashes_is_read_to_its_end() -> None:
+    new = (
+        "from monai_physio import ProcessTests\n"
+        "from monai_physio.view import VisualizeFlowFieldsNS\n"
+    )
+    for old in (
+        "from monai_physio import VisualizeFlowFieldsNS, \\\n    ProcessTests\n",
+        "from monai_physio import \\\n    ProcessTests, \\\n    VisualizeFlowFieldsNS\n",
+        "from monai_physio \\\n    import (VisualizeFlowFieldsNS, ProcessTests)\n",
+    ):
+        assert _MODULE.convert(old) == new
+    # A backslash that ends a comment continues nothing.
+    old = "from monai_physio import VisualizeFlowFieldsNS  # a \\\nx = 1\n"
+    assert _MODULE.convert(old) == (
+        "from monai_physio.view import VisualizeFlowFieldsNS\nx = 1\n"
+    )
