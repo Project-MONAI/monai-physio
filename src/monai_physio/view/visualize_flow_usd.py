@@ -22,6 +22,7 @@ over its cross-section with a plane given to
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Any, ClassVar, Optional
 
@@ -170,6 +171,17 @@ class VisualizeFlowUSD(VisualizeBase):
         self.particle_radius_m = 0.3 * spacing
         #: Mean number of steps before a particle re-enters at a seed.
         self.particle_life = 400
+        #: The settings that follow from the size and the speeds of the file, as
+        #: computed above, which tells those chosen in the viewer from them.
+        self._computed: dict[str, float] = {
+            name: getattr(self, name)
+            for name in (
+                "streamline_length_m",
+                "arrow_scale_s",
+                "particle_step_s",
+                "particle_radius_m",
+            )
+        }
         #: Origin and unit normal [m, Z up] of the seed plane, or ``None``.
         self.seed_plane: Optional[tuple[float, ...]] = None
 
@@ -226,7 +238,11 @@ class VisualizeFlowUSD(VisualizeBase):
 
     def adopt(self, other: VisualizeFlowUSD) -> None:
         """Draw as another flow field was drawn, and under its drawing name,
-        for a file that replaces it."""
+        for a file that replaces it.
+
+        A setting that follows from the size or the speeds of the file is taken
+        over only if it was changed; else it stays as computed for this file.
+        """
         for name in (
             "drawing_name",
             "mode",
@@ -234,16 +250,17 @@ class VisualizeFlowUSD(VisualizeBase):
             "colormap",
             "manual_speed_limit",
             "streamline_count",
-            "streamline_length_m",
             "arrow_count",
-            "arrow_scale_s",
             "particle_count",
-            "particle_step_s",
             "trail_length",
-            "particle_radius_m",
             "particle_life",
         ):
             setattr(self, name, getattr(other, name))
+        for name, computed in other._computed.items():
+            value = getattr(other, name)
+            # The panel gives back an unchanged value in single precision.
+            if not math.isclose(value, computed, rel_tol=1e-6):
+                setattr(self, name, value)
 
     def set_mode(self, mode: str) -> None:
         """Draw nothing, streamlines, arrows or particles; see ``MODES``."""

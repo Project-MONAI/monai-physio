@@ -544,16 +544,15 @@ class ViewerNewton(ViewerBase):
         if renderer == "rtx":
             # ViewerRTX's own light direction leaves the front of a scene dark.
             self.place_light()
-        self._reveal_flow()
+        if self._flowing():
+            self._reveal_flow()
 
     def _reveal_flow(self) -> None:
         """Make the USD surfaces translucent while a flow is shown inside them.
 
-        Called when a flow is turned on or off, so an opacity chosen
-        afterwards in the scene panel is kept.
+        Called when a flow is turned on or off, or appears or goes with a
+        file, so an opacity chosen afterwards in the scene panel is kept.
         """
-        if not any(isinstance(layer, VisualizeFlowUSD) for layer in self.layers):
-            return
         flowing = self._flowing()
         for layer in self.layers:
             if isinstance(layer, VisualizeUSD):

@@ -106,7 +106,8 @@ at the file twice a second and shows it again once it has stopped changing.
 The clock, the camera and the cutting plane are kept; a surface keeps its
 visibility, opacity and coloring when the new file has a surface of the same
 name that carries the value, and a flow field of the same name keeps how it
-is drawn. A file with sublayers, references or payloads is copied together
+is drawn. Its particle step and size, arrow length and streamline length follow
+the speeds and the size of the new file unless you changed them. A file with sublayers, references or payloads is copied together
 with the files it refers to; it is shown again when the file itself is
 rewritten, not when only a file it refers to is. A file that cannot be
 read leaves the shown one in the window and is tried again until it can.
@@ -384,6 +385,8 @@ What to know when reading these pictures:
   over the heartbeat.
 - While a flow is shown, the surfaces of the file are drawn with an opacity
   of 0.3 so the flow inside is visible (*opacity* in *Scene* changes that).
+  They get their own opacity back when the flow is turned off, or when the
+  file is replaced by one without a flow.
 
 The ray-traced renderer takes a few tenths of a second to apply new colors
 to a surface, so it keeps each coloring of a surface that it has drawn (up to

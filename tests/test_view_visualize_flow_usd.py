@@ -515,3 +515,73 @@ def test_a_flow_appears_with_its_tetrahedra(tmp_path: Path) -> None:
     assert _draw(flow)[f"{NAME}/particles"]["hidden"]
     flow.set_time(1)
     assert not _draw(flow)[f"{NAME}/particles"]["hidden"]
+
+
+def _write_speeds(path: Path, speed: float) -> Path:
+    """Write the flow stage with one speed [m/s] along +x at both frames."""
+    stage = Usd.Stage.Open(str(write_flow_stage(path)))
+    primvars = UsdGeom.PrimvarsAPI(stage.GetPrimAtPath(PRIM))
+    velocity = primvars.GetPrimvar("vtk_point_velocity_m_s")
+    for frame in range(2):
+        velocity.Set(Vt.Vec3fArray([(speed, 0.0, 0.0)] * 8), Usd.TimeCode(frame))
+    stage.GetRootLayer().Save()
+    return path
+
+
+def test_a_file_that_replaces_a_resting_flow_keeps_only_chosen_settings(
+    tmp_path: Path,
+) -> None:
+    """The step and the arrow length follow the speeds of the file shown."""
+    resting = VisualizeFlowUSD(_write_speeds(tmp_path / "rest.usda", 0.0))
+    path = _write_speeds(tmp_path / "moving.usda", 1.0)
+    fresh, moving = VisualizeFlowUSD(path), VisualizeFlowUSD(path)
+    # The panel sends every setting, in single precision, when one is moved.
+    resting.set_particles(
+        700,
+        float(np.float32(resting.particle_step_s)),
+        3,
+        float(np.float32(resting.particle_radius_m)),
+    )
+    moving.adopt(resting)
+    assert (moving.particle_count, moving.trail_length) == (700, 3)
+    assert moving.particle_step_s == fresh.particle_step_s
+    assert moving.arrow_scale_s == fresh.arrow_scale_s
+    assert moving.particle_radius_m == fresh.particle_radius_m
+    # Chosen settings are kept, also over a second replacement.
+    moving.set_particles(700, 0.004)
+    moving.set_arrows(50, 0.02)
+    moving.set_streamlines(20, 0.1)
+    for _ in range(2):
+        later = VisualizeFlowUSD(path)
+        later.adopt(moving)
+        moving = later
+    assert moving.particle_step_s == 0.004
+    assert (moving.arrow_count, moving.arrow_scale_s) == (50, 0.02)
+    assert (moving.streamline_count, moving.streamline_length_m) == (20, 0.1)
+    assert moving.particle_radius_m == fresh.particle_radius_m
+
+
+def test_a_file_without_flow_shows_the_surfaces_in_their_own_opacity(
+    tmp_path: Path,
+) -> None:
+    """They are translucent only while a flow is shown inside them."""
+    pytest.importorskip("newton")
+    from monai_physio.view.process_usd_source import ProcessUSDSource
+    from monai_physio.view.viewer_newton import ViewerNewton
+
+    flowing = write_flow_stage(tmp_path / "flow.usda")
+    still = write_flow_stage(tmp_path / "still.usda")
+    stage = Usd.Stage.Open(str(still))
+    stage.GetPrimAtPath(PRIM).RemoveProperty("primvars:vtk_point_velocity_m_s")
+    stage.GetRootLayer().Save()
+    source = ProcessUSDSource(flowing)
+    viewer = ViewerNewton(source.layers(), headless=True, width=64, height=64)
+    try:
+        viewer.open_usd(source)
+        for path, opacity in ((still, 1.0), (flowing, 0.3), (still, 1.0)):
+            viewer.open_usd(ProcessUSDSource(path))
+            surface = viewer.layers[0]
+            assert isinstance(surface, VisualizeUSD)
+            assert surface.shown_opacity(PRIM) == opacity
+    finally:
+        viewer.close()
