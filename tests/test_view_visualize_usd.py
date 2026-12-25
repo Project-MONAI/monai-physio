@@ -1002,3 +1002,42 @@ def test_values_of_the_surface_are_not_offered_by_a_mesh_without_faces(
         assert visualize.surfaces(field) == ["/wall"]
         visualize.set_field(field)
         assert _draw(visualize)["/wall"]["scalars"] is not None
+
+
+@pytest.mark.parametrize("mirrored", [False, True])
+@pytest.mark.parametrize("orientation", ["rightHanded", "leftHanded"])
+@pytest.mark.parametrize("tetrahedral", [False, True])
+def test_the_outside_follows_the_orientation_and_a_mirroring_transform(
+    tmp_path: Path, tetrahedral: bool, orientation: str, mirrored: bool
+) -> None:
+    """A single-sided tetrahedron is hit on its near face and bulges outward."""
+    path = tmp_path / "solid.usda"
+    stage = Usd.Stage.CreateNew(str(path))
+    UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
+    UsdGeom.SetStageMetersPerUnit(stage, 1.0)
+    left = orientation == "leftHanded"
+    solid: Any
+    if tetrahedral:
+        solid = UsdGeom.TetMesh.Define(stage, "/solid")
+        corners = (0, 2, 1, 3) if left else (0, 1, 2, 3)
+        solid.GetTetVertexIndicesAttr().Set([Gf.Vec4i(*corners)])
+    else:
+        solid = UsdGeom.Mesh.Define(stage, "/solid")
+        faces = np.array([[0, 1, 3], [0, 2, 1], [0, 3, 2], [1, 2, 3]])
+        solid.GetFaceVertexCountsAttr().Set([3] * 4)
+        solid.GetFaceVertexIndicesAttr().Set(
+            (faces[:, ::-1] if left else faces).ravel().tolist()
+        )
+    solid.GetPointsAttr().Set([(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)])
+    solid.CreateOrientationAttr(orientation)
+    side = -1.0 if mirrored else 1.0
+    solid.AddScaleOp().Set(Gf.Vec3f(side, 1.0, 1.0))
+    stage.GetRootLayer().Save()
+    visualize = VisualizeUSD(path)
+    visualize.set_field("mean curvature")
+    # The near face is at z = 0.8 there; inside out, the far one at 0 is hit.
+    distance = visualize.pick(
+        np.array([0.1 * side, 0.1, 3.0]), np.array([0.0, 0.0, -1.0])
+    )
+    assert distance == pytest.approx(2.2, abs=1e-5)
+    assert _probe_values(visualize)[0] > 0

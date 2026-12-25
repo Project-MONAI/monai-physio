@@ -216,7 +216,8 @@ the workflows author on the OmniSurface, else the UsdPreviewSurface
 subsurface scattering, is not shown. Use an Omniverse Kit application, below,
 to see it. Tetrahedral meshes (``UsdGeomTetMesh``) are shown by their surface.
 A mesh the file marks ``doubleSided`` is drawn from both sides; any other
-mesh shows only the side its triangles face.
+mesh shows only the side its triangles face, which follows the ``orientation``
+of the mesh and a mirroring transform.
 
 Coloring surfaces by a value
 ----------------------------

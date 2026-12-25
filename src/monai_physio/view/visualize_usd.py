@@ -130,7 +130,8 @@ class _Mesh:
         self.points = gprim.GetPointsAttr()
         #: Flat triangle indices, and the face each triangle came from
         #: (``None`` for the surface of tetrahedra, which has no face values).
-        #: Both are empty at a time at which the mesh has no points.
+        #: Both are empty at a time at which the mesh has no points. The
+        #: corners run counterclockwise seen from outside, in world space.
         self.triangles: NDArray[np.int32]
         self.faces: Optional[NDArray[np.int64]] = None
         self.face_count = 0
@@ -237,6 +238,13 @@ class _Mesh:
         if not len(self.points.Get(time)):
             self.triangles = self.triangles[:0]
             self.faces = None if self.faces is None else self.faces[:0]
+        # A left-handed mesh lists its corners the other way around, and so does
+        # a mirrored one once its points are in world space.
+        gprim = UsdGeom.Gprim(self.prim)
+        left_handed = gprim.GetOrientationAttr().Get() == UsdGeom.Tokens.leftHanded
+        mirrored = gprim.ComputeLocalToWorldTransform(time).GetDeterminant3() < 0
+        if left_handed != mirrored:
+            self.triangles = self.triangles.reshape(-1, 3)[:, ::-1].reshape(-1)
         self.indices = wp.array(self.triangles, dtype=wp.int32)
 
     def has(self, field: str) -> bool:
