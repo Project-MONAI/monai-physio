@@ -41,6 +41,9 @@ class _Recorder:
     def __init__(self) -> None:
         self.calls: dict[str, dict[str, Any]] = {}
 
+    def remove_mesh(self, name: str) -> None:
+        raise AssertionError("nothing is removed here")
+
     def log_mesh(self, name: str, points: Any, indices: Any, **kwargs: Any) -> None:
         self.calls[name] = {"points": points, **kwargs}
 

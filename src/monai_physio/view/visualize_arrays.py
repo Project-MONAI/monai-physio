@@ -455,31 +455,36 @@ class VisualizeArrays(VisualizeBase):
 
     def draw(self, target: DrawTarget) -> None:
         """Send every surface and point cloud at the current frame."""
-        removed, self._removed = self._removed, {}
-        for hidden, items in ((True, removed), (False, self._items)):
-            for name, item in items.items():
-                points, values = item.frame(self.index)
-                if item.indices is None:
-                    target.log_points(
-                        name,
-                        points,
-                        item.radius,
-                        item.color if values is None else values,
-                        hidden=hidden or not self._drawn(item),
-                    )
-                    continue
-                target.log_mesh(
+        for name, item in self._removed.items():
+            if item.indices is None:
+                point = wp.zeros(1, dtype=wp.vec3)
+                target.log_points(name, point, 0.0, item.color, hidden=True)
+            else:
+                target.remove_mesh(name)
+        self._removed.clear()
+        for name, item in self._items.items():
+            points, values = item.frame(self.index)
+            if item.indices is None:
+                target.log_points(
                     name,
                     points,
-                    item.indices,
-                    scalars=values,
-                    colormap=item.colormap if values is not None else None,
-                    color=item.color,
-                    opacity=item.opacity,
-                    dynamic=True,
-                    hidden=hidden or not self._drawn(item),
-                    backface_culling=False,
+                    item.radius,
+                    item.color if values is None else values,
+                    hidden=not self._drawn(item),
                 )
+                continue
+            target.log_mesh(
+                name,
+                points,
+                item.indices,
+                scalars=values,
+                colormap=item.colormap if values is not None else None,
+                color=item.color,
+                opacity=item.opacity,
+                dynamic=True,
+                hidden=not self._drawn(item),
+                backface_culling=False,
+            )
         # The marker is hidden with the item it is on.
         marked = self.probe is not None and self._drawn(self._items[self.probe[0]])
         if marked:

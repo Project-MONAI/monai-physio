@@ -40,6 +40,9 @@ class _Hidden:
     def __init__(self, hidden: dict[str, bool]) -> None:
         self.hidden = hidden
 
+    def remove_mesh(self, name: str) -> None:
+        raise AssertionError("nothing is removed here")
+
     def log_mesh(self, name: str, *arrays: Any, **how: Any) -> None:
         self.hidden[name] = how.get("hidden", False)
 

@@ -663,3 +663,51 @@ def test_a_file_that_starts_empty_appears_when_it_has_points(
         assert shown[1] > 100 and (shown[0] < 10 if cut else shown[0] > 100)
     finally:
         viewer.close()
+
+
+@pytest.mark.parametrize("renderer", _RENDERERS)
+def test_a_removed_surface_keeps_nothing_and_can_be_sent_again(renderer: str) -> None:
+    """A program may send surfaces under new names for as long as it runs."""
+    from monai_physio.view import VisualizeArrays
+
+    layer = VisualizeArrays()
+    corners = np.array([[-1, 0, -1], [1, 0, -1], [1, 0, 1], [-1, 0, 1]], np.float32)
+
+    def send(name: str) -> None:
+        layer.set_surface(
+            name,
+            corners,
+            [[0, 1, 2], [0, 2, 3]],
+            scalars=np.ones(4),
+            colormap="coolwarm",
+            limits=(0.0, 1.0),
+        )
+
+    send("a")
+    viewer = ViewerNewton(
+        [layer], renderer=renderer, headless=True, width=160, height=120
+    )
+    try:
+        viewer.cutting_plane.enabled = True
+        # Cut along y, the square is whole whichever side is removed.
+        viewer.cutting_plane.set_axis("y")
+        viewer.cutting_plane.offset = 1.0
+        viewer.cutting_plane.opacity = 0.0
+        # ViewerRTX blends a few frames after a change.
+        viewer.run(frames=10)
+        shown = sum(_reds(viewer))
+        assert shown > 500
+        target, name = viewer._target, f"{layer.drawing_name}/a"
+        assert name in target._uvs
+        layer.remove("a")
+        viewer.run(frames=10)
+        assert sum(_reds(viewer)) == 0
+        assert name not in target._uvs and not viewer.cutting_plane._buffers
+        assert not target._rtx_shown and not any(target._rtx_kept.values())
+        if renderer == "gl":
+            assert viewer.viewer.objects[viewer.viewer._qualify(name)].num_points == 3
+        send("a")
+        viewer.run(frames=10)
+        assert sum(_reds(viewer)) == pytest.approx(shown, rel=0.02)
+    finally:
+        viewer.close()

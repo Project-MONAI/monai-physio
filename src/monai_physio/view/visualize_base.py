@@ -153,6 +153,12 @@ class DrawTarget(Protocol):
         ``backface_culling`` the mesh shows from both sides.
         """
 
+    def remove_mesh(self, name: str) -> None:
+        """Hide a mesh for good and free what is kept to draw it.
+
+        A mesh may be drawn under the name again later.
+        """
+
     def log_points(
         self,
         name: str,
@@ -206,6 +212,10 @@ class LayerTarget:
     def log_mesh(self, name: str, *args: Any, **kwargs: Any) -> None:
         """Draw a mesh of the layer."""
         self.inner.log_mesh(self._name(name), *args, **kwargs)
+
+    def remove_mesh(self, name: str) -> None:
+        """Remove a mesh of the layer."""
+        self.inner.remove_mesh(self._name(name))
 
     def log_points(self, name: str, *args: Any, **kwargs: Any) -> None:
         """Draw a point cloud of the layer."""

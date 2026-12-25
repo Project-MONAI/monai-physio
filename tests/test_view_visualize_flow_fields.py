@@ -27,6 +27,9 @@ class _Recorder:
     def _record(self, kind: str, name: str, **arguments: Any) -> None:
         self.last[name] = {"kind": kind, **arguments}
 
+    def remove_mesh(self, name: str) -> None:
+        raise AssertionError("nothing is removed here")
+
     def log_mesh(self, name: str, points: Any, indices: Any, **kwargs: Any) -> None:
         self._record("mesh", name, points=points, indices=indices, **kwargs)
 

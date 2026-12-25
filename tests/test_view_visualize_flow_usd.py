@@ -404,6 +404,38 @@ def test_a_reloaded_file_keeps_how_its_flow_and_surfaces_were_drawn(
         viewer.close()
 
 
+def test_new_surfaces_of_another_flow_file_show_the_flow_inside(
+    tmp_path: Path,
+) -> None:
+    """Surfaces that were shown before keep the opacity they had."""
+    pytest.importorskip("newton")
+    from monai_physio.view.process_usd_source import ProcessUSDSource
+    from monai_physio.view.viewer_newton import ViewerNewton
+
+    first = write_flow_stage(tmp_path / "first.usda")
+    second = write_flow_stage(tmp_path / "second.usda")
+    stage = Usd.Stage.Open(str(second))
+    wall = UsdGeom.Mesh.Define(stage, "/World/wall")
+    wall.GetPointsAttr().Set([(0, 0, 0), (1, 0, 0), (0, 0.2, 0)])
+    wall.GetFaceVertexCountsAttr().Set([3])
+    wall.GetFaceVertexIndicesAttr().Set([0, 1, 2])
+    stage.GetRootLayer().Save()
+    source = ProcessUSDSource(first)
+    viewer = ViewerNewton(source.layers(), headless=True, width=64, height=64)
+    try:
+        surface = viewer.layers[0]
+        assert isinstance(surface, VisualizeUSD)
+        surface.set_opacity(0.8)
+        viewer.open_usd(source)
+        viewer.open_usd(ProcessUSDSource(second))
+        surface = viewer.layers[0]
+        assert isinstance(surface, VisualizeUSD)
+        assert surface.shown_opacity(PRIM) == 0.8
+        assert surface.shown_opacity("/World/wall") == 0.3
+    finally:
+        viewer.close()
+
+
 def test_another_way_of_showing_the_flow_keeps_the_chosen_opacity(
     tmp_path: Path,
 ) -> None:

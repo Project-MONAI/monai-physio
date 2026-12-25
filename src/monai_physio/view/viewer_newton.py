@@ -185,7 +185,7 @@ class _NewtonTarget:
                 if len(kept) >= limit:
                     # A mesh that grew keeps fewer colorings: all but the one
                     # used again below give up their points.
-                    self._rtx_give_up(spare[-1])
+                    self._give_up(spare[-1])
             if spare:
                 entry = [spare.pop(), None, False]
             else:
@@ -219,10 +219,10 @@ class _NewtonTarget:
         )
         self._rtx_shown[name] = (entry[0], points, indices, entry[1])
 
-    def _rtx_give_up(self, coloring: str) -> None:
-        """Replace a kept coloring by one hidden triangle, so it holds no mesh."""
+    def _give_up(self, name: str) -> None:
+        """Replace a drawn object by one hidden triangle, so it holds no mesh."""
         self.viewer.log_mesh(
-            coloring,
+            name,
             wp.zeros(3, dtype=wp.vec3),
             wp.array([0, 1, 2], dtype=wp.int32),
             hidden=True,
@@ -237,12 +237,25 @@ class _NewtonTarget:
         object names.
         """
         self._uvs.clear()
-        for name, kept in self._rtx_kept.items():
-            for coloring, _, _ in kept.values():
-                self._rtx_give_up(coloring)
-                self._rtx_spare.setdefault(name, []).append(coloring)
-            kept.clear()
-        self._rtx_shown.clear()
+        for name in self._rtx_kept:
+            self._release_rtx_colorings(name)
+
+    def _release_rtx_colorings(self, name: str) -> None:
+        """Give up every coloring that ViewerRTX keeps of a mesh."""
+        kept = self._rtx_kept.get(name, OrderedDict())
+        for coloring, _, _ in kept.values():
+            self._give_up(coloring)
+            self._rtx_spare.setdefault(name, []).append(coloring)
+        kept.clear()
+        self._rtx_shown.pop(name, None)
+
+    def remove_mesh(self, name: str) -> None:
+        """Hide a mesh for good and free what is kept to draw it."""
+        self._release_rtx_colorings(name)
+        self._uvs.pop(name, None)
+        # Sent anew if the name is drawn again, with new texture coordinates.
+        self._rtx_flat.pop(name, None)
+        self._give_up(name)
 
     def _rtx_hide_colored(self, name: str, uvs: Any) -> None:
         """Hide the kept coloring of a mesh that is shown."""
@@ -583,10 +596,19 @@ class ViewerNewton(ViewerBase):
         }
         flowed = any(flow.mode != "none" for flow in flows.values())
         for layer in layers:
-            if isinstance(layer, VisualizeUSD) and surfaces:
-                layer.adopt(surfaces[0])
-            elif isinstance(layer, VisualizeFlowUSD) and layer.name in flows:
+            if isinstance(layer, VisualizeFlowUSD) and layer.name in flows:
                 layer.adopt(flows[layer.name])
+        flowing = any(
+            layer.mode != "none"
+            for layer in layers
+            if isinstance(layer, VisualizeFlowUSD)
+        )
+        for layer in layers:
+            if isinstance(layer, VisualizeUSD) and surfaces:
+                if flowing:
+                    # For the surfaces that were not shown before.
+                    layer.set_opacity(self._FLOW_WALL_OPACITY)
+                layer.adopt(surfaces[0])
         for before in old:
             if isinstance(before, VisualizeUSD):
                 before.retire()
@@ -598,11 +620,7 @@ class ViewerNewton(ViewerBase):
         self.selection = (0, None)
         # Only when a flow appeared or went, so that the opacities taken over
         # from the surfaces shown before are kept.
-        if flowed != any(
-            layer.mode != "none"
-            for layer in layers
-            if isinstance(layer, VisualizeFlowUSD)
-        ):
+        if flowed != flowing:
             self._reveal_flow()
         if self.camera_name not in self.cameras:
             self.pick_camera(next(iter(self.cameras)))

@@ -71,6 +71,9 @@ class _Recorder:
     ) -> None:
         self.points[name] = {"points": points.numpy(), "hidden": hidden}
 
+    def remove_mesh(self, name: str) -> None:
+        raise AssertionError("nothing is removed here")
+
     def log_mesh(
         self,
         name: str,

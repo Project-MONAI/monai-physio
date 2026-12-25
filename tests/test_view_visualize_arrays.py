@@ -38,6 +38,9 @@ class _Recorder:
             **how,
         }
 
+    def remove_mesh(self, name: str) -> None:
+        self.calls[name] = {"hidden": True}
+
     def log_points(self, name: str, *arrays: Any, **how: Any) -> None:
         points, radius, colors = arrays
         self.calls[name] = {

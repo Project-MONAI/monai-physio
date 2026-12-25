@@ -378,7 +378,7 @@ class CuttingTarget:
 
         The cut opens the surface, so the inside is seen through it: both sides
         of every triangle are drawn while the plane is enabled. A hidden mesh
-        is not cut and keeps no buffers: it may have been removed.
+        is not cut and keeps no buffers.
         """
         self._device = points.device
         self.plane.observe(name, points)
@@ -391,6 +391,11 @@ class CuttingTarget:
             self.inner.log_mesh(name, points, indices, **options)
         else:
             self.inner.log_mesh(name, points, indices, scalars=scalars, **options)
+
+    def remove_mesh(self, name: str) -> None:
+        """Remove a mesh, with its output buffers."""
+        self.plane.release(name)
+        self.inner.remove_mesh(name)
 
     def log_points(self, *args: Any, **kwargs: Any) -> None:
         """Draw points, unclipped."""

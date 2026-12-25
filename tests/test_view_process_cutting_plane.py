@@ -251,7 +251,7 @@ def test_target_passes_meshes_through_until_enabled() -> None:
 
 
 def test_a_hidden_mesh_is_not_cut_and_keeps_no_buffers() -> None:
-    """A mesh that is removed is hidden once and never drawn again."""
+    """It may stay hidden, or never be drawn again."""
     recorder = _Recorder()
     plane = ProcessCuttingPlane()
     plane.enabled = True
