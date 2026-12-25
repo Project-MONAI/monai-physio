@@ -177,6 +177,21 @@ def test_plane_geometry_and_axes() -> None:
     np.testing.assert_allclose((quad - plane.origin) @ plane.direction, 0.0, atol=1e-5)
 
 
+@pytest.mark.parametrize("flipped", [False, True])
+@pytest.mark.parametrize("axis", ["x", "y", "z"])
+def test_a_flat_mesh_on_the_plane_is_kept_whole(axis: str, flipped: bool) -> None:
+    plane = ProcessCuttingPlane()
+    plane.set_axis(axis)
+    plane.flipped = flipped
+    square = np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]])
+    points, indices = _mesh(
+        np.insert(square, "xyz".index(axis), 0, axis=1), [[0, 1, 2], [0, 2, 3]]
+    )
+    plane.observe("t", points)
+    vertices, triangles = _kept(*plane.clip("t", points, indices)[:2])
+    assert _area(vertices, triangles) == pytest.approx(4.0)
+
+
 class _Recorder:
     def __init__(self) -> None:
         self.meshes: dict[str, dict[str, Any]] = {}

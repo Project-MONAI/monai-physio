@@ -194,12 +194,15 @@ class ProcessCuttingPlane(MONAIPhysioBase):
     def direction(self) -> NDArray[np.float64]:
         """Unit normal before flipping."""
         azimuth, elevation = np.radians(self.azimuth), np.radians(self.elevation)
-        return np.array(
+        # Rounded, because cos(90 degrees) is not exactly 0: a plane along an
+        # axis would cut a flat mesh that lies on it.
+        return np.round(
             [
                 np.cos(elevation) * np.cos(azimuth),
                 np.cos(elevation) * np.sin(azimuth),
                 np.sin(elevation),
-            ]
+            ],
+            12,
         )
 
     @property
