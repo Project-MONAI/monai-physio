@@ -85,7 +85,8 @@ the library file).  Tutorials 19 and 20 are optional; when their
 
 Data Required
 -------------
-Requires the ``[aorta]`` extra (``monai-physio[aorta]``).  The label ids,
+Requires the ``[aorta]`` and ``[view]`` extras (``monai-physio[aorta,view]``;
+the viewer renders the screenshots and the movie).  The label ids,
 patient inputs and run settings come from ``parameters_chest_3d_ct.py``.
 
 Under ``output/tutorial_13_combine_heart_and_lung_motion_chest_3d_ct/``:
@@ -103,10 +104,12 @@ test-mode Tutorial 13 one.
 Outputs
 -------
 Under ``output/tutorial_21_simulate_aorta_flow_fsi_ns_chest_3d_ct/``, a
-:class:`monai_physio.VisualizeFlowFieldsNS` results folder:
+:class:`monai_physio.view.VisualizeFlowFieldsNS` results folder:
 
   * ``mesh.npz``, ``time.npz``, ``velocity_m_s.npy``, ``pressure_pa.npy``,
     ``displacement_m.npy`` - the lumen mesh and the last beat's fields
+  * ``aorta_flow.usd``     - the same fields at the mesh vertices, for
+    ``monai-physio-view``
   * ``steps.npz``          - root, outlet, wall and solver series of every
     step
   * ``run.json``           - solver settings, compliances and timings
@@ -124,12 +127,12 @@ Under ``output/tutorial_21_simulate_aorta_flow_fsi_ns_chest_3d_ct/``, a
     displacement (``save_movie``; skipped with a warning when imageio-ffmpeg
     is not installed)
 
-To explore the fields interactively::
+To explore the fields interactively, open the USD file; the panels of the
+window choose the field, its range and how the flow is shown::
 
-  from pathlib import Path
-  from monai_physio import VisualizeFlowFieldsNS
-  viewer = VisualizeFlowFieldsNS(Path(OUTPUT_DIR), off_screen=False)
-  viewer.create_app("Tutorial 21", []).start(port=8703)
+  monai-physio-view OUTPUT_DIR/aorta_flow.usd
+
+This needs ``pip install monai-physio[view]``.
 """
 
 from __future__ import annotations
@@ -141,15 +144,15 @@ import time
 from pathlib import Path
 
 import itk
-import numpy as np
 from parameters_chest_3d_ct import CHEST_3D_CT
 
-from monai_physio import MONAIPhysioBase, ProcessTests, VisualizeFlowFieldsNS
+from monai_physio import MONAIPhysioBase, ProcessTests
 from monai_physio.aorta import (
     AortaProcessFlow,
     AortaVisualizeFlowNS,
     AortaWorkflowSimulateFlowFSINS,
 )
+from monai_physio.view import VisualizeFlowFieldsNS
 
 # Summary values compared with Tutorials 19 and 20.
 COMPARED_KEYS = (
@@ -199,6 +202,12 @@ if __name__ == "__main__":
     # (needs imageio-ffmpeg).
     save_movie = True
 
+    # The screenshots at the end are rendered by the viewer: say so before
+    # the simulation, not after it.
+    if importlib.util.find_spec("newton") is None:
+        raise ImportError(
+            'The screenshots need the viewer: pip install "monai-physio[view]"'
+        )
     if save_movie and importlib.util.find_spec("imageio_ffmpeg") is None:
         logger.log_warning("imageio-ffmpeg is not installed; the movie is skipped")
         save_movie = False
@@ -266,6 +275,9 @@ if __name__ == "__main__":
     # The workflow writes no files; the visualize class writes its result.
     visualize = AortaVisualizeFlowNS(log_level=log_level)
     saved = visualize.save_results_3d(result, str(output_dir))
+    saved["flow_usd"] = visualize.save_flow_usd(
+        result, str(output_dir / "aorta_flow.usd")
+    )
     plot_file = visualize.save_plots(result, str(output_dir))
     with open(output_dir / "inflow.json", "w", encoding="utf-8") as file:
         json.dump(
@@ -359,37 +371,25 @@ if __name__ == "__main__":
             "Demonstration: time and mesh convergence not established"
         ),
     )
-    try:
-        root_z_m = result["geometry"]["ports"]["root"]["center_mm"][2] * 1e-3
-        low_m, high_m = viewer.grid.bounds[4:6]
-        viewer.set_slice("z", (root_z_m + 0.010 - low_m) / (high_m - low_m))
-        viewer.set_vectors(True)
-        center = np.asarray(viewer.grid.center)
-        viewer.plotter.camera_position = [
-            tuple(center - [0.0, 1.0, 0.0]),
-            tuple(center),
-            (0.0, 0.0, 1.0),
-        ]
-        viewer.plotter.reset_camera()
-        viewer.plotter.camera.Zoom(0.85)
-        viewer.rotate_camera(30, 25)
-        view_files = []
-        for field, filename in (
-            ("pressure", "peak_systole_pressure.png"),
-            ("velocity", "peak_systole_speed.png"),
-            ("displacement", "peak_systole_displacement.png"),
-        ):
+    root_z_m = result["geometry"]["ports"]["root"]["center_mm"][2] * 1e-3
+    low_m, high_m = viewer.grid.bounds[4:6]
+    viewer.set_slice("z", (root_z_m + 0.010 - low_m) / (high_m - low_m))
+    viewer.set_vectors(True)
+    view_files = []
+    for field, filename in (
+        ("pressure", "peak_systole_pressure.png"),
+        ("velocity", "peak_systole_speed.png"),
+        ("displacement", "peak_systole_displacement.png"),
+    ):
+        viewer.set_field(field)
+        viewer.screenshot(output_dir / filename)
+        view_files.append(output_dir / filename)
+    logger.log_info("Peak-systole view: %s", viewer.snapshot())
+    if save_movie:
+        for field in ("pressure", "velocity", "displacement"):
             viewer.set_field(field)
-            viewer.screenshot(output_dir / filename)
-            view_files.append(output_dir / filename)
-        logger.log_info("Peak-systole view: %s", viewer.snapshot())
-        if save_movie:
-            for field in ("pressure", "velocity", "displacement"):
-                viewer.set_field(field)
-                movie = viewer.record_movie(output_dir / f"{field}_last_beat.mp4")
-                logger.log_info("Movie: %s", movie)
-    finally:
-        viewer.plotter.close()
+            movie = viewer.record_movie(output_dir / f"{field}_last_beat.mp4")
+            logger.log_info("Movie: %s", movie)
     logger.log_info("Tutorial 21 took %.1f s", time.perf_counter() - started)
 
     # Testing: the pressure, flow and wall curves and the peak-systole views.

@@ -16,7 +16,7 @@ import pytest
 import pyvista as pv
 
 from monai_physio.process_flow_boundaries import ProcessFlowBoundaries, Windkessel
-from monai_physio.visualize_flow_fields_ns import VisualizeFlowFieldsNS
+from monai_physio.view import VisualizeFlowFieldsNS
 from monai_physio.warp_cudss_factor import WarpCuDssFactor
 from monai_physio.warp_flow_ns import WarpFlowNS
 
@@ -108,44 +108,43 @@ def test_viewer_controls(tmp_path: Path) -> None:
     """Quadratic cells, the controls and a fixed-range movie render."""
     require(RESULTS / "mesh.npz")
     viewer = VisualizeFlowFieldsNS(RESULTS, PREPARED / "source.vtp")
-    try:
-        assert np.all(viewer.grid.celltypes == pv.CellType.QUADRATIC_TETRA)
-        cells = viewer.grid.cells.reshape(-1, 11)[:10, 1:]
-        viewer.set_field("velocity")
-        centers = viewer.grid.points[cells[:, :4]].mean(axis=1)
-        probes = pv.PolyData(centers).sample(viewer.grid, tolerance=1e-10)
-        values = viewer.grid["velocity_m_s"][cells]
-        expected = -0.125 * values[:, :4].sum(1) + 0.25 * values[:, 4:].sum(1)
-        np.testing.assert_allclose(probes["velocity_m_s"], expected, atol=1e-8)
-        speed = viewer.screenshot(tmp_path / "speed.png")
-        viewer.set_field("pressure")
-        pressure = viewer.screenshot(tmp_path / "pressure.png")
-        assert not np.array_equal(speed, pressure)
-        values = np.r_[viewer.surface["display"], viewer.slice["display"]]
-        assert viewer.display_limits == (float(values.min()), float(values.max()))
-        viewer.set_color_mode("global")
-        assert viewer.display_limits == viewer.limits["pressure"]
-        viewer.set_slice("y", 0.6)
-        viewer.set_vectors(True)
-        assert viewer.slice.n_points > 0 and viewer.glyphs.n_points > 0
-        vectors = viewer.screenshot(tmp_path / "vectors.png")
-        assert not np.array_equal(pressure, vectors)
-        camera = viewer.snapshot()["camera"]
-        viewer.rotate_camera(35, 15)
-        assert viewer.snapshot()["camera"] != camera
-        viewer.reset_camera()
-        assert viewer.snapshot()["camera"] == camera
-        viewer.playing = True
-        viewer.advance(viewer.times[3] + 1e-9)
-        assert viewer.index == 3
-        viewer.advance(viewer.times[-1] + 1e-9)  # The last frame gets its turn.
-        assert viewer.index == len(viewer.times) - 1
-        movie = viewer.record_movie(tmp_path / "movie.mp4", float(viewer.times[-2]))
-        assert movie["frames"] == 2 and (tmp_path / "movie.mp4").stat().st_size
-        shown = np.asarray(viewer.pressure[-2:]) / ProcessFlowBoundaries.MMHG_PA
-        assert movie["color_limits"] == pytest.approx((shown.min(), shown.max()))
-    finally:
-        viewer.plotter.close()
+    assert np.all(viewer.grid.celltypes == pv.CellType.QUADRATIC_TETRA)
+    cells = viewer.grid.cells.reshape(-1, 11)[:10, 1:]
+    viewer.set_field("velocity")
+    viewer.update()
+    centers = viewer.grid.points[cells[:, :4]].mean(axis=1)
+    probes = pv.PolyData(centers).sample(viewer.grid, tolerance=1e-10)
+    values = viewer.grid["velocity_m_s"][cells]
+    expected = -0.125 * values[:, :4].sum(1) + 0.25 * values[:, 4:].sum(1)
+    np.testing.assert_allclose(probes["velocity_m_s"], expected, atol=1e-8)
+    speed = viewer.screenshot(tmp_path / "speed.png")
+    viewer.set_field("pressure")
+    pressure = viewer.screenshot(tmp_path / "pressure.png")
+    assert not np.array_equal(speed, pressure)
+    values = np.r_[viewer.surface["display"], viewer.slice["display"]]
+    assert viewer.display_limits == (float(values.min()), float(values.max()))
+    viewer.set_color_mode("global")
+    viewer.update()
+    assert viewer.display_limits == viewer.limits["pressure"]
+    viewer.set_slice("y", 0.6)
+    viewer.set_vectors(True)
+    assert viewer.snapshot()["slice_points"] > 0
+    vectors = viewer.screenshot(tmp_path / "vectors.png")
+    assert not np.array_equal(pressure, vectors)
+    camera = viewer.snapshot()["camera"]
+    viewer.reset_camera(35, 15)
+    assert viewer.snapshot()["camera"] != camera
+    viewer.reset_camera()
+    assert viewer.snapshot()["camera"] == camera
+    viewer.playing = True
+    viewer.advance(viewer.times[3] + 1e-9)
+    assert viewer.index == 3
+    viewer.advance(viewer.times[-1] + 1e-9)  # The last frame gets its turn.
+    assert viewer.index == len(viewer.times) - 1
+    movie = viewer.record_movie(tmp_path / "movie.mp4", float(viewer.times[-2]))
+    assert movie["frames"] == 2 and (tmp_path / "movie.mp4").stat().st_size
+    shown = np.asarray(viewer.pressure[-2:]) / ProcessFlowBoundaries.MMHG_PA
+    assert movie["color_limits"] == pytest.approx((shown.min(), shown.max()))
 
 
 @pytest.mark.requires_gpu

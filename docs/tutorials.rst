@@ -11,7 +11,7 @@ Tutorials
      <p class="mphysio-kicker">MONAI Physio tutorials</p>
      <h1>From a CT scan to an animated digital twin</h1>
      <p>
-       Twenty-one numbered stages across 40 Python scripts.
+       Twenty-two numbered stages across 41 Python scripts.
        Each one drives the real workflow classes end-to-end on downloadable
        data, shows what it produced, and ends with the handful of constants
        to change so it runs on your own scans. New to the toolkit? Tutorial 00
@@ -322,6 +322,7 @@ or physics-informed cardiac motion and stress end-to-end on their own.
     summary with Tutorials 21 and 22 when they have run.
 22. **Tutorial 24** - after Tutorials 20-23, run on the same GPU, whose
     outputs it compares.
+23. **Tutorial 25** - after Tutorial 1, whose animated USD it plays.
 
 Tutorial 00 (Lung Demo): Predict Lung Motion From a Single Chest CT
 ====================================================================
@@ -2108,7 +2109,7 @@ Outputs
    ``summary.json``, ``inflow.json``, ``pressure_flow.png`` and
    ``velocity_last_beat.mp4`` (the section-mean velocity along the centerline
    with the inflow curve, rendered by
-   :class:`~monai_physio.VisualizeFlowFields1DNS`).
+   :class:`~monai_physio.view.VisualizeFlowFields1DNS`).
 
 Adapt to your data
    Pass any labelmap with an aorta label to
@@ -2136,7 +2137,7 @@ Workflow
    and
    solves the flow with :class:`~monai_physio.WarpFlowNS`, with
    parameters from :class:`~monai_physio.aorta.AortaFlowParameters`;
-   :class:`~monai_physio.VisualizeFlowFieldsNS` renders the result.
+   :class:`~monai_physio.view.VisualizeFlowFieldsNS` renders the result.
 
 Dataset
    Tutorial 13 output, as Tutorial 19: ``chest_ct_merged_labelmap.mha`` and
@@ -2145,7 +2146,7 @@ Dataset
    ``summary.json`` is compared when present.
 
 Requirements
-   ``monai-physio[aorta]``, a CUDA GPU and NVIDIA cuDSS (the
+   ``monai-physio[aorta,view]``, a CUDA GPU and NVIDIA cuDSS (the
    ``nvidia-cudss-cu13`` or ``-cu12`` wheel, or ``CUDSS_LIBRARY`` naming the
    library). About two minutes.
 
@@ -2172,12 +2173,15 @@ Run
 
 Outputs
    Under ``tutorials/output/tutorial_20_simulate_aorta_flow_3d_ns_chest_3d_ct/``:
-   a :class:`~monai_physio.VisualizeFlowFieldsNS` results folder (``mesh.npz``,
+   a :class:`~monai_physio.view.VisualizeFlowFieldsNS` results folder (``mesh.npz``,
    ``time.npz``, ``velocity_m_s.npy``, ``pressure_pa.npy``), ``steps.npz``,
    ``run.json``, ``summary.json``, ``inflow.json``, ``comparison_1d.json``,
    ``pressure_flow.png``, ``peak_systole_pressure.png``,
    ``peak_systole_speed.png``, ``pressure_last_beat.mp4`` and
-   ``velocity_last_beat.mp4``.
+   ``velocity_last_beat.mp4``; and ``aorta_flow.usd``, the velocity and
+   pressure at the mesh points as OpenUSD. View it with
+   ``monai-physio-view aorta_flow.usd --flow streamlines``
+   (:doc:`viewing_usd`).
 
 Adapt to your data
    As for Tutorial 19: any labelmap with an aorta label, optional branch
@@ -2201,7 +2205,7 @@ Workflow
    :class:`~monai_physio.WarpHyperelasticWall` with
    :class:`~monai_physio.WarpFluidStructureNS`, with parameters from
    :class:`~monai_physio.aorta.AortaFlowParameters`;
-   :class:`~monai_physio.VisualizeFlowFieldsNS` renders the result.
+   :class:`~monai_physio.view.VisualizeFlowFieldsNS` renders the result.
 
 Dataset
    Tutorial 13 output, as Tutorial 19, with its reference LV volume curve
@@ -2209,7 +2213,7 @@ Dataset
    ``summary.json`` are compared when present.
 
 Requirements
-   ``monai-physio[aorta]``, a CUDA GPU and NVIDIA cuDSS, as Tutorial 20.
+   ``monai-physio[aorta,view]``, a CUDA GPU and NVIDIA cuDSS, as Tutorial 20.
    About 45-60 minutes.
 
 What it does
@@ -2268,13 +2272,16 @@ Run
 
 Outputs
    Under ``tutorials/output/tutorial_21_simulate_aorta_flow_fsi_ns_chest_3d_ct/``:
-   a :class:`~monai_physio.VisualizeFlowFieldsNS` results folder (``mesh.npz``,
+   a :class:`~monai_physio.view.VisualizeFlowFieldsNS` results folder (``mesh.npz``,
    ``time.npz``, ``velocity_m_s.npy``, ``pressure_pa.npy``,
    ``displacement_m.npy``), ``steps.npz``, ``run.json``, ``summary.json``,
    ``inflow.json``, ``comparison.json``, ``pressure_flow.png``,
    ``peak_systole_pressure.png``, ``peak_systole_speed.png``,
    ``peak_systole_displacement.png``, ``pressure_last_beat.mp4``,
-   ``velocity_last_beat.mp4`` and ``displacement_last_beat.mp4``.
+   ``velocity_last_beat.mp4`` and ``displacement_last_beat.mp4``; and
+   ``aorta_flow.usd``, the velocity and pressure at the points of the moving
+   mesh as OpenUSD, for ``monai-physio-view aorta_flow.usd --flow particles``
+   (:doc:`viewing_usd`).
 
 Adapt to your data
    As for Tutorial 19, plus the wall fields of
@@ -2285,8 +2292,7 @@ Adapt to your data
 
 
 Tutorial 22: 3D Rigid-Wall Lattice-Boltzmann Blood Flow in the Tutorial 13 Aorta
-=================================================================================
-
+================================================================================
 Script
    ``tutorials/tutorial_22_simulate_aorta_flow_3d_lb_chest_3d_ct.py``
 
@@ -2295,7 +2301,7 @@ Workflow
    the aorta with :class:`~monai_physio.aorta.AortaProcessGeometry` and
    solves the flow with :class:`~monai_physio.WarpFlowLB`, with parameters
    from :class:`~monai_physio.aorta.AortaFlowParameters`;
-   :class:`~monai_physio.VisualizeFlowFieldsLB` renders the result.
+   :class:`~monai_physio.view.VisualizeFlowFieldsLB` renders the result.
 
 Dataset
    Tutorial 13 output, as Tutorial 19, with its reference LV volume curve
@@ -2303,7 +2309,7 @@ Dataset
    present.
 
 Requirements
-   ``monai-physio[aorta]`` and a CUDA GPU. About a minute.
+   ``monai-physio[aorta,view]`` and a CUDA GPU. About a minute.
 
 What it does
    Uses the patient inputs, inflow and outlets of Tutorial 20, fills the
@@ -2330,7 +2336,7 @@ Run
 
 Outputs
    Under ``tutorials/output/tutorial_22_simulate_aorta_flow_3d_lb_chest_3d_ct/``:
-   a :class:`~monai_physio.VisualizeFlowFieldsLB` results folder
+   a :class:`~monai_physio.view.VisualizeFlowFieldsLB` results folder
    (``lattice.npz``, ``time.npz``, ``velocity_m_s.npy``,
    ``pressure_pa.npy``), ``steps.npz``, ``run.json``, ``summary.json``,
    ``inflow.json``, ``comparison_ns.json``, ``pressure_flow.png``,
@@ -2357,7 +2363,7 @@ Workflow
    :class:`~monai_physio.WarpHyperelasticWall` with
    :class:`~monai_physio.WarpFluidStructureLB`, with parameters from
    :class:`~monai_physio.aorta.AortaFlowParameters`;
-   :class:`~monai_physio.VisualizeFlowFieldsLB` renders the result.
+   :class:`~monai_physio.view.VisualizeFlowFieldsLB` renders the result.
 
 Dataset
    Tutorial 13 output, as Tutorial 19, with its reference LV volume curve
@@ -2365,7 +2371,7 @@ Dataset
    when present.
 
 Requirements
-   ``monai-physio[aorta]``, a CUDA GPU and NVIDIA cuDSS (for the wall), as
+   ``monai-physio[aorta,view]``, a CUDA GPU and NVIDIA cuDSS (for the wall), as
    Tutorial 21. About 35-45 minutes.
 
 What it does
@@ -2410,7 +2416,7 @@ Run
 
 Outputs
    Under ``tutorials/output/tutorial_23_simulate_aorta_flow_fsi_lb_chest_3d_ct/``:
-   a :class:`~monai_physio.VisualizeFlowFieldsLB` results folder
+   a :class:`~monai_physio.view.VisualizeFlowFieldsLB` results folder
    (``lattice.npz``, ``time.npz``, ``velocity_m_s.npy``, ``pressure_pa.npy``,
    ``fluid_nodes.npy``, ``wall_displacement_m.npy``), ``steps.npz``,
    ``run.json``, ``summary.json``, ``inflow.json``, ``comparison.json``,
@@ -2497,6 +2503,30 @@ Outputs
 Adapt to your data
    Run Tutorials 20-23 on your data first. ``MATCH_TOLERANCES`` and
    ``LATTICE_LADDER_MM`` set the matched-agreement search.
+
+Tutorial 25: View the Tutorial 1 USD With the Newton Viewer
+===========================================================
+
+Script
+   ``tutorials/tutorial_25_view_usd_slicer_heart_4d_ct.py``
+
+Workflow
+   :class:`~monai_physio.view.visualize_usd.VisualizeUSD` reads the time-sampled USD
+   Tutorial 1 wrote, and :class:`~monai_physio.view.viewer_newton.ViewerNewton`
+   draws it. The file is only read. The script renders three offscreen
+   frames; set ``show_window = True`` in the script, or run
+   ``monai-physio-view <file.usd>``, for the interactive window. The script
+   needs the ``view`` extra; ``renderer = "rtx"`` in the script and the
+   command's ``--rtx`` option need ``view-rtx``.
+
+Outputs
+   Under ``tutorials/output/tutorial_25_view_usd_slicer_heart_4d_ct/``:
+   ``usd_view_start.png``, ``usd_view_middle.png`` and ``usd_view_end.png``.
+   The viewer draws each mesh in one flat color; see :doc:`viewing_usd` for
+   the materials an Omniverse Kit application shows.
+
+Adapt to your data
+   Point ``usd_file`` at any time-sampled USD the exporters wrote.
 
 
 Where to Go Next

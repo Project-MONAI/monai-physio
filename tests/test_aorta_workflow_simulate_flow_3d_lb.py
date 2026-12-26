@@ -6,6 +6,7 @@ Requires the ``[aorta]`` extra (``monai-physio[aorta]``).
 from __future__ import annotations
 
 import json
+from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +21,7 @@ from monai_physio.aorta import (
     AortaVisualizeFlowLB,
     AortaWorkflowSimulateFlow3DLB,
 )
-from monai_physio.visualize_flow_fields_lb import VisualizeFlowFieldsLB
+from monai_physio.view import VisualizeFlowFieldsLB
 
 from .test_aorta_process_flow import STROKE_ML, lv_volume_curve
 from .test_aorta_process_geometry import AORTA, BRANCH, arch_labelmap
@@ -188,18 +189,17 @@ def test_save_results_open_in_the_viewer(
     with np.load(paths["steps"]) as steps:
         np.testing.assert_array_equal(steps["mach"], arch_result["series"]["mach"])
     viewer = VisualizeFlowFieldsLB(tmp_path)
-    try:
-        assert len(viewer.times) == len(arch_result["frames"]["times_s"])
-        assert viewer.grid.n_points == arch_result["frames"]["velocity_m_s"].shape[1]
-        assert viewer.grid.n_cells > 0.5 * viewer.grid.n_points
-        assert viewer.index == int(np.argmax(arch_result["frames"]["inlet_flow_m3_s"]))
-        viewer.set_field("velocity")
+    assert len(viewer.times) == len(arch_result["frames"]["times_s"])
+    assert viewer.grid.n_points == arch_result["frames"]["velocity_m_s"].shape[1]
+    assert viewer.grid.n_cells > 0.5 * viewer.grid.n_points
+    assert viewer.index == int(np.argmax(arch_result["frames"]["inlet_flow_m3_s"]))
+    viewer.set_field("velocity")
+    # The screenshot needs the renderer of the view extra.
+    if find_spec("newton") is not None:
         viewer.screenshot(tmp_path / "view_velocity.png")
-    finally:
-        viewer.plotter.close()
-    compare_images(
-        "aorta_workflow_simulate_flow_3d_lb", tmp_path, ["view_velocity.png"]
-    )
+        compare_images(
+            "aorta_workflow_simulate_flow_3d_lb", tmp_path, ["view_velocity.png"]
+        )
     plot = Path(visualize.save_plots(arch_result, str(tmp_path)))
     assert plot.is_file() and plot.stat().st_size > 0
 

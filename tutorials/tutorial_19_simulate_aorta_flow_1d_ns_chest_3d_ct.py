@@ -100,12 +100,13 @@ import time
 import itk
 from parameters_chest_3d_ct import CHEST_3D_CT
 
-from monai_physio import MONAIPhysioBase, ProcessTests, VisualizeFlowFields1DNS
+from monai_physio import MONAIPhysioBase, ProcessTests
 from monai_physio.aorta import (
     AortaProcessFlow,
     AortaVisualizeFlowNS,
     AortaWorkflowSimulateFlow1DNS,
 )
+from monai_physio.view import VisualizeFlowFields1DNS
 
 if __name__ == "__main__":
     log_level = logging.INFO
@@ -126,11 +127,17 @@ if __name__ == "__main__":
     # Heart beats simulated; the summary reports the last one.  The outlets
     # start at their calibrated periodic pressure, so the beats barely drift.
     beats = CHEST_3D_CT.flow_1d_ns_beats
-    # Record the last beat's velocity as an MP4 (needs imageio-ffmpeg).
+    # Record the last beat's velocity as an MP4 (needs imageio-ffmpeg and the
+    # viewer of monai-physio[view]).
     save_movie = True
 
-    if save_movie and importlib.util.find_spec("imageio_ffmpeg") is None:
-        logger.log_warning("imageio-ffmpeg is not installed; the movie is skipped")
+    if save_movie and not all(
+        importlib.util.find_spec(name) for name in ("imageio_ffmpeg", "newton")
+    ):
+        logger.log_warning(
+            "imageio-ffmpeg or monai-physio[view] is not installed; "
+            "the movie is skipped"
+        )
         save_movie = False
 
     if not labelmap_file.exists() or not frame_files:
@@ -230,16 +237,13 @@ if __name__ == "__main__":
                 "Demonstration: not validated physiology"
             ),
         )
-        try:
-            beat_s = 60.0 / flow_parameters.heart_rate_bpm
-            movie = viewer.record_movie(
-                output_dir / "velocity_last_beat.mp4",
-                start_s=float(viewer.times[-1]) - beat_s,
-                frame_interval_s=CHEST_3D_CT.frame_interval_s,
-            )
-            logger.log_info("Movie: %s", movie)
-        finally:
-            viewer.plotter.close()
+        beat_s = 60.0 / flow_parameters.heart_rate_bpm
+        movie = viewer.record_movie(
+            output_dir / "velocity_last_beat.mp4",
+            start_s=float(viewer.times[-1]) - beat_s,
+            frame_interval_s=CHEST_3D_CT.frame_interval_s,
+        )
+        logger.log_info("Movie: %s", movie)
 
     # Testing: the prepared lumen and the pressure and flow curves.
     tt = ProcessTests(

@@ -9,7 +9,7 @@ Tutorial 13 lumen for both and whose ``prepare.py`` writes the LV inflow
 ``waveform.npz`` (named by ``waveform`` in ``config.json``). The solver, the
 outlet model, the inlet waveform smoothing and the viewer are reusable library
 code: ``WarpFlowNS``, ``Windkessel``, ``ProcessFlowBoundaries.inlet_flow``
-and ``VisualizeFlowFieldsNS`` in ``src/monai_physio``.
+and ``VisualizeFlowFieldsNS`` in ``src/monai_physio`` (``monai_physio.view``).
 
 What it computes
 ----------------
@@ -59,11 +59,10 @@ The first line writes the inlet waveform::
 Without ``--source`` the Tutorial 13 output named in ``config.json`` is used.
 Results go to ``output/prepared`` and ``output/flow`` in this folder;
 ``run.py --dt``, ``--precision`` and ``--output`` run other cases, and
-``run.py`` refuses an output folder that is not empty. The viewer serves
-http://127.0.0.1:8702: play or scrub time, show speed or pressure on the lumen
-and on a movable slice, add velocity arrows, pick the color range and rotate
-or zoom. ``--screenshot PATH`` saves one frame, and
-this records the last beat off screen (MP4 output needs ``imageio-ffmpeg``,
+``run.py`` refuses an output folder that is not empty. The viewer opens a Newton window (``pip install
+monai-physio[view]``) to play or scrub time and turn the view; ``--field`` and
+``--index`` choose what it shows first. ``--screenshot PATH`` saves one frame
+with a scalar bar, and this records the last beat off screen (MP4 output needs ``imageio-ffmpeg``,
 part of the ``dev`` extra)::
 
   python experiments/BloodFlow-3D-Rigid-Warp/view.py --movie experiments/BloodFlow-3D-Rigid-Warp/output/movies/rigid-aorta-pressure.mp4

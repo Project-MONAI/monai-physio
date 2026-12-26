@@ -2,7 +2,7 @@
 
 :class:`AortaVisualizeFlowLB` writes the result layout of
 :class:`AortaWorkflowSimulateFlow3DLB` (fields at the fluid lattice nodes,
-read by :class:`monai_physio.VisualizeFlowFieldsLB`), besides the plots and
+read by :class:`monai_physio.view.VisualizeFlowFieldsLB`), besides the plots and
 series of :class:`AortaVisualizeFlow`.
 """
 

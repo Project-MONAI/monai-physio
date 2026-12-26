@@ -102,8 +102,23 @@ Optional extras
   unstructured tetrahedral meshes. Wheels cover Windows x64, Linux x86_64, and
   macOS; there is none for Linux aarch64. Install with
   ``pip install "monai-physio[netgen]"``.
+* ``[view]`` - the Newton viewer ``monai-physio-view`` and
+  ``monai_physio.view.viewer_newton.ViewerNewton`` (``newton``, ``pyglet``,
+  ``imgui-bundle``), for a quick look at time-sampled USD with OpenGL
+  (``monai-physio-view``)
+  and the screenshots, movies and windows of the blood-flow visualizers
+  (Tutorials 19-21).
+  ``import monai_physio`` does not import ``monai_physio.view``. See
+  :doc:`viewing_usd`. Install with ``pip install "monai-physio[view]"``.
+* ``[view-rtx]`` - adds the ray-traced renderer of
+  ``monai-physio-view --rtx``: the
+  pre-release, NVIDIA-licensed ``ovrtx`` and ``ovstage`` packages. It needs an
+  RTX-capable NVIDIA GPU (GeForce RTX 3070 class or newer) and a recent
+  driver; its first run compiles shaders for up to several minutes. See the
+  `ovrtx driver requirements
+  <https://nvidia-omniverse.github.io/ovrtx/0.7.0/driver_requirements.html>`_.
 * ``[dev]`` - development, test and documentation tooling plus ``[aorta]``
-  (and through it ``[netgen]``), for source installs; see below.
+  (and through it ``[netgen]``) and ``[view]``, for source installs; see below.
 
 Installing from Source
 -----------------------

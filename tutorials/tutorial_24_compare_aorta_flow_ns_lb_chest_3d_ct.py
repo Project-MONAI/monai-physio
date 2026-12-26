@@ -87,6 +87,7 @@ from pathlib import Path
 from typing import Any
 
 import itk
+import matplotlib
 import numpy as np
 from matplotlib.figure import Figure
 from parameters_chest_3d_ct import CHEST_3D_CT
@@ -536,84 +537,93 @@ if __name__ == "__main__":
         json.dump(summary, file, indent=2)
 
     # ---- Plots -------------------------------------------------------------
-    visualize = AortaVisualizeFlow(log_level=log_level)
-    plot_files = [
-        Path(
-            visualize.save_overlay_plot(
-                {"NS": models[ns_name]["series"], "LB": models[lb_name]["series"]},
-                beat_s,
-                str(output_dir / f"comparison_{pair}.png"),
+    # Axis limits at round numbers, not a margin beyond the data: the axes
+    # then stay where they are when a rerun moves a curve slightly.
+    with matplotlib.rc_context({"axes.autolimit_mode": "round_numbers"}):
+        visualize = AortaVisualizeFlow(log_level=log_level)
+        plot_files = [
+            Path(
+                visualize.save_overlay_plot(
+                    {"NS": models[ns_name]["series"], "LB": models[lb_name]["series"]},
+                    beat_s,
+                    str(output_dir / f"comparison_{pair}.png"),
+                )
             )
-        )
-        for pair, (ns_name, lb_name) in PAIRS.items()
-    ]
+            for pair, (ns_name, lb_name) in PAIRS.items()
+        ]
 
-    figure = Figure(figsize=(9.0, 7.0))
-    pressure_axis, speed_axis = figure.subplots(2, 1, sharex=True)
-    for k, (model, profile) in enumerate(profiles.items()):
-        style = {"color": f"C{k // 2}", "linestyle": "-" if k % 2 == 0 else "--"}
-        label = f"{model} (t = {models[model]['peak_s']:.2f} s)"
-        pressure_axis.plot(arc_mm, profile["pressure_mmhg"], label=label, **style)
-        speed_axis.plot(arc_mm, profile["speed_m_s"], label=label, **style)
-    pressure_axis.set_ylabel("Pressure (mmHg)")
-    speed_axis.set_ylabel("Speed (m/s)")
-    speed_axis.set_xlabel("Centerline arc length from the root (mm)")
-    pressure_axis.legend(fontsize="small")
-    figure.suptitle("Peak inflow along the centerline")
-    figure.tight_layout()
-    plot_files.append(output_dir / "centerline_peak_systole.png")
-    figure.savefig(plot_files[-1], dpi=100)
+        figure = Figure(figsize=(9.0, 7.0))
+        pressure_axis, speed_axis = figure.subplots(2, 1, sharex=True)
+        for k, (model, profile) in enumerate(profiles.items()):
+            style = {"color": f"C{k // 2}", "linestyle": "-" if k % 2 == 0 else "--"}
+            label = f"{model} (t = {models[model]['peak_s']:.2f} s)"
+            pressure_axis.plot(arc_mm, profile["pressure_mmhg"], label=label, **style)
+            speed_axis.plot(arc_mm, profile["speed_m_s"], label=label, **style)
+        pressure_axis.set_ylabel("Pressure (mmHg)")
+        speed_axis.set_ylabel("Speed (m/s)")
+        speed_axis.set_xlabel("Centerline arc length from the root (mm)")
+        pressure_axis.legend(fontsize="small", loc="upper right")
+        figure.suptitle("Peak inflow along the centerline")
+        figure.tight_layout()
+        plot_files.append(output_dir / "centerline_peak_systole.png")
+        figure.savefig(plot_files[-1], dpi=100)
 
-    figure = Figure(figsize=(9.0, 7.0))
-    motion_axis, vertex_axis = figure.subplots(2, 1)
-    for model, dashes in (("fsi_ns", "-"), ("fsi_lb", "--")):
-        wall_series = models[model]["series"]
-        last = last_beat(wall_series["times_s"], beat_s)
-        # Time within the last beat, so runs of different beat counts overlay.
-        in_beat = wall_series["times_s"][last] - (wall_series["times_s"][-1] - beat_s)
-        motion_axis.plot(
-            in_beat,
-            wall_series["max_displacement_m"][last] * 1e3,
-            color="C0",
-            linestyle=dashes,
-            label=f"{model} largest displacement (mm)",
+        figure = Figure(figsize=(9.0, 7.0))
+        motion_axis, vertex_axis = figure.subplots(2, 1)
+        for model, dashes in (("fsi_ns", "-"), ("fsi_lb", "--")):
+            wall_series = models[model]["series"]
+            last = last_beat(wall_series["times_s"], beat_s)
+            # Time within the last beat, so runs of different beat counts overlay.
+            in_beat = wall_series["times_s"][last] - (
+                wall_series["times_s"][-1] - beat_s
+            )
+            motion_axis.plot(
+                in_beat,
+                wall_series["max_displacement_m"][last] * 1e3,
+                color="C0",
+                linestyle=dashes,
+                label=f"{model} largest displacement (mm)",
+            )
+            volume = wall_series["volume_m3"][last]
+            motion_axis.plot(
+                in_beat,
+                (volume - volume.min()) * 1e6,
+                color="C1",
+                linestyle=dashes,
+                label=f"{model} lumen volume change (mL)",
+            )
+        motion_axis.set_xlabel("Time in the last beat (s)")
+        motion_axis.legend(fontsize="small", loc="upper right")
+        ns_points, ns_moved = models["fsi_ns"]["wall"]
+        lb_points, lb_moved = models["fsi_lb"]["wall"]
+        nearest = cKDTree(ns_points).query(lb_points)[1]
+        vertex_axis.scatter(
+            np.linalg.norm(ns_moved[nearest], axis=1) * 1e3,
+            np.linalg.norm(lb_moved, axis=1) * 1e3,
+            s=2,
         )
-        volume = wall_series["volume_m3"][last]
-        motion_axis.plot(
-            in_beat,
-            (volume - volume.min()) * 1e6,
-            color="C1",
-            linestyle=dashes,
-            label=f"{model} lumen volume change (mL)",
-        )
-    motion_axis.set_xlabel("Time in the last beat (s)")
-    motion_axis.legend(fontsize="small")
-    ns_points, ns_moved = models["fsi_ns"]["wall"]
-    lb_points, lb_moved = models["fsi_lb"]["wall"]
-    nearest = cKDTree(ns_points).query(lb_points)[1]
-    vertex_axis.scatter(
-        np.linalg.norm(ns_moved[nearest], axis=1) * 1e3,
-        np.linalg.norm(lb_moved, axis=1) * 1e3,
-        s=2,
-    )
-    top = 1e3 * float(np.linalg.norm(ns_moved, axis=1).max())
-    vertex_axis.plot([0, top], [0, top], color="black", linewidth=0.8)
-    vertex_axis.set_xlabel("NS wall displacement at peak inflow (mm)")
-    vertex_axis.set_ylabel("LB (mm)")
-    figure.tight_layout()
-    plot_files.append(output_dir / "wall_displacement.png")
-    figure.savefig(plot_files[-1], dpi=100)
+        top = 1e3 * float(np.linalg.norm(ns_moved, axis=1).max())
+        vertex_axis.plot([0, top], [0, top], color="black", linewidth=0.8)
+        vertex_axis.set_xlabel("NS wall displacement at peak inflow (mm)")
+        vertex_axis.set_ylabel("LB (mm)")
+        figure.tight_layout()
+        plot_files.append(output_dir / "wall_displacement.png")
+        figure.savefig(plot_files[-1], dpi=100)
 
-    figure = Figure(figsize=(8.0, 4.5))
-    axis = figure.subplots()
-    bars = {model: timings[model]["seconds_per_beat"] for model in timings}
-    if matched is not None and matched != f"{CHEST_3D_CT.lattice_spacing_mm:g}":
-        bars[f"rigid_lb {matched} mm"] = ladder[matched]["speed"]["seconds_per_beat"]
-    axis.bar(list(bars), list(bars.values()), color=[f"C{k}" for k in range(len(bars))])
-    axis.set_yscale("log")
-    axis.set_ylabel("Wall-clock per simulated beat (s)")
-    figure.tight_layout()
-    figure.savefig(output_dir / "speed.png", dpi=100)
+        figure = Figure(figsize=(8.0, 4.5))
+        axis = figure.subplots()
+        bars = {model: timings[model]["seconds_per_beat"] for model in timings}
+        if matched is not None and matched != f"{CHEST_3D_CT.lattice_spacing_mm:g}":
+            bars[f"rigid_lb {matched} mm"] = ladder[matched]["speed"][
+                "seconds_per_beat"
+            ]
+        axis.bar(
+            list(bars), list(bars.values()), color=[f"C{k}" for k in range(len(bars))]
+        )
+        axis.set_yscale("log")
+        axis.set_ylabel("Wall-clock per simulated beat (s)")
+        figure.tight_layout()
+        figure.savefig(output_dir / "speed.png", dpi=100)
 
     # Testing: the agreement plots; the timings vary from run to run.
     screenshots = plot_files

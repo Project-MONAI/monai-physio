@@ -279,6 +279,7 @@ workflow classes. They are the preferred examples for executable API usage:
 * ``monai-physio-infer-physicsnemo``
 * ``monai-physio-reconstruct-4d``
 * ``monai-physio-train-physicsnemo``
+* ``monai-physio-view``
 * ``monai-physio-visualize-pca-modes``
 
 ``monai-physio-train-physicsnemo`` and ``monai-physio-infer-physicsnemo`` wrap

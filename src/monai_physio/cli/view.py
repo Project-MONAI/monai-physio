@@ -1,0 +1,185 @@
+"""
+Command-line viewer of time-sampled USD files.
+
+Plays the meshes of a USD file written by the MONAI Physio exporters in a
+Newton window, with a time slider, play and loop controls, and the file's
+cameras. The velocity of a tetrahedral mesh can be shown as streamlines,
+arrows or particles; particles seeded over the whole lumen are the default.
+The file is only read. The default OpenGL renderer needs
+``pip install monai-physio[view]``; ``--rtx`` uses the ray-traced renderer,
+which needs ``monai-physio[view-rtx]``. Run as a separate process, for
+example from Slicer, so a viewer failure cannot affect the caller.
+"""
+
+from __future__ import annotations
+
+import argparse
+import io
+import sys
+from pathlib import Path
+from typing import TYPE_CHECKING, Optional
+
+if TYPE_CHECKING:
+    from monai_physio.view.process_usd_source import ProcessUSDSource
+    from monai_physio.view.visualize_base import VisualizeBase
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """The command-line options of the viewer."""
+    parser = argparse.ArgumentParser(
+        description="View a time-sampled USD file written by MONAI Physio."
+    )
+    parser.add_argument(
+        "usd",
+        type=Path,
+        nargs="?",
+        help="USD file (.usd, .usda or .usdc); may be omitted with --control, "
+        "to show only what the other program sends",
+    )
+    parser.add_argument(
+        "--rtx",
+        action="store_true",
+        help="Use the ray-traced RTX renderer instead of the default OpenGL one",
+    )
+    parser.add_argument("--camera", help="Name of a camera in the file to look through")
+    parser.add_argument(
+        "--time", type=float, default=None, help="Start time in seconds"
+    )
+    parser.add_argument(
+        "--no-loop", action="store_true", help="Stop at the end when playing"
+    )
+    parser.add_argument(
+        "--play", action="store_true", help="Start playing instead of paused"
+    )
+    parser.add_argument(
+        "--cut",
+        choices=["x", "y", "z"],
+        help="Start with a cutting plane facing this axis through the scene center",
+    )
+    parser.add_argument(
+        "--color-by",
+        metavar="FIELD",
+        help="Color the surfaces by this value of the file instead of their USD "
+        "color; an unknown name lists the available ones",
+    )
+    parser.add_argument(
+        "--colormap",
+        help="Matplotlib colormap name for --color-by (default: automatic)",
+    )
+    parser.add_argument(
+        "--range",
+        type=float,
+        nargs=2,
+        metavar=("LOW", "HIGH"),
+        help="Color range for --color-by (default: the values of all frames)",
+    )
+    parser.add_argument(
+        "--flow",
+        choices=["none", "streamlines", "arrows", "particles"],
+        help="Show the velocity field of the file's tetrahedral meshes this way "
+        "(default: particles)",
+    )
+    parser.add_argument(
+        "--control",
+        action="store_true",
+        help="Obey the commands another program writes to standard input "
+        "(see monai_physio.view.process_control); with --screenshot, the image "
+        "is made once that program closes the pipe",
+    )
+    parser.add_argument(
+        "--screenshot",
+        type=Path,
+        help="Render one frame offscreen to this image and exit",
+    )
+    return parser
+
+
+def _layers(source: ProcessUSDSource, args: argparse.Namespace) -> list[VisualizeBase]:
+    """Open the file and apply the options that choose what is shown."""
+    from monai_physio.view.visualize_flow_usd import VisualizeFlowUSD
+    from monai_physio.view.visualize_usd import VisualizeUSD
+
+    layers = source.layers(loop=not args.no_loop)
+    layer = layers[0]
+    assert isinstance(layer, VisualizeUSD)
+    if args.color_by is not None:
+        if args.color_by not in layer.fields:
+            raise ValueError(
+                f"Unknown field {args.color_by}; the file has: "
+                + ", ".join(layer.fields)
+            )
+        layer.set_field(args.color_by)
+        layer.set_colormap(args.colormap)
+        if args.range is not None:
+            layer.set_range("manual", *args.range)
+    if args.flow is not None:
+        if len(layers) == 1 and args.flow != "none":
+            raise ValueError(
+                f"--flow needs a tetrahedral mesh with a velocity; {args.usd} has none"
+            )
+        for flow in layers[1:]:
+            assert isinstance(flow, VisualizeFlowUSD)
+            flow.set_mode(args.flow)
+    return layers
+
+
+def main() -> int:
+    """Open the viewer, or save one screenshot with ``--screenshot``."""
+    parser = build_parser()
+    args = parser.parse_args()
+    if args.usd is None and not args.control:
+        parser.error("a USD file is required unless --control is given")
+    screenshot: Optional[Path] = args.screenshot
+
+    try:
+        from monai_physio.view.process_usd_source import ProcessUSDSource
+        from monai_physio.view.viewer_newton import ViewerNewton
+        from monai_physio.view.visualize_arrays import VisualizeArrays
+        from monai_physio.view.visualize_flow_usd import VisualizeFlowUSD
+
+        source = None if args.usd is None else ProcessUSDSource(args.usd)
+        viewer = ViewerNewton(
+            [VisualizeArrays()] if source is None else _layers(source, args),
+            renderer="rtx" if args.rtx else "gl",
+            headless=screenshot is not None,
+            loop=not args.no_loop,
+        )
+        viewer.source = source
+        if args.control:
+            from monai_physio.view.process_control import ProcessControl
+
+            # Unbuffered: Python cannot exit while a thread waits in sys.stdin.
+            viewer.control = ProcessControl(
+                io.FileIO(sys.stdin.fileno(), closefd=False)
+            )
+        try:
+            if args.camera is not None:
+                viewer.pick_camera(args.camera)
+            if args.time is not None:
+                viewer.set_time(args.time)
+            if args.cut is not None:
+                viewer.cutting_plane.set_axis(args.cut)
+                viewer.cutting_plane.enabled = True
+            viewer.set_playing(args.play)
+            if screenshot is not None:
+                if viewer.control is not None:
+                    viewer.control.wait()
+                # Particles need steps to spread from their seeds.
+                particles = any(
+                    isinstance(layer, VisualizeFlowUSD) and layer.mode == "particles"
+                    for layer in viewer.layers
+                )
+                viewer.run(frames=200 if particles else 2)
+                viewer.screenshot(screenshot)
+            else:
+                viewer.run()
+        finally:
+            viewer.close()
+    except (ImportError, FileNotFoundError, ValueError) as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

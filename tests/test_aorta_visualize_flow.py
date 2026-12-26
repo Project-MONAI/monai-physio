@@ -7,11 +7,12 @@ from typing import Any
 
 import numpy as np
 import pytest
+from pxr import Usd, UsdGeom
 
 from monai_physio.aorta import AortaVisualizeFlow, AortaVisualizeFlowNS
 from monai_physio.process_flow_boundaries import ProcessFlowBoundaries
 from monai_physio.process_tests import ProcessTests
-from monai_physio.visualize_flow_fields_ns import VisualizeFlowFieldsNS
+from monai_physio.view import VisualizeFlowFieldsNS
 
 # Agg renders with matplotlib's own fonts; the tolerance covers antialiasing
 # differences between platforms, far below a missing curve or panel.
@@ -143,3 +144,57 @@ def test_int32_mesh_above_46340_vertices_reopens_in_the_viewer(tmp_path: Path) -
     vertices = nodes[cell[1:5]]
     for edge_node, (a, b) in zip(cell[5:], VisualizeFlowFieldsNS.VTK_TET_EDGES):
         np.testing.assert_allclose(nodes[edge_node], vertices[[a, b]].mean(axis=0))
+
+
+@pytest.mark.parametrize("wall", [False, True], ids=["rigid", "wall"])
+def test_save_flow_usd_round_trips_points_velocity_and_pressure(
+    wall: bool, tmp_path: Path
+) -> None:
+    """The USD file holds the vertex fields of every frame in the USD frame."""
+    rng = np.random.default_rng(1)
+    points_mm = np.array(
+        [[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 10.0, 0.0], [0.0, 0.0, 10.0]]
+    )
+    points_mm = np.r_[points_mm, [[10.0, 10.0, 10.0]]]
+    tetrahedra = np.array([[0, 1, 2, 3], [1, 2, 3, 4]])
+    frames: dict[str, Any] = {
+        "times_s": np.array([2.0, 2.25, 2.5]),
+        "inlet_flow_m3_s": np.zeros(3),
+        # Five vertices, then nine edge nodes that the file does not store.
+        "velocity_m_s": rng.random((3, 14, 3)),
+        "pressure_pa": rng.random((3, 5)) * 1e4,
+    }
+    if wall:
+        frames["displacement_m"] = rng.random((3, 5, 3)) * 1e-3
+    result = {"mesh": {"points_mm": points_mm, "tetrahedra": tetrahedra}}
+    result["frames"] = frames
+    path = tmp_path / "aorta_flow.usd"
+    assert AortaVisualizeFlowNS().save_flow_usd(result, str(path)) == str(path)
+
+    stage = Usd.Stage.Open(str(path))
+    assert UsdGeom.GetStageMetersPerUnit(stage) == 1.0
+    assert UsdGeom.GetStageUpAxis(stage) == UsdGeom.Tokens.y
+    assert stage.GetTimeCodesPerSecond() == pytest.approx(4.0)
+    assert (stage.GetStartTimeCode(), stage.GetEndTimeCode()) == (0.0, 2.0)
+    mesh = UsdGeom.TetMesh(stage.GetPrimAtPath("/World/aorta_flow/Mesh"))
+    np.testing.assert_array_equal(mesh.GetTetVertexIndicesAttr().Get(), tetrahedra)
+    primvars = UsdGeom.PrimvarsAPI(mesh)
+    velocity = primvars.GetPrimvar("vtk_point_velocity_m_s")
+    pressure = primvars.GetPrimvar("vtk_point_pressure_pa")
+    assert velocity.GetInterpolation() == UsdGeom.Tokens.vertex
+    assert pressure.GetInterpolation() == UsdGeom.Tokens.vertex
+
+    def to_usd(vectors: Any) -> Any:
+        return np.c_[vectors[:, 0], vectors[:, 2], -vectors[:, 1]]
+
+    for frame in range(3):
+        moved_mm = points_mm + (1e3 * frames["displacement_m"][frame] if wall else 0.0)
+        np.testing.assert_allclose(
+            mesh.GetPointsAttr().Get(frame), to_usd(moved_mm) * 1e-3, atol=1e-7
+        )
+        np.testing.assert_allclose(
+            velocity.Get(frame), to_usd(frames["velocity_m_s"][frame][:5]), rtol=1e-6
+        )
+        np.testing.assert_allclose(
+            pressure.Get(frame), frames["pressure_pa"][frame], rtol=1e-6
+        )

@@ -133,6 +133,5 @@ def test_viewer_renders(tmp_path: Path) -> None:
         earlier = viewer.screenshot(tmp_path / "earlier.png")
         assert not np.array_equal(velocity, pressure)
         assert not np.array_equal(pressure, earlier)
-        assert "svg" in viewer.waveform_svg()
     finally:
         viewer.plotter.close()

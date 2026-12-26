@@ -19,6 +19,418 @@ workflows intend them.
    <https://pypi.org/project/usd-core/>`_, which is the OpenUSD *libraries*
    only - enough to write and read stages, but it contains no viewer.
 
+Quick look: monai-physio-view
+=============================
+
+For a quick look at the motion, without installing Omniverse, install the
+``view`` extra (``pip install "monai-physio[view]"``) and run:
+
+.. code-block:: bash
+
+   monai-physio-view path/to/scene.usd
+
+It opens a window titled *MONAI-Physio Viewer* that plays the meshes of the
+file. The file is only read. The panel at the left has these sections; *Scene*
+and *Time* start open, the others closed. Within a section, related controls
+are grouped in boxes with a heading (for example *Color* and *Motion* for a
+surface, *Flow* and *Color* for a flow field):
+
+- *Scene*: a tree of the file with its surfaces and flow fields, and the
+  controls of the one that is selected: the appearance of a surface (see
+  `Coloring surfaces by a value`_) or how a flow field is drawn (see
+  `Showing a flow field`_);
+- *Time*: the time slider; buttons to skip to the start, step back one frame,
+  play or pause, step forward one frame and skip to the end; *loop*; and
+  *rate*, the playback speed as a multiple of the saved motion (0.1 to 10);
+- *Cutting plane*: see below;
+- *View*: *Reset Camera*, which returns to the camera of the file (one button
+  per camera when it has several), and the mouse and key controls;
+- *About*: the name of the viewer, its developer, and links to the source, the documentation, the
+  issue tracker for bugs and the discussions for feature requests.
+
+The panel replaces the sidebar of the Newton viewer, whose sections (pause
+rendering, example and rendering options) control a physics simulation and
+the look of Newton's own sky and lights, not the playback of a file. It renders with the OpenGL renderer by default, which needs only the ``view``
+extra and no RTX-capable GPU; ``--rtx`` uses the slower ray-traced RTX
+renderer (``view-rtx`` extra). ``--camera NAME``, ``--time SECONDS``, ``--play`` and ``--no-loop``
+set the starting view, ``--color-by`` and ``--flow`` what is shown (see below),
+and ``--screenshot out.png`` renders one frame offscreen. The viewer runs as its own process, so it can be started from
+another program, such as 3D Slicer, with ``subprocess.Popen`` and the Python
+environment that has the extra installed.
+
+Launching from another program
+------------------------------
+
+A host such as the MONAI Physio Slicer extension or a Simpleware plugin starts
+the viewer as a process of its own, so the host stays responsive and a viewer
+failure cannot affect it:
+
+.. code-block:: python
+
+   from monai_physio.view import launch
+
+   viewer = launch(usd_path, python=viewer_python, cut="x", play=True)
+
+:func:`monai_physio.view.launch` returns at once with the ``subprocess.Popen``
+of the viewer, which keeps running when the host exits. On Windows, a viewer
+started from a terminal shows its messages there, and closing that terminal may
+close the viewer too. The keyword arguments are the options of the command line
+except ``--screenshot``, which needs the command line itself; :func:`monai_physio.view.launch_command`
+returns that command line instead, for a host that starts processes its own
+way (``QProcess`` in Slicer). Neither function needs the viewer's packages in
+the host's Python, but both need ``monai-physio`` itself there. A host whose
+Python has no ``monai_physio`` (Simpleware's embedded Python) starts the same
+command line itself, with the Python that has ``monai-physio[view]``:
+
+.. code-block:: python
+
+   import subprocess
+
+   subprocess.Popen(
+       [viewer_python, "-m", "monai_physio.cli.view", usd_path, "--cut", "x"]
+   )
+
+``monai-physio-view --help`` lists the options.
+
+``python`` must be a Python with ``monai-physio[view]`` installed; the running
+one is used when it is omitted. Running the viewer with the Python bundled in
+3D Slicer has not been tested. The command returns exit code 1 with an
+``Error:`` line on stderr for a missing file, an unreadable scene or a missing
+viewer package, which the host can show; a Python without ``monai_physio``
+ends with Python's own ``No module named`` message instead. Add ``rtx=True``
+(``--rtx``) for the ray-traced renderer, on a machine with the ``view-rtx``
+extra and an RTX-capable GPU.
+
+**Rewriting the file.** The viewer opens a private copy of the file, so the
+host can write the file again while it is shown (USD would otherwise keep a
+binary file mapped, which on Windows blocks overwriting it). The viewer looks
+at the file twice a second and shows it again once it has stopped changing.
+The clock, the camera and the cutting plane are kept; a surface keeps its
+visibility, opacity and coloring when the new file has a surface of the same
+name that carries the value, and a flow field of the same name keeps how it
+is drawn. Its particle step and size, arrow length and streamline length follow
+the speeds and the size of the new file unless you changed them. A file with sublayers, references or payloads is copied together
+with the files it refers to; it is shown again when the file itself is
+rewritten, not when only a file it refers to is. A file that cannot be
+read leaves the shown one in the window and is tried again until it can.
+
+**Driving a running viewer.** With ``control=True`` (``--control``) the viewer
+obeys commands written to its standard input:
+
+.. code-block:: python
+
+   from monai_physio.view import launch, send_command
+
+   viewer = launch(usd_path, control=True)
+   send_command(viewer.stdin, "time", seconds=0.4)
+   send_command(viewer.stdin, "color_by", field="displacement")
+   send_command(viewer.stdin, "close")
+
+A command is one line of JSON, ``{"command": "time", "seconds": 0.4}``, so a
+host without ``monai_physio`` can write it itself. The commands are ``time``,
+``play``, ``pause``, ``rate``, ``camera``, ``color_by``, ``flow``, ``cut``,
+``open`` (another USD file), ``surface``, ``points``, ``times``, ``remove``
+and ``close``; their values are listed at
+:mod:`monai_physio.view.process_control`. A command that
+is unknown or cannot be obeyed is skipped with a warning. The viewer stays
+open when the host closes the pipe. The viewer sends nothing back.
+
+**Data from memory.** The ``surface`` and ``points`` commands show geometry
+the host holds in memory, with no file. The arrays follow the command line on
+the same pipe as bytes (the format is described in
+:mod:`monai_physio.view.process_control`); positions are metres, Z up:
+
+.. code-block:: python
+
+   viewer = launch(control=True)          # no file
+   send_command(
+       viewer.stdin,
+       "surface",
+       {"points": points, "triangles": triangles, "scalars": pressure},
+       name="wall",
+       label="pressure (Pa)",
+       colormap="turbo",
+   )
+   send_command(
+       viewer.stdin,
+       "points",
+       {"points": particles, "scalars": speed},
+       name="blood",
+       radius=0.0005,
+       label="speed (m/s)",
+   )
+
+``points`` is ``(points, 3)``, or ``(frames, points, 3)`` for a surface that
+moves over the frame times set by the ``times`` command. Sending a name again
+replaces that surface, which is how a running simulation shows each step.
+``scalars`` is a value per point, ``(points,)`` or ``(frames, points)``, that
+colors a surface or a point cloud; ``label`` names it on the color bar and is
+the item's name when omitted, and ``range`` gives the values at the ends of
+the colormap, the lowest and highest sent value when omitted. A simulation
+that sends every step should send ``range``, so that the colors keep their
+meaning from step to step.
+
+The *Scene* section lists these surfaces and point clouds under a *Sent data*
+row, each with a checkbox that shows or hides it. The selected one offers the
+opacity of a surface and, with scalars, the colormap and the values at its
+ends; its color bar is shown, and Ctrl+click on it plots the value at the
+clicked point over the frames (see *Value over time* below). What is chosen
+there is kept when the name is sent again. The surfaces are cut by the
+cutting plane; the point clouds are not.
+The curve is shown with the item that was clicked.
+With ``--screenshot``
+the viewer waits for the host to close the pipe, renders what was sent
+offscreen and exits. In one Python process,
+:class:`monai_physio.view.VisualizeArrays` is the layer these commands fill.
+
+**Streaming.** ``monai-physio-view`` has no remote streaming. Its RTX renderer
+is a rendering library without the WebRTC streaming of Omniverse Kit. To view
+a scene from another machine, open the USD file in an Omniverse Kit
+application that streams.
+
+Mouse controls follow the VTK trackball-camera style of 3D Slicer's 3D view,
+in both renderers: left drag rotates about the center of the scene, middle drag
+(or Shift and left drag) pans, right drag and the wheel zoom. Camera roll is
+not offered.
+
+A cutting plane, like the section tool of an Omniverse Kit application, hides
+everything on one side of an adjustable plane. Tick *enabled* in the *Cutting
+plane* section (or start with ``--cut x``, ``--cut y`` or ``--cut z``). Its
+controls are offered whether or not it is enabled:
+use the X, Y and Z buttons to face the plane along an axis, the *offset*,
+*azimuth* and *elevation* sliders to move and turn it, *flip* to keep the
+other side, and *opacity* for the rectangle that marks the plane (0 hides
+it, 1 is opaque; it starts at 0.5). The rectangle is as large as the box
+around the scene, plus a tenth. Triangles the plane
+crosses are cut exactly on the GPU and the cut is open (not capped); points
+and lines are not cut. The plane works the same with ``--rtx``.
+
+With the RTX renderer the light starts at the camera. Press the spacebar to
+move the light to the camera again: it then shines along the
+camera's view direction and stays fixed while the camera moves, until the
+spacebar is pressed again, which places it at the camera's new position.
+Surfaces are drawn matte with the RTX renderer, so a highlight does not add
+white to their colors where they face the light.
+
+By default it draws each mesh in one flat color: the prim's ``displayColor``
+if it has one, otherwise the base color of its bound material (the tissue color
+the workflows author on the OmniSurface, else the UsdPreviewSurface
+``diffuseColor``), otherwise grey. The rest of the OmniSurface material, such as
+subsurface scattering, is not shown. Use an Omniverse Kit application, below,
+to see it. Tetrahedral meshes (``UsdGeomTetMesh``) are shown by their surface.
+A mesh the file marks ``doubleSided`` is drawn from both sides; any other
+mesh shows only the side its triangles face, which follows the ``orientation``
+of the mesh and a mirroring transform.
+
+Coloring surfaces by a value
+----------------------------
+
+The box at the top of the *Scene* section lists the file and, under it, its
+surfaces (their prim paths without the part they share) and its flow fields.
+The checkbox of a row shows or hides that surface, or every surface for the
+row of the file. Click a row to select it; one row is selected at a time.
+The controls below the tree then apply to that
+surface, or to every surface when the file is selected. *opacity* sets how
+transparent the selection is drawn (0 hides it).
+
+*color by* colors the selection by a value stored in the file instead of its
+USD color. Each surface keeps its own value, colormap and range, so two
+surfaces can show different values; surfaces colored by the same value share
+its range (unless a range is set by hand), so a color means the same on all
+of them. The scalar bar is that of the selected surface, or of the first
+colored one. *color by* lists every numeric per-point and
+per-face primvar of the meshes, by its name without the ``vtk_point_`` or
+``vtk_cell_`` prefix the VTK converter adds, for example the
+``DeformationMagnitude`` that Tutorial 13 writes or the ``stress_VonMises`` the
+converter derives from a stress tensor. A vector primvar is offered as its
+magnitude and, with three components, as ``name x``, ``name y`` and ``name z``.
+Per-face values are drawn per face, not blended across shared points. Surfaces
+that do not carry the chosen value keep their USD color.
+
+The viewer also derives values from the points of each surface, so a file
+needs to carry nothing but the moving surface:
+
+- ``displacement`` (mm): distance of each point from where it was in the
+  *reference frame* (the first frame unless changed in the panel);
+- ``speed`` (mm/s): central difference of the neighboring frames;
+- ``area strain``: relative change of surface area since the reference frame,
+  ``sqrt(det C) - 1``, where ``C`` is the in-plane right Cauchy-Green tensor of
+  each triangle;
+- ``max principal strain`` and ``min principal strain``: the eigenvalues of the
+  Green-Lagrange strain ``E = (C - I) / 2`` of the surface, that is its largest
+  and smallest stretch;
+- ``mean curvature`` (1/mm): from the cotangent Laplacian with mixed Voronoi
+  point areas, positive where the surface bulges outward.
+
+Strain and curvature are computed on the GPU and averaged from the triangles to
+the points by area. They are surface (membrane) strains relative to the
+reference frame: they do not describe strain through the thickness of a wall,
+and stress cannot be derived from geometry, so stress is offered only when the
+file carries it. Displacement, speed and strain need a surface whose points are
+time-sampled with unchanging triangles; a static surface offers curvature only.
+A surface whose faces change over time is drawn with the faces of each frame
+and colored by the values the file stores, but it offers no derived value, no
+motion drawing and no value over time, because its points are not the same
+from frame to frame. The same holds for a surface that has no points in some
+frames: it is not drawn there. A file may start with such frames; the camera is
+then placed for the first frame that has points.
+
+The frames of the clock are the time samples of the points and of the stored
+values, so a value that changes on a surface that does not move is played too.
+While looping, the last frame is shown as long as the frame before it.
+
+*colormap* picks a matplotlib colormap; ``default`` is ``viridis``, or
+``coolwarm`` when the range spans zero. *range* sets what the ends of the
+colormap mean:
+
+- ``all frames`` (the default): the smallest and largest value over every
+  frame, so a color means the same value throughout playback;
+- ``current frame``: the values of the frame shown, which changes while playing;
+- ``percentile``: the lower to the upper percentile over every frame, which
+  keeps a few extreme values from flattening the rest;
+- ``manual``: the two values you enter.
+
+Choosing a value resets the range to ``all frames``, except for the derived
+strains and curvature, which start with ``percentile`` (99): a few badly shaped
+triangles otherwise give extreme values that flatten the colors of the rest.
+
+A value outside the range takes the color at the nearer end of the colormap.
+That is done at the mesh points, before the colors are spread over a triangle:
+inside a triangle with a corner outside the range, the colors run from the
+end color at that corner, not from the corner's value, so they differ from
+the values there. Triangles with all corners inside the range are exact.
+
+Except with ``manual``, a range that spans zero is made symmetric about zero,
+so the middle color of a diverging colormap marks zero. A scalar bar at the
+right of the view shows the name and the range. Values stored in the file are
+shown in the units the file stores; the viewer does not convert them. The
+derived values are in the units listed above.
+
+For a file with moving surfaces the panel also shows the motion itself:
+
+- *reference frame*: the frame that displacement, strain, the ghost and the
+  arrows are measured from;
+- *reference ghost*: each moving surface drawn again, translucent, where it
+  was in the reference frame;
+- *displacement arrows*: arrows from the reference position to the current
+  one, at up to *arrows* points per surface spread through its point list;
+- *amplification*: draws the displacement from the reference frame multiplied
+  by this factor, to make small motion visible (1 is the true motion, 0 holds
+  the reference frame). Only the drawing changes: the values and their ranges
+  are always computed from the true points.
+
+**Value over time.** With a value chosen, hold Ctrl and click a colored
+surface. The viewer marks the point of the surface nearest the click (for a
+value stored per face, the clicked face), selects the surface in the *Scene*
+tree and plots the value there over all frames among its controls, with the
+shown frame marked and its value printed. A surface in its USD color has no
+value to plot: choose one in *color by*. A part
+removed by the cutting plane cannot be clicked, nor a hidden or fully
+transparent surface; of several surfaces under the click, the nearest is
+taken. The curve follows the chosen
+value and reference frame; *clear probe* removes it. A surface or a point
+cloud sent from memory with scalars is probed the same way; for a point
+cloud the clicked point is marked.
+
+The same choice can be made when starting the viewer, also for a screenshot::
+
+    monai-physio-view beating_heart.usd --color-by DeformationMagnitude
+    monai-physio-view beating_heart.usd --color-by DeformationMagnitude \
+        --colormap turbo --range 0 20 --screenshot heart.png
+
+An unknown ``--color-by`` name prints the names the file offers.
+
+Showing a flow field
+--------------------
+
+A tetrahedral mesh that carries a per-point vector whose name starts with
+``velocity`` gets a row in the tree of the *Scene* section, named after the
+mesh and marked *(flow)*. Select that row for the controls below; its
+checkbox shows the flow as streamlines, or hides it. Tutorials 20 and 21 write such a
+file, ``aorta_flow.usd``, with
+:meth:`~monai_physio.aorta.AortaVisualizeFlowNS.save_flow_usd`: the lumen of
+the aorta with the blood velocity (``velocity_m_s``, metres per second, in the
+axes of the file) and pressure (``pressure_pa``) at its points for every saved
+frame. The pressure, and the speed, can color the lumen surface through the
+*Scene* section.
+
+*show* chooses how the velocity of the shown frame is drawn; a file with a
+flow field opens with *particles* (``--flow none`` opens it without a flow):
+
+- *streamlines*: curves tangent to the velocity, traced from *lines* seed
+  points over *length* in steps of half a grid spacing;
+- *arrows*: an arrow at each of *arrows* seed points, along the velocity and
+  as long as the speed times *length (mm per m/s)*;
+- *particles*: *particles* points that the velocity carries *step* of time
+  per drawn frame, with a fading *trail* of their last positions (0 for none)
+  and a *size*. A particle that leaves the lumen, and now and then any
+  particle, starts again at a seed point.
+
+*seeds* places the seed points over the *whole lumen* (the default) or on its
+cross-section with the *cutting plane*, so moving the plane moves the seeds. The plane need
+not be enabled for that: its rectangle is shown while a flow field is seeded on
+it. The seeds come from the lumen of the first frame that is shown, so that they
+do not jump when the wall moves; a plane that misses the lumen of that frame
+shows no flow in the other frames either, also where the lumen has moved onto
+it. A plane that does not cross the lumen gives no seeds, and no flow is
+drawn. Everything is colored by speed through *colormap* over the range from
+zero to *max speed*, shown on a second scalar bar; the default maximum is the
+99th percentile of the speeds at the mesh points over all frames.
+
+What to know when reading these pictures:
+
+- The velocity is sampled on the GPU onto a regular grid with 192 points
+  along the longest side of the mesh (about 1.4 mm for the Tutorial 21
+  aorta), from the linear interpolant of the point values in each tetrahedron.
+  Detail finer than the grid is not shown, and the quadratic part of the
+  solver's velocity (its mid-edge values) is not in the file.
+- Streamlines, particles and trails follow the velocity of the frame that is
+  shown, also while the time is paused. They are not pathlines of the
+  time-varying flow: a particle does not experience the change of the flow
+  over the heartbeat.
+- While a flow is shown, the surfaces of the file are drawn with an opacity
+  of 0.3 so the flow inside is visible (*opacity* in *Scene* changes that).
+  They get their own opacity back when the flow is turned off, or when the
+  file is replaced by one without a flow.
+
+The ray-traced renderer takes a few tenths of a second to apply new colors
+to a surface, so it keeps each coloring of a surface that it has drawn (up to
+64 per surface, fewer for surfaces of more than 125 000 points) and shows
+the kept one when the same frame is drawn again. A surface colored by a value
+that changes over time therefore plays slowly the first time through the
+cycle and at full speed afterwards (measured on five lung lobes of about 40 000
+points each over 10 frames: 1.4 frames per second in the first cycle, 21
+after, the same as in their USD color). Changing the value, the range, the
+colormap, the opacity or the cutting plane starts a new first cycle.
+
+The ray-traced renderer also draws a flow differently in two ways, because it takes seconds to
+recolor line segments but milliseconds to draw colored points (measured with
+2000 segments: 5 to 8 s per frame against about 30 ms in one color, and
+100 000 colored points in 26 to 57 ms). With it, streamlines and trails are
+drawn as a sphere at each step instead of a line, and arrows are drawn in one
+color with a sphere in the color of the speed at their start. The OpenGL
+renderer draws colored lines, at about 4 ms per frame for the Tutorial 21 aorta.
+
+Start with a flow shown, also for a screenshot::
+
+    monai-physio-view aorta_flow.usd --flow streamlines
+    monai-physio-view aorta_flow.usd --color-by pressure_pa
+    monai-physio-view aorta_flow.usd --flow arrows --cut y --rtx
+
+From Python, a flow is one more layer of the viewer::
+
+    from monai_physio.view import VisualizeFlowUSD
+    from monai_physio.view.viewer_newton import ViewerNewton
+    from monai_physio.view.visualize_usd import VisualizeUSD
+
+    flow = VisualizeFlowUSD("aorta_flow.usd")
+    flow.set_mode("streamlines")
+    ViewerNewton([VisualizeUSD("aorta_flow.usd"), flow], renderer="gl").run()
+
+With ovrtx 0.7, a ray-traced viewer created after an OpenGL viewer in the
+same Python process never returns; create it in a process that has not opened
+an OpenGL viewer.
+
 Omniverse Kit applications
 ==========================
 

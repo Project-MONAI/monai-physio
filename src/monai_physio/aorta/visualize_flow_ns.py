@@ -4,8 +4,9 @@
 :class:`AortaWorkflowSimulateFlow1DNS` (centerline fields) and of
 :class:`AortaWorkflowSimulateFlow3DNS` and
 :class:`AortaWorkflowSimulateFlowFSINS` (P2/P1 fields on the lumen mesh,
-read by :class:`monai_physio.VisualizeFlowFieldsNS`), besides the plots and
-series of :class:`AortaVisualizeFlow`.
+read by :class:`monai_physio.view.VisualizeFlowFieldsNS`), besides the plots and
+series of :class:`AortaVisualizeFlow`. :meth:`AortaVisualizeFlowNS.save_flow_usd`
+writes the 3D fields as one OpenUSD file for ``monai-physio-view``.
 """
 
 from __future__ import annotations
@@ -15,7 +16,9 @@ from collections.abc import Mapping
 from typing import Any
 
 import numpy as np
+import pyvista as pv
 
+from ..convert_vtk_to_usd import ConvertVTKToUSD
 from ..process_flow_boundaries import ProcessFlowBoundaries
 from ..process_volumetric_mesh import ProcessVolumetricMesh
 from .visualize_flow import AortaVisualizeFlow
@@ -148,3 +151,64 @@ class AortaVisualizeFlowNS(AortaVisualizeFlow):
             os.remove(stale)
         paths.update(self.save_series(result, output_directory))
         return paths
+
+    def save_flow_usd(self, result: Mapping[str, Any], output_usd_file: str) -> str:
+        """Write the saved 3D frames as one time-sampled tetrahedral USD mesh.
+
+        The file holds one ``UsdGeom.TetMesh`` (``/World/aorta_flow/Mesh``) of
+        the lumen's linear tetrahedra, in the frame of every MONAI Physio USD
+        file (metres, Y up; see :func:`monai_physio.vtk_to_usd.lps_to_usd`):
+
+        - points, time-sampled: the mesh points moved by the frame's wall
+          displacement when the result has one;
+        - ``primvars:vtk_point_velocity_m_s`` - velocity [m/s] at the vertices,
+          a vector in the axes of the USD file;
+        - ``primvars:vtk_point_pressure_pa`` - pressure [Pa] at the vertices.
+
+        The velocity at the mid-edge P2 nodes is not stored, so the file's
+        velocity is the piecewise-linear interpolant of the vertex values.
+        Time code *i* is frame *i*; ``timeCodesPerSecond`` is the reciprocal
+        of the frame interval, so the file plays in real time and time code 0
+        is the first saved frame (``frames["times_s"][0]``).
+
+        Args:
+            result: The result of
+                :meth:`AortaWorkflowSimulateFlow3DNS.process` or
+                :meth:`AortaWorkflowSimulateFlowFSINS.process`.
+            output_usd_file: Path of the USD file to write.
+
+        Returns:
+            *output_usd_file*.
+        """
+        mesh, frames = result["mesh"], result["frames"]
+        points_mm = np.asarray(mesh["points_mm"], dtype=np.float64)
+        tetrahedra = np.asarray(mesh["tetrahedra"], dtype=np.int64)
+        times_s = np.asarray(frames["times_s"], dtype=np.float64)
+        cells = np.c_[np.full(len(tetrahedra), 4), tetrahedra].ravel()
+        cell_types = np.full(len(tetrahedra), pv.CellType.TETRA, dtype=np.uint8)
+        grids = []
+        for index in range(len(times_s)):
+            points = points_mm
+            if "displacement_m" in frames:
+                points = points_mm + 1e3 * np.asarray(frames["displacement_m"][index])
+            grid = pv.UnstructuredGrid(cells, cell_types, points)
+            # The vertices are the first P2 nodes. Vectors take the axis swap
+            # that the converter applies to the points (LPS to Y up).
+            velocity = np.asarray(frames["velocity_m_s"][index][: len(points_mm)])
+            grid.point_data["velocity_m_s"] = np.c_[
+                velocity[:, 0], velocity[:, 2], -velocity[:, 1]
+            ].astype(np.float32)
+            grid.point_data["pressure_pa"] = np.asarray(
+                frames["pressure_pa"][index], dtype=np.float32
+            )
+            grids.append(grid)
+        interval_s = float(times_s[1] - times_s[0]) if len(times_s) > 1 else 1.0
+        ConvertVTKToUSD(
+            "aorta_flow",
+            grids,
+            frames_per_second=1.0 / interval_s,
+            time_codes=((times_s - times_s[0]) / interval_s).tolist(),
+            output_tet_mesh=True,
+            log_level=self.log_level,
+        ).convert(output_usd_file)
+        return output_usd_file

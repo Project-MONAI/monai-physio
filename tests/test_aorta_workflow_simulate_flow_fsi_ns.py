@@ -24,7 +24,7 @@ from monai_physio.aorta import (
 )
 from monai_physio.process_flow_boundaries import ProcessFlowBoundaries
 from monai_physio.process_volumetric_mesh import ProcessVolumetricMesh
-from monai_physio.visualize_flow_fields_ns import VisualizeFlowFieldsNS
+from monai_physio.view import VisualizeFlowFieldsNS
 from monai_physio.warp_flow_ns import WarpFlowNS
 
 from .test_aorta_process_flow import STROKE_ML, lv_volume_curve
@@ -343,15 +343,12 @@ def test_save_results_open_in_the_viewer(
         # The last blood solve's GMRES iterations, and their sum over the step.
         assert np.all(steps["total_gmres_iterations"] >= steps["gmres_iterations"])
     viewer = VisualizeFlowFieldsNS(tmp_path)
-    try:
-        assert "displacement" in viewer.fields
-        assert viewer.grid.n_points == fsi_result["frames"]["velocity_m_s"].shape[1]
-        viewer.set_field("displacement")
-        low, high = viewer.field_limits("displacement", np.arange(len(viewer.times)))
-        assert low == 0 and high > 0
-        viewer.screenshot(tmp_path / "view_displacement.png")
-    finally:
-        viewer.plotter.close()
+    assert "displacement" in viewer.fields
+    assert viewer.grid.n_points == fsi_result["frames"]["velocity_m_s"].shape[1]
+    viewer.set_field("displacement")
+    low, high = viewer.field_limits("displacement", np.arange(len(viewer.times)))
+    assert low == 0 and high > 0
+    viewer.screenshot(tmp_path / "view_displacement.png")
     compare_images(
         "aorta_workflow_simulate_flow_fsi_ns", tmp_path, ["view_displacement.png"]
     )

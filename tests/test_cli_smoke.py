@@ -19,6 +19,7 @@ CLI_MODULES = [
     "monai_physio.cli.fit_statistical_model_to_patient",
     "monai_physio.cli.reconstruct_4d",
     "monai_physio.cli.visualize_pca_modes",
+    "monai_physio.cli.view",
 ]
 
 

@@ -78,7 +78,7 @@ class AortaWorkflowSimulateFlow3DNS(AortaWorkflowSimulateFlow3DBase):
     contract are those of :class:`AortaWorkflowSimulateFlow3DBase`; the
     solver is :class:`WarpFlowNS` on a tetrahedral lumen mesh, kept in the
     result as ``'mesh'``.  :meth:`AortaVisualizeFlowNS.save_results_3d`
-    writes the result for :class:`monai_physio.VisualizeFlowFieldsNS`.
+    writes the result for :class:`monai_physio.view.VisualizeFlowFieldsNS`.
     """
 
     _DEFAULT_DT_S = 0.005

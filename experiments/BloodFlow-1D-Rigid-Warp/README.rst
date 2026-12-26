@@ -53,9 +53,9 @@ a CUDA GPU::
 
 Without ``--source`` the Tutorial 13 output named in ``config.json`` is used.
 Results go to ``output/prepared`` and ``output/flow`` in this folder
-(``--output`` selects other folders). The viewer serves
-http://127.0.0.1:8701: play or scrub the 3 s, choose velocity or pressure,
-change the anatomy opacity and rotate or zoom. ``--screenshot PATH`` saves
+(``--output`` selects other folders). The viewer opens a PyVista window with
+a time slider to scrub the 3 s; rotate or zoom with the mouse, and
+``--field`` chooses velocity or pressure. ``--screenshot PATH`` saves
 one frame instead, and this records the last beat (5.5 s at 30 fps) with
 color limits fixed over that beat (MP4 output needs ``imageio-ffmpeg``,
 part of the ``dev`` extra)::

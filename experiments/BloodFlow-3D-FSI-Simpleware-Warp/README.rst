@@ -8,7 +8,8 @@ blood flow. It reuses the flow model of ``../BloodFlow-3D-Rigid-Warp``
 demonstration, not validated physiology. The solvers are library code:
 ``WarpFlowNS``, ``Windkessel`` and ``ProcessFlowBoundaries.inlet_flow``
 (flow), ``WarpHyperelasticWall`` and ``WarpFluidStructureNS`` (wall and
-coupling) and ``VisualizeFlowFieldsNS`` (viewer) in ``src/monai_physio``.
+coupling) and ``VisualizeFlowFieldsNS`` (viewer) in ``src/monai_physio``
+(``monai_physio.view`` for the viewer).
 
 What it models
 --------------
@@ -133,10 +134,9 @@ The first line writes the inlet waveform::
 ``output/fsi`` in this folder (``run.json`` summarizing beat 2, per-step
 ``steps.npz`` and the saved fields); ``run.py --steps N`` runs a short smoke
 test and ``--output`` and ``--precision`` run other cases. ``run.py``
-refuses an output folder that is not empty. The viewer serves
-http://127.0.0.1:8703 with the experiment 2 controls plus a *Wall
-displacement* field; the lumen moves at true scale. ``--screenshot PATH``
-saves one frame, and this records beat 2 off screen (MP4 output needs
+refuses an output folder that is not empty. The viewer opens a Newton window like experiment 2's;
+``--field displacement`` starts on the *Wall displacement* field, and the lumen
+moves at true scale. ``--screenshot PATH`` saves one frame, and this records beat 2 off screen (MP4 output needs
 ``imageio-ffmpeg``, part of the ``dev`` extra)::
 
   python experiments/BloodFlow-3D-FSI-Simpleware-Warp/view.py --field displacement --movie experiments/BloodFlow-3D-FSI-Simpleware-Warp/output/movies/compliant-aorta-wall-displacement.mp4

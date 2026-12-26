@@ -8,6 +8,7 @@ in the tests directory via pytest's automatic fixture discovery.
 import logging
 import os
 import shutil
+import sys
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -246,6 +247,23 @@ def pytest_collection_modifyitems(
                     )
                 )
             )
+
+
+@pytest.fixture(autouse=True)
+def _rtx_tests_need_a_process_without_opengl(request: pytest.FixtureRequest) -> None:
+    """Skip a ViewerRTX test once an OpenGL viewer was opened in this process.
+
+    With ovrtx 0.7, a Newton ``ViewerRTX`` created after a ``ViewerGL`` in the
+    same process never returns from attaching its stage. The RTX tests (those
+    with ``rtx`` in their name) therefore run in a process of their own:
+    ``pytest tests/ -k rtx --run-gpu --run-slow``.
+    """
+    # Newton loads its OpenGL renderer module when the first ViewerGL is made.
+    if "rtx" in request.node.name and "newton._src.viewer.gl.opengl" in sys.modules:
+        pytest.skip(
+            "ViewerRTX hangs after an OpenGL viewer in the same process; "
+            "run the RTX tests alone: pytest tests/ -k rtx --run-gpu --run-slow"
+        )
 
 
 @pytest.hookimpl(wrapper=True)

@@ -109,9 +109,6 @@ dependencies = [
 
   # Visualization and USD
   "pyvista[all]>=0.47.0",
-  # plotter_ui of the VisualizeFlowFieldsBase web viewer; PyVista 0.47 does not
-  # install it.
-  "trame-pyvista>=0.1.7",
   "usd-core>=24.5",
   "trimesh>=4.0.0",
   "pyacvd>=0.4.0",
@@ -154,10 +151,27 @@ aorta = [
   "scikit-image>=0.19.0",
   "monai-physio[netgen]",
 ]
+# Interactive Newton viewer (monai_physio.view.ViewerNewton, the monai-physio-view
+# command): ViewerGL with the workspace GUI. The RTX renderer is the view-rtx
+# extra; it adds two pre-release NVIDIA-licensed packages and needs an
+# RTX-capable GPU and a recent driver.
+view = [
+  "newton>=1.9.0,<1.10",
+  "pyglet>=2.1.6,<3",
+  "imgui-bundle>=1.92.0",
+  # UsdUtils.LocalizeAsset truncates the files it copies before 25.5.
+  "usd-core>=25.5",
+]
+view-rtx = [
+  "monai-physio[view]",
+  "newton[rtx]>=1.9.0,<1.10",
+]
 # Source installs: development, testing, and documentation tooling plus every
-# optional extra (aorta, which includes netgen) so the full test suite can run.
+# optional extra (aorta, which includes netgen, and view) so the full test suite
+# can run.
 dev = [
   "monai-physio[aorta]",
+  "monai-physio[view]",
   "bumpver>=2023.0.0",
   "jupytext>=1.16.0",
   "pre-commit>=3.0.0",
@@ -213,6 +227,7 @@ monai-physio-train-physicsnemo = "monai_physio.cli.train_physicsnemo:main"
 monai-physio-infer-physicsnemo = "monai_physio.cli.infer_physicsnemo:main"
 monai-physio-reconstruct-4d = "monai_physio.cli.reconstruct_4d:main"
 monai-physio-visualize-pca-modes = "monai_physio.cli.visualize_pca_modes:main"
+monai-physio-view = "monai_physio.cli.view:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -232,10 +247,13 @@ push = false
 
 [tool.mypy]
 python_version = "3.11"
-# The tutorials' parameter modules are plain sibling modules rather than a
-# package, so tests that import them need this on the search path, the same
-# way pythonpath does it for pytest.
-mypy_path = "tutorials"
+# src: a test file checked without the sources it imports (as pre-commit does,
+# which passes only the staged files) reads monai_physio from this tree rather
+# than from an installed copy, which ships no py.typed marker.
+# tutorials: the tutorials' parameter modules are plain sibling modules rather
+# than a package, so tests that import them need this on the search path, the
+# same way pythonpath does it for pytest.
+mypy_path = "src,tutorials"
 warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = true
@@ -264,6 +282,12 @@ module = [
   "matplotlib.*",
   "netgen",
   "netgen.*",
+  "newton",
+  "newton.*",
+  "pyglet",
+  "pyglet.*",
+  "imgui_bundle",
+  "imgui_bundle.*",
   "nibabel",
   "nibabel.*",
   "nrrd",
@@ -358,6 +382,7 @@ module = [
   "tutorial_19_simulate_aorta_flow_1d_ns_chest_3d_ct",
   "tutorial_20_simulate_aorta_flow_3d_ns_chest_3d_ct",
   "tutorial_21_simulate_aorta_flow_fsi_ns_chest_3d_ct",
+  "tutorial_25_view_usd_slicer_heart_4d_ct",
 ]
 disable_error_code = ["import-not-found", "import-untyped"]
 

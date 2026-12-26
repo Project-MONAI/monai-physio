@@ -18,6 +18,7 @@ This section provides detailed documentation for all MONAI Physio classes, funct
    physicsnemo/index
    usd/index
    blood_flow
+   view
    utilities/index
    cli/index
 
@@ -79,9 +80,9 @@ By Category
    * :class:`~monai_physio.WarpCuDssFactor` - GPU sparse direct factorization with cuDSS
    * :class:`~monai_physio.WarpHyperelasticWall` - Prestressed Neo-Hookean vessel wall
    * :class:`~monai_physio.WarpFluidStructureNS` - Two-way fluid-structure coupling
-   * :class:`~monai_physio.VisualizeFlowFieldsBase` and
-     :class:`~monai_physio.VisualizeFlowFieldsNS` - Flow-field viewer and movie export
-   * :class:`~monai_physio.VisualizeFlowFields1DNS` - 1D flow viewer and movie export
+   * :class:`~monai_physio.view.VisualizeFlowFieldsBase` and
+     :class:`~monai_physio.view.VisualizeFlowFieldsNS` - Flow-field viewer and movie export
+   * :class:`~monai_physio.view.VisualizeFlowFields1DNS` - 1D flow viewer and movie export
    * ``monai_physio.aorta`` (needs the ``[aorta]`` extra):
      :class:`~monai_physio.aorta.AortaProcessGeometry`,
      :class:`~monai_physio.aorta.AortaFlowParameters`,
