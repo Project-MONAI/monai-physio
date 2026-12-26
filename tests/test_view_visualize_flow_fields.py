@@ -222,3 +222,22 @@ def test_movie_has_one_frame_per_saved_frame_from_the_start_time(
     assert report["color_limits"] == pytest.approx(
         viewer.field_limits("velocity", np.arange(2, 6))
     )
+
+
+def test_values_outside_the_color_range_reach_the_cutting_plane(
+    viewer: VisualizeFlowFieldsNS,
+) -> None:
+    """The plane interpolates the values; the viewer clips them afterwards."""
+    viewer.set_field("velocity")
+    viewer.limits["velocity"] = (0.5, 1.0)
+    viewer.set_color_mode("global")
+    target = _Recorder()
+    viewer.draw(target)
+    low, high = viewer.display_limits
+    values = np.asarray(viewer.surface["display"])
+    assert (low, high) == (0.5, 1.0) and values.max() > high
+    np.testing.assert_allclose(
+        target.last["flow/lumen"]["scalars"].numpy(),
+        (values - low) / (high - low),
+        rtol=1e-5,
+    )

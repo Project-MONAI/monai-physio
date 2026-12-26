@@ -644,3 +644,51 @@ def test_scene_and_time_start_open_and_the_others_closed(layer: VisualizeUSD) ->
         "View": False,
         "About": False,
     }
+
+
+@pytest.mark.parametrize("rate", [10.0, 24.0, 30.0])
+def test_the_time_slider_dragged_to_its_end_shows_the_last_frame(
+    rate: float,
+) -> None:
+    """ImGui itself drags it, without a window: it rounds what it returns."""
+    imgui = pytest.importorskip("imgui_bundle").imgui
+    layer = VisualizeArrays()
+    layer.times = np.arange(20) / rate
+    viewer = ViewerBase([layer])
+    place: list[float] = []
+
+    class _Placed:
+        """ImGui that tells where it drew the time slider."""
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(imgui, name)
+
+        def slider_float(self, label: str, *options: Any) -> Any:
+            result = imgui.slider_float(label, *options)
+            if label == "time (s)":
+                corner = imgui.get_item_rect_min()
+                place[:] = [corner.x + 5.0, corner.y + 5.0]
+            return result
+
+    context = imgui.create_context()
+    try:
+        io = imgui.get_io()
+        io.display_size = imgui.ImVec2(800, 600)
+        io.set_ini_filename("")
+        io.backend_flags |= imgui.BackendFlags_.renderer_has_textures.value
+        for step in range(10):
+            io.delta_time = 0.02
+            if place:
+                io.add_mouse_pos_event(place[0] + (1000.0 if step > 5 else 0), place[1])
+            if step in (4, 8):
+                io.add_mouse_button_event(0, step == 4)
+            imgui.new_frame()
+            imgui.set_next_window_pos(imgui.ImVec2(0, 0))
+            imgui.set_next_window_size(imgui.ImVec2(400, 500))
+            imgui.begin("panel")
+            ViewerPanels(_Placed()).time(viewer)
+            imgui.end()
+            imgui.render()
+    finally:
+        imgui.destroy_context(context)
+    assert viewer.time_s == viewer.end_s == 19 / rate

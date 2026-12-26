@@ -88,3 +88,20 @@ def test_an_import_continued_by_backslashes_is_read_to_its_end() -> None:
     assert _MODULE.convert(old) == (
         "from monai_physio.view import VisualizeFlowFieldsNS\nx = 1\n"
     )
+
+
+def test_every_function_that_imports_the_package_imports_the_view() -> None:
+    """No function depends on another one having been called before it."""
+    function = (
+        "def {name}():\n    import monai_physio\n"
+        "    return monai_physio.VisualizeFlowFieldsNS\n"
+    )
+    old = function.format(name="first") + function.format(name="second")
+    new = _MODULE.convert(old)
+    assert new.count("    import monai_physio\n    import monai_physio.view\n") == 2
+    assert _MODULE.convert(new) == new
+    compile(new, "migrated.py", "exec")
+    # One import at the top level serves the functions too.
+    new = _MODULE.convert("import monai_physio\n" + old)
+    assert new.count("import monai_physio.view\n") == 1
+    assert new.startswith("import monai_physio\nimport monai_physio.view\n")

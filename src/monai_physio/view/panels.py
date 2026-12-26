@@ -612,11 +612,23 @@ class ViewerPanels:
         self.imgui.push_id(title)
         try:
             with self._box("Playback"):
+                # Not rounded to the decimals that are shown, which may be a
+                # time before the frame that was meant.
                 changed, time_s = self.imgui.slider_float(
-                    "time (s)", viewer.time_s, viewer.start_s, viewer.end_s
+                    "time (s)",
+                    viewer.time_s,
+                    viewer.start_s,
+                    viewer.end_s,
+                    "%.3f",
+                    self.imgui.SliderFlags_.no_round_to_format.value,
                 )
                 if changed:
-                    viewer.set_time(time_s)
+                    # The slider is in single precision, so the time of a frame
+                    # may come back as slightly less.
+                    times = np.concatenate([layer.times for layer in viewer.layers])
+                    nearest = float(times[np.abs(times - time_s).argmin()])
+                    same = np.float32(nearest) == np.float32(time_s)
+                    viewer.set_time(nearest if same else time_s)
                 if self.imgui.button("|<"):
                     viewer.set_time(viewer.start_s)
                 self.imgui.same_line()

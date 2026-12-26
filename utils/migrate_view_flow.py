@@ -64,6 +64,7 @@ _DOTTED = re.compile(rf"\bmonai_physio\.(?P<name>{'|'.join(CLASSES)})\b")
 _IMPORT_PACKAGE = re.compile(
     r"^(?P<indent>[ \t]*)import monai_physio[ \t]*(?:#[^\n]*)?$", re.MULTILINE
 )
+_IMPORT_VIEW = re.compile(r"^import monai_physio\.view\b", re.MULTILINE)
 _COMMENT = re.compile(r"#[^\n]*")
 
 
@@ -84,6 +85,24 @@ def _split_imports(match: re.Match[str]) -> str:
     return "\n".join(lines)
 
 
+def _import_view(text: str) -> str:
+    """Add ``import monai_physio.view`` beside ``import monai_physio``.
+
+    Beside the one at the top level of the file, which serves all of it, or
+    without one beside each, as every function has its own.
+    """
+    if _IMPORT_VIEW.search(text):
+        return text
+    top = any(not match["indent"] for match in _IMPORT_PACKAGE.finditer(text))
+
+    def add(match: re.Match[str]) -> str:
+        if top and match["indent"]:
+            return match.group(0)
+        return f"{match.group(0)}\n{match['indent']}import monai_physio.view"
+
+    return _IMPORT_PACKAGE.sub(add, text)
+
+
 def convert(text: str, code: bool = True) -> str:
     """Return the text with the visualizer imports and dotted names moved.
 
@@ -95,11 +114,7 @@ def convert(text: str, code: bool = True) -> str:
     text = _FROM_PACKAGE.sub(_split_imports, text)
     text = _FROM_MODULE.sub("from monai_physio.view import", text)
     text, moved = _DOTTED.subn(r"monai_physio.view.\g<name>", text)
-    if code and moved and "import monai_physio.view" not in text:
-        text = _IMPORT_PACKAGE.sub(
-            r"\g<0>\n\g<indent>import monai_physio.view", text, count=1
-        )
-    return text
+    return _import_view(text) if code and moved else text
 
 
 def main() -> None:

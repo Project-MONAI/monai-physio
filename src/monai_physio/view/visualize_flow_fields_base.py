@@ -339,9 +339,11 @@ class VisualizeFlowFieldsBase(VisualizeBase):
         colormap = self.fields[self.field][1]
 
         def scalars(mesh: Any) -> wp.array:
+            # Not clipped to [0, 1] here: a cutting plane interpolates the
+            # values first, and the viewer clips them when it colors.
             shown = (np.asarray(mesh["display"]) - low) / max(high - low, 1e-12)
             return wp.array(  # type: ignore[no-any-return]
-                np.clip(shown, 0.0, 1.0).astype(np.float32)
+                shown.astype(np.float32)
             )
 
         if self._anatomy_arrays is not None:
