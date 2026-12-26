@@ -108,7 +108,8 @@ def launch(
 ) -> subprocess.Popen[bytes]:
     """Open a USD file in a viewer process and return at once.
 
-    The viewer keeps running when the caller exits. Its messages go to the
+    The viewer keeps running when the caller exits. On Windows, closing the
+    terminal of the caller may close it too. Its messages go to the
     caller's output; it exits with code 1 and an ``Error:`` line when it
     cannot show the file. The arguments are those of :func:`launch_command`.
     With ``control``, the returned process has a ``stdin`` to give to
@@ -138,6 +139,7 @@ def launch(
         control=control,
     )
     # A session of its own, so closing the caller's terminal leaves the viewer.
+    # Windows ignores this: the viewer shares the terminal, to show its errors.
     return subprocess.Popen(
         command,
         stdin=subprocess.PIPE if control else subprocess.DEVNULL,

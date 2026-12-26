@@ -46,7 +46,7 @@ if __name__ == "__main__":
     )
 
     # Set True to open the interactive window after the screenshots. Drag to
-    # orbit, use the Controls tab for the time slider, play and loop.
+    # orbit, use the Time panel for the time slider, play and loop.
     show_window = False
     renderer = "gl"  # or "rtx" with the view-rtx extra
     log_level = logging.INFO

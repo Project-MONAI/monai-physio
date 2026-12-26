@@ -72,8 +72,10 @@ failure cannot affect it:
    viewer = launch(usd_path, python=viewer_python, cut="x", play=True)
 
 :func:`monai_physio.view.launch` returns at once with the ``subprocess.Popen``
-of the viewer, which keeps running when the host exits. Its keyword arguments
-are the options of the command line; :func:`monai_physio.view.launch_command`
+of the viewer, which keeps running when the host exits. On Windows, a viewer
+started from a terminal shows its messages there, and closing that terminal may
+close the viewer too. The keyword arguments are the options of the command line
+except ``--screenshot``, which needs the command line itself; :func:`monai_physio.view.launch_command`
 returns that command line instead, for a host that starts processes its own
 way (``QProcess`` in Slicer). Neither function needs the viewer's packages in
 the host's Python, but both need ``monai-physio`` itself there. A host whose
@@ -367,6 +369,9 @@ flow field opens with *particles* (``--flow none`` opens it without a flow):
 *seeds* places the seed points over the *whole lumen* (the default) or on its
 cross-section with the *cutting plane*, so moving the plane moves the seeds. The plane need
 not be enabled for that: its rectangle is shown while a flow field is seeded on
+it. The seeds come from the lumen of the first frame that is shown, so that they
+do not jump when the wall moves; a plane that misses the lumen of that frame
+shows no flow in the other frames either, also where the lumen has moved onto
 it. A plane that does not cross the lumen gives no seeds, and no flow is
 drawn. Everything is colored by speed through *colormap* over the range from
 zero to *max speed*, shown on a second scalar bar; the default maximum is the
