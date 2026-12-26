@@ -14,8 +14,8 @@ name: CI
 # - requires_simpleware  -> --run-simpleware  (also implies GPU; Simpleware
 #                           segmentation and tetrahedral-meshing tests)
 # - requires_physicsnemo -> --run-physicsnemo (nvidia-physicsnemo is a base
-#                            dependency; MeshGraphNet also needs the
-#                            user-installed torch-scatter)
+#                            dependency; MeshGraphNet runs on monai-physio's
+#                            pure-PyTorch scatter, no torch-scatter wheel)
 # - tutorial             -> --run-tutorials
 # --run-all enables every bucket above at once.
 # Tests that need external data download it automatically via fixtures.
@@ -99,7 +99,7 @@ jobs:
 
     - name: Install package with test dependencies
       # PyTorch first, as the installation guide directs; the fast tests need
-      # neither torch-scatter nor cuDSS, so they are not installed here.
+      # no cuDSS, so it is not installed here.
       run: |
         pip install "torch<2.16"
         pip install -e ".[dev]"
@@ -162,30 +162,16 @@ jobs:
         lfs: true
 
     - name: Create venv in RUNNER_TEMP
-      # The oldest interpreter the project supports, so this job is the one
-      # that catches a regression at the floor. nightly-health.yml runs the
-      # newest (3.13) for the opposite reason. Both are on the runner.
+      # Python 3.13, the interpreter installed on the runner and the one
+      # nightly-health.yml uses. The unit-tests matrix covers 3.11 and 3.12
+      # on CPU.
       run: |
-        & "C:\Program Files\Python311\python.exe" -m venv "$env:RUNNER_TEMP\monai-physio-venv"
+        & "C:\actions-runner\python\WPy64-3.13.12.0\python\python.exe" -m venv "$env:RUNNER_TEMP\monai-physio-venv"
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         echo "$env:RUNNER_TEMP\monai-physio-venv\Scripts" >> $env:GITHUB_PATH
 
     - name: Check GPU availability
       run: nvidia-smi
-
-    - name: Check nvcc availability
-      # torch-scatter compiles CUDA kernels from source when no matching
-      # pre-built wheel exists. Without nvcc on PATH the build silently falls
-      # back to a CPU-only extension that only fails later, at test time, with
-      # an opaque scatter error. Fail here instead.
-      run: |
-        $nvcc = Get-Command nvcc -ErrorAction SilentlyContinue
-        if (-not $nvcc) {
-            Write-Error "nvcc not found on PATH; torch-scatter would build CPU-only"
-            exit 1
-        }
-        Write-Output "nvcc found at $($nvcc.Source)"
-        nvcc --version
-        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     - name: Cache uv packages
       uses: actions/cache@v4
@@ -200,25 +186,14 @@ jobs:
         python -m pip install --upgrade pip setuptools wheel uv
 
     - name: Install package with test dependencies
-      # The installation guide's sequence: CUDA PyTorch, then torch-scatter
-      # (MeshGraphNet, for the requires_physicsnemo tests) and cuDSS (the Warp
-      # flow solvers), then the package with every extra.
-      # torch and torchvision come from the cu130 index together, so
+      # The installation guide's sequence: CUDA PyTorch, then cuDSS (the Warp
+      # flow solvers), then the package with every extra. No wheel is built:
+      # MeshGraphNet uses monai-physio's pure-PyTorch scatter.
+      # torch and torchvision come from the cu132 index together, so
       # torchvision is not resolved from PyPI against another CUDA runtime.
-      # data.pyg.org publishes no Windows torch-scatter wheel for CUDA 13, so
-      # it is built from source against the installed torch, with build
-      # isolation disabled so the build sees that torch, and without uv's
-      # cache, whose cached build does not record the torch it was compiled
-      # against and would be reused after torch changes. torch's headers
-      # require C++20 and CUDA 13's CCCL headers require the conforming
-      # preprocessor; torch-scatter's setup.py adds neither, and cl.exe reads
-      # the CL env var as default flags for every invocation.
       # Invoke via python -m uv so uv targets the active venv interpreter.
       run: |
-        python -m uv pip install "torch<2.16" torchvision --index-url https://download.pytorch.org/whl/cu130
-        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-        $env:CL = "/std:c++20 /Zc:preprocessor"
-        python -m uv pip install torch-scatter --no-build-isolation --no-cache
+        python -m uv pip install "torch<2.16" torchvision --index-url https://download.pytorch.org/whl/cu132
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         python -m uv pip install nvidia-cudss-cu13
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -232,8 +207,8 @@ jobs:
     - name: Assert CUDA is accessible
       run: |
         python -c "
-        import sys, torch, torch_scatter
-        print(f'PyTorch {torch.__version__}  |  CUDA toolkit {torch.version.cuda}  |  torch-scatter {torch_scatter.__version__}')
+        import sys, torch
+        print(f'PyTorch {torch.__version__}  |  CUDA toolkit {torch.version.cuda}')
         if not torch.cuda.is_available():
             print('ERROR: torch.cuda.is_available() returned False', file=sys.stderr)
             sys.exit(1)
@@ -363,7 +338,7 @@ jobs:
 #
 # Self-hosted GPU runner enables ALL buckets via --run-all
 # (--run-gpu --run-slow --run-simpleware --run-physicsnemo --run-tutorials).
-# That runner installs CUDA 13 PyTorch, torch-scatter and cuDSS, then [dev]
+# That runner installs CUDA 13.2 PyTorch and cuDSS, then [dev]
 # (nvidia-physicsnemo is a base dependency; [dev] includes the aorta extra and
 # through it netgen, so the netgen meshing tests in
 # tests/test_contour_mesh_extraction.py::TestExtractLabelTetrahedraExternal,

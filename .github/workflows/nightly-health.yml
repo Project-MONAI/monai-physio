@@ -42,6 +42,14 @@ jobs:
     name: Health Tests (GPU)
     runs-on: [self-hosted, Windows, X64, gpu]
     timeout-minutes: 360
+    # A failing nightly run is informational, so the job must not turn the
+    # whole run red. The "Fail the job" gate step below still fails this job,
+    # which the Actions UI shows as a failed job with an error annotation, and
+    # the dashboard, its status.json and the job summary report the failure from
+    # the test-outcome output. build-dashboard needs this job: that output is
+    # computed from the step outcomes, which job-level continue-on-error leaves
+    # intact, and the job's artifacts are uploaded before the gate step.
+    continue-on-error: true
 
     outputs:
       # Captures the pytest steps' combined outcome (success / failure) for
@@ -58,25 +66,10 @@ jobs:
       - name: Check GPU availability
         run: nvidia-smi
 
-      - name: Check nvcc availability
-        # torch-scatter compiles CUDA kernels from source when no matching
-        # pre-built wheel exists. Without nvcc on PATH the build silently falls
-        # back to a CPU-only extension that only fails later, at test time, with
-        # an opaque scatter error. Fail here instead.
-        run: |
-          $nvcc = Get-Command nvcc -ErrorAction SilentlyContinue
-          if (-not $nvcc) {
-              Write-Error "nvcc not found on PATH; torch-scatter would build CPU-only"
-              exit 1
-          }
-          Write-Output "nvcc found at $($nvcc.Source)"
-          nvcc --version
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
       - name: Create venv in RUNNER_TEMP
-        # The newest interpreter the project supports, so this job is the one
-        # that catches a dependency shipping no wheel for it. ci.yml runs the
-        # floor (3.11) for the opposite reason. Both are on the runner.
+        # The newest interpreter the project supports, so this job catches a
+        # dependency shipping no wheel for it. ci.yml's gpu-tests uses the same
+        # interpreter; its unit-tests matrix covers 3.11 and 3.12 on CPU.
         run: |
           & "C:\actions-runner\python\WPy64-3.13.12.0\python\python.exe" -m venv "$env:RUNNER_TEMP\monai-physio-venv"
           echo "$env:RUNNER_TEMP\monai-physio-venv\Scripts" >> $env:GITHUB_PATH
@@ -101,43 +94,22 @@ jobs:
 
       - name: Install uv and package
         # Invoke via python -m uv so uv targets the active venv interpreter.
-        # The installation guide's sequence: CUDA PyTorch, then torch-scatter
-        # (MeshGraphNet, for --run-physicsnemo and the MeshGraphNet tutorials)
-        # and cuDSS (the Warp flow solvers), then the package with every extra.
+        # The installation guide's sequence: CUDA PyTorch, then cuDSS (the Warp
+        # flow solvers), then the package with every extra. No wheel is built:
+        # MeshGraphNet uses monai-physio's pure-PyTorch scatter.
         #
-        # torch and torchvision both come from the pytorch-cu130 index, so
+        # torch and torchvision both come from the pytorch-cu132 index, so
         # torchvision is not resolved from PyPI against a different CUDA
         # runtime than torch. --index-url (not --index) replaces PyPI for this
         # command and matches the flag used in .readthedocs.yaml.
         #
-        # data.pyg.org publishes no Windows torch-scatter wheel for CUDA 13, so
-        # it is built from source. It compiles against torch and imports it at
-        # build time, but declares neither torch nor setuptools as a build
-        # dependency, so the build runs with isolation disabled and the venv,
-        # with setuptools, wheel and torch already installed, is the build
-        # environment. uv's cache is bypassed for it: a cached build does not
-        # record the torch it was compiled against and would be reused after
-        # the cu130 torch changes.
-        #
         # PowerShell does not abort a multi-line run block when a native command
         # exits non-zero, so each install is checked explicitly. Otherwise a
         # failed prerequisite install is masked by the error it causes later.
-        #
-        # torch's headers require C++20 and CUDA 13's CCCL headers require the
-        # conforming preprocessor; torch-scatter's setup.py adds neither, and
-        # cl.exe reads the CL env var as default flags (see the gpu-tests job
-        # in ci.yml).
         run: |
-          $env:CL = "/std:c++20 /Zc:preprocessor"
           python -m pip install --upgrade pip uv
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -m uv pip install setuptools wheel
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -m uv pip install "torch<2.16" torchvision --index-url https://download.pytorch.org/whl/cu130
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -c "import torch; print(f'build-time torch {torch.__version__} (CUDA {torch.version.cuda})')"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -m uv pip install torch-scatter --no-build-isolation --no-cache
+          python -m uv pip install "torch<2.16" torchvision --index-url https://download.pytorch.org/whl/cu132
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m uv pip install nvidia-cudss-cu13
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -149,8 +121,8 @@ jobs:
       - name: Assert CUDA is accessible
         run: |
           python -c "
-          import sys, torch, torch_scatter
-          print(f'PyTorch {torch.__version__}  |  CUDA toolkit {torch.version.cuda}  |  torch-scatter {torch_scatter.__version__}')
+          import sys, torch
+          print(f'PyTorch {torch.__version__}  |  CUDA toolkit {torch.version.cuda}')
           if not torch.cuda.is_available():
               print('ERROR: torch.cuda.is_available() returned False', file=sys.stderr)
               sys.exit(1)

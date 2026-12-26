@@ -9,7 +9,7 @@ Prerequisites
 
 Before starting, ensure you have:
 
-* An NVIDIA GPU with a driver for CUDA 12.8 or newer. MONAI Physio has no
+* An NVIDIA GPU with a driver for CUDA 13.2 or newer. MONAI Physio has no
   CPU-only mode.
 * An activated virtual environment
 * Disk space for the sample datasets (~10-20 GB for the full set; each dataset
@@ -21,19 +21,16 @@ Install
 Install PyTorch for your GPU first (see the
 `PyTorch selector <https://pytorch.org/get-started/locally/>`_), then the
 optional GPU packages for the features you want, then MONAI Physio. For
-example, with CUDA 12.8 PyTorch 2.11:
+example, with CUDA 13.2 PyTorch:
 
 .. code-block:: bash
 
-   pip install torch==2.11.0 torchvision --index-url https://download.pytorch.org/whl/cu128
-   # AI surrogates (MeshGraphNet): torch-scatter matching that PyTorch
-   pip install torch-scatter --only-binary torch-scatter -f https://data.pyg.org/whl/torch-2.11.0+cu128.html
+   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu132
    # Fluid simulation: cuDSS for that CUDA major version
-   pip install nvidia-cudss-cu12
+   pip install nvidia-cudss-cu13
    pip install monai-physio
 
-See :doc:`installation` for choosing these packages, building
-``torch-scatter`` when no wheel matches your PyTorch, the optional extras, and
+See :doc:`installation` for choosing these packages, the optional extras, and
 source installs.
 
 .. _tutorial_scripts:
@@ -364,7 +361,7 @@ through 12. (Heart Tutorial 7 separately uses DirLab-4DCT, which is
 manual-only; see ``data/DirLab-4DCT/README.md``.) PhysicsNeMo and
 ``torch-geometric`` (for the MeshGraphNet) are base dependencies of
 monai-physio; PhysicsNeMo itself requires Python >= 3.11. The MeshGraphNet
-also needs ``torch-scatter``, installed as above.
+needs no ``torch-scatter``: monai-physio supplies a pure-PyTorch scatter.
 
 Visualizing Results
 ===================

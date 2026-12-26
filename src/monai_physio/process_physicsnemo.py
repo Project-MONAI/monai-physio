@@ -41,7 +41,6 @@ lightweight.
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 from collections import OrderedDict
@@ -163,50 +162,24 @@ class ProcessPhysicsNeMo:
         """Import PhysicsNeMo's ``MeshGraphNet``, reporting install faults clearly.
 
         PhysicsNeMo builds MeshGraphNet on ``torch_scatter``, a compiled extension
-        whose prebuilt wheels are published only for specific
-        ``(torch, CUDA, Python, platform)`` combinations, so it is not a
-        dependency of monai-physio: the user installs the build matching their
-        torch. PhysicsNeMo itself reports a missing ``torch_scatter`` only when
-        the network first runs, and a wheel built against a different torch
-        than the installed one loads as an opaque
-        ``OSError: Could not load this library: ..._scatter_cuda.pyd``, which names
-        neither torch_scatter nor the version mismatch that caused it. Report
-        both here, with a message that does.
+        with no prebuilt wheel for current CUDA versions that monai-physio never
+        builds. Its one use, a sum or mean scatter, is provided by
+        :func:`monai_physio._torch_scatter_compat.install_torch_scatter_compat`
+        in pure PyTorch whenever a real, loadable ``torch_scatter`` is absent; a
+        real one is preferred when present.
 
         Returns:
             The ``physicsnemo.models.meshgraphnet.MeshGraphNet`` class.
 
         Raises:
-            ImportError: ``torch_scatter`` is not installed, PhysicsNeMo or PyTorch
-                Geometric could not be imported, or the installed
-                ``torch_scatter`` binary does not match the installed torch.
+            ImportError: PhysicsNeMo or PyTorch Geometric could not be imported.
         """
-        if importlib.util.find_spec("torch_scatter") is None:
-            raise ImportError(
-                "MeshGraphNet requires torch-scatter built for the installed "
-                "torch. Install it from the PyTorch Geometric wheel index, e.g. "
-                "pip install torch-scatter --only-binary torch-scatter -f "
-                "https://data.pyg.org/whl/torch-<major>.<minor>.0+<cuda>.html, "
-                "or build it as described under 'Building torch-scatter' in "
-                "the installation guide."
-            )
+        from monai_physio._torch_scatter_compat import install_torch_scatter_compat
+
+        install_torch_scatter_compat()
         try:
             import torch_geometric  # noqa: F401 - needed by the graph seams
             from physicsnemo.models.meshgraphnet import MeshGraphNet
-        except OSError as exc:
-            if "scatter" not in str(exc).lower():
-                raise ImportError(
-                    f"Failed to import MeshGraphNet's dependencies: {exc}"
-                ) from exc
-            import torch
-
-            raise ImportError(
-                "torch_scatter failed to load its compiled extension. It was "
-                "built against a different torch than the installed torch "
-                f"{torch.__version__}. Reinstall the torch-scatter build "
-                "matching this torch; see 'Building torch-scatter' in the "
-                "installation guide when no prebuilt wheel exists."
-            ) from exc
         except ModuleNotFoundError as exc:
             raise ImportError(
                 "MeshGraphNet requires PhysicsNeMo and PyTorch Geometric, which "
