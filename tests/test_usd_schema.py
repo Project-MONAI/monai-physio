@@ -102,6 +102,10 @@ def test_a_part_has_its_name_and_its_code(prim: Usd.Prim) -> None:
     write_part(lesion, "bone_lesion")
     assert read_labels(lesion, "class") == ["bone_lesion"]
     assert read_labels(lesion, "snomed_ct") == []
+    assert not lesion.HasAttribute("semantics:labels:snomed_ct")
+    # A prim that becomes an organ without a code does not keep the old one.
+    write_part(prim, "bone_lesion")
+    assert read_labels(prim, "snomed_ct") == []
 
 
 def test_regions_are_subsets_of_the_faces(prim: Usd.Prim) -> None:
@@ -114,3 +118,5 @@ def test_regions_are_subsets_of_the_faces(prim: Usd.Prim) -> None:
     write_regions(mesh, {"wall": np.array([0, 1])})
     regions = read_regions(mesh)
     assert list(regions) == ["wall"] and regions["wall"].tolist() == [0, 1]
+    with pytest.raises(ValueError, match="same prim name"):
+        write_regions(mesh, {"lsa 1": np.array([0]), "lsa-1": np.array([1])})

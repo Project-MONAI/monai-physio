@@ -5,7 +5,8 @@ VTK array ``vtk_point_<name>`` (per point) or ``vtk_cell_<name>`` (per face). Th
 now write ``physio:<name>``, the only name that ``monai-physio-view`` and the
 other readers know. This script writes a copy of a file with the current names. A
 per-face field that shares its name with a per-point one gets the suffix ``_face``,
-as the converters give it. The file that is read is not changed.
+as the converters give it. The copy refers to the same files as the original, also
+from another folder. The file that is read is not changed.
 
 Usage::
 
@@ -15,15 +16,37 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 from pathlib import Path
 
-from pxr import Sdf
+from pxr import Sdf, UsdUtils
 
 from monai_physio.usd_schema import FIELD_PREFIX
 
 POINT = "primvars:vtk_point_"
 CELL = "primvars:vtk_cell_"
+
+
+def keep_references(layer: Sdf.Layer, source: Path, target: Path) -> None:
+    """Make the relative paths of a copied layer lead where they did in *source*."""
+
+    def moved(asset: str) -> str:
+        file = source / asset
+        # A name without "./" that is no file here is found by a search path.
+        if not asset or Path(asset).is_absolute() or "://" in asset:
+            return asset
+        if not asset.startswith(("./", "../")) and not file.exists():
+            return asset
+        file = Path(os.path.abspath(file))
+        # No relative path leads to another Windows drive.
+        if file.drive != target.drive:
+            return file.as_posix()
+        path = Path(os.path.relpath(file, target)).as_posix()
+        return path if path.startswith("../") else f"./{path}"
+
+    if source != target:
+        UsdUtils.ModifyAssetPaths(layer, moved)
 
 
 def rename_fields(usd_file: Path, output_file: Path) -> int:
@@ -39,6 +62,7 @@ def rename_fields(usd_file: Path, output_file: Path) -> int:
         raise FileExistsError(f"Will not overwrite {output_file}")
     shutil.copyfile(usd_file, output_file)
     layer = Sdf.Layer.FindOrOpen(str(output_file))
+    keep_references(layer, usd_file.resolve().parent, output_file.resolve().parent)
     prims: list[Sdf.PrimSpec] = []
 
     def collect(path: Sdf.Path) -> None:

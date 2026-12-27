@@ -248,6 +248,33 @@ class TestSyntheticConversion:
         primvar_names = [p.GetPrimvarName() for p in primvars_api.GetPrimvars()]
         assert "physio:pressure" in primvar_names
 
+    def test_fields_that_share_a_name_are_all_kept(self, tmp_path: Path) -> None:
+        """Each has one name in every frame, also when the clash is in one frame."""
+        meshes = []
+        for frame in range(3):
+            mesh = pv.Plane(i_resolution=2, j_resolution=2).triangulate()
+            mesh.point_data["stress"] = np.full((mesh.n_points, 9), 1.0, np.float32)
+            mesh.point_data["stress_c0"] = np.full(mesh.n_points, 2.0, np.float32)
+            mesh.cell_data["label"] = np.full(mesh.n_cells, 3.0 + frame, np.float32)
+            if frame == 1:
+                mesh.point_data["label"] = np.full(mesh.n_points, 9.0, np.float32)
+            meshes.append(mesh)
+        stage = ConvertVTKToUSD("Plane", meshes).convert(str(tmp_path / "plane.usd"))
+        primvars = UsdGeom.PrimvarsAPI(stage.GetPrimAtPath("/World/Plane/Mesh"))
+        for name, frames, first in (
+            ("stress_c0", 3, 2.0),
+            ("stress_c0_2", 3, (1.0, 1.0, 1.0)),
+            ("stress_c2", 3, (1.0, 1.0, 1.0)),
+            ("label", 1, 9.0),
+            ("label_face", 3, 3.0),
+        ):
+            primvar = primvars.GetPrimvar(f"physio:{name}")
+            samples = primvar.GetTimeSamples()
+            assert len(samples) == frames, name
+            assert primvar.Get(samples[0])[0] == first, name
+        faces = primvars.GetPrimvar("physio:label_face")
+        assert [faces.Get(time)[0] for time in faces.GetTimeSamples()] == [3, 4, 5]
+
     def test_time_series_conversion(self, tmp_path: Path) -> None:
         """Multiple VTP files write point time samples and stage time metadata."""
         files = []

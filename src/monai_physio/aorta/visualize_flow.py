@@ -362,7 +362,9 @@ class AortaVisualizeFlow(MONAIPhysioBase):
             "PhysioFlowDisplayAPI",
             {"mode": "particles", "seeding": "whole lumen"},
         )
-        lumen, regions = self._write_lumen(stage, result)
+        lumen, regions = self._write_lumen(
+            stage, result, self._flow_lumen(result, points_mm, nodes)
+        )
         self._write_run(
             stage,
             result,
@@ -386,8 +388,16 @@ class AortaVisualizeFlow(MONAIPhysioBase):
         """
         raise NotImplementedError
 
-    def _flow_lumen(self, result: Mapping[str, Any]) -> FlowLumen:
-        """Return the lumen surface of a 3D result."""
+    def _flow_lumen(
+        self, result: Mapping[str, Any], points_mm: np.ndarray, nodes: np.ndarray
+    ) -> FlowLumen:
+        """Return the lumen surface of a 3D result.
+
+        Args:
+            result: The result of a workflow's ``process``.
+            points_mm: Points of :meth:`_flow_tetrahedra`.
+            nodes: Row of each of these points in the frames.
+        """
         raise NotImplementedError
 
     @staticmethod
@@ -397,14 +407,14 @@ class AortaVisualizeFlow(MONAIPhysioBase):
         return np.asarray(turned, dtype=np.float32)
 
     def _write_lumen(
-        self, stage: Usd.Stage, result: Mapping[str, Any]
+        self, stage: Usd.Stage, result: Mapping[str, Any], lumen: FlowLumen
     ) -> tuple[UsdGeom.Mesh, np.ndarray]:
         """Add the lumen surface, which is what a viewer draws.
 
         Returns:
             The surface, and the region of each of its triangles.
         """
-        frames, lumen = result["frames"], self._flow_lumen(result)
+        frames = result["frames"]
         faces = np.asarray(lumen.faces, dtype=np.int32)
         names = ["pressure_pa"]
         if lumen.displacement_m is not None:

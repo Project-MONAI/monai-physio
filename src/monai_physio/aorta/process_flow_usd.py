@@ -329,9 +329,15 @@ class AortaProcessFlowUSD(MONAIPhysioBase):
         """Return region name -> its faces: the wall, then the ports in order.
 
         A region that no port of the geometry has is named by its number.
+
+        Raises:
+            ValueError: If :meth:`AortaProcessGeometry.check_port_names` refuses
+                the names of the ports.
         """
         names = {0: self.WALL}
-        for name, port in geometry.get("ports", {}).items():
+        ports = geometry.get("ports", {})
+        AortaProcessGeometry.check_port_names(ports)
+        for name, port in ports.items():
             names[int(port["label_id"])] = name
         for region in np.unique(regions):
             names.setdefault(int(region), f"region_{region}")
@@ -439,21 +445,17 @@ class AortaProcessFlowUSD(MONAIPhysioBase):
                 f"{usd_file} holds a run of {workflow_name}, which cannot be "
                 f"started from a file; {sorted(self.WORKFLOWS)} can"
             )
-        part = stage.GetPrimAtPath(simulation["anatomy"])
+        part = stage.GetPrimAtPath(simulation.get("anatomy", self.PART_PATH))
         conditions = {
             prim.GetName(): read_attributes(prim, "PhysioConditionAPI")
             for prim in Usd.PrimRange(run)
             if prim.HasAttribute(attribute_name("PhysioConditionAPI", "type"))
         }
-        surface = next(
-            (UsdGeom.Mesh(p) for p in part.GetChildren() if p.IsA(UsdGeom.Mesh)), None
-        )
-        inflow = next(c for c in conditions.values() if c["type"] == "flow")
+        inflow = next((c for c in conditions.values() if c["type"] == "flow"), {})
         outlets = {n: c for n, c in conditions.items() if c["type"] == "rcr"}
-        if surface is None or "interval_flow_m3_s" not in inflow or not outlets:
-            raise ValueError(
-                f"{usd_file} lacks the anatomy, the inflow or the outlets of its run"
-            )
+        missing = self._missing(run, part, simulation, inflow, outlets)
+        if missing:
+            raise ValueError(f"{usd_file} lacks {', '.join(missing)} of its run")
         workflow = self.WORKFLOWS[workflow_name](
             self._read_parameters(part, simulation, inflow, outlets),
             log_level=self.log_level,
@@ -463,7 +465,7 @@ class AortaProcessFlowUSD(MONAIPhysioBase):
         for setting in workflow.SETTINGS:
             value = simulation[self.RENAMED_SETTINGS.get(setting, setting)]
             getattr(workflow, f"set_{setting}")(value)
-        geometry = self._read_geometry(part, surface)
+        geometry = self._read_geometry(part)
         inputs: dict[str, Any] = {
             "inflow_m3_s": np.array(inflow["interval_flow_m3_s"]),
             "inflow_interval_s": inflow["interval_s"],
@@ -473,6 +475,60 @@ class AortaProcessFlowUSD(MONAIPhysioBase):
             labels = {name: p["label_id"] for name, p in geometry["ports"].items()}
             inputs["mesh"] = self._read_mesh(run, labels)
         return workflow, inputs
+
+    @staticmethod
+    def _child(prim: Usd.Prim, kind: Any) -> Any:
+        """Return the first child of a prim that is of a schema class, if any."""
+        children = prim.GetChildren() if prim else []
+        return next((kind(child) for child in children if child.IsA(kind)), None)
+
+    def _missing(
+        self,
+        run: Usd.Prim,
+        part: Usd.Prim,
+        simulation: Mapping[str, Any],
+        inflow: Mapping[str, Any],
+        outlets: Mapping[str, Mapping[str, Any]],
+    ) -> list[str]:
+        """Return what :meth:`load_run` needs and a file does not have."""
+        workflow = self.WORKFLOWS[simulation["workflow"]]
+        settings = {self.RENAMED_SETTINGS.get(n, n) for n in workflow.SETTINGS}
+        settings |= {
+            "heart_rate_bpm",
+            "systolic_pressure_mmhg",
+            "diastolic_pressure_mmhg",
+        }
+        blood = (
+            read_attributes(part, "PhysioMaterialAPI", instance="fluid") if part else {}
+        )
+        surface = self._child(part, UsdGeom.Mesh)
+        regions = read_regions(surface) if surface else {}
+        curve = self._child(part, UsdGeom.BasisCurves)
+        model = {
+            "proximal_resistance_pa_s_m3",
+            "distal_resistance_pa_s_m3",
+            "compliance_m3_pa",
+            "initial_pressure_pa",
+        }
+        complete = {
+            "the settings": settings <= set(simulation),
+            "the blood": {"density_kg_m3", "viscosity_pa_s"} <= set(blood),
+            "the surface of the aorta": {"root", "distal"} <= set(regions),
+            "the centerline": curve is not None
+            and all(
+                UsdGeom.PrimvarsAPI(curve).HasPrimvar(f"{FIELD_PREFIX}{name}")
+                for name in ("arc_length_mm", "area_mm2")
+            ),
+            "the inflow": {"interval_flow_m3_s", "interval_s", "smoothing_s"}
+            <= set(inflow),
+            "the outlets": bool(outlets)
+            and set(regions) - {self.WALL, "root"} <= set(outlets)
+            and all(model <= set(outlet) for outlet in outlets.values()),
+            "the mesh": workflow is not AortaWorkflowSimulateFlow3DNS
+            or None
+            not in (self._child(run, UsdGeom.TetMesh), self._child(run, UsdGeom.Mesh)),
+        }
+        return [name for name, there in complete.items() if not there]
 
     @staticmethod
     def _read_parameters(
@@ -514,13 +570,10 @@ class AortaProcessFlowUSD(MONAIPhysioBase):
         )
         return np.stack([x, -z, y], axis=1)
 
-    def _read_geometry(self, part: Usd.Prim, surface: UsdGeom.Mesh) -> dict[str, Any]:
+    def _read_geometry(self, part: Usd.Prim) -> dict[str, Any]:
         """Return the entries of a prepared geometry that the workflows read."""
-        curve = next(
-            UsdGeom.BasisCurves(prim)
-            for prim in part.GetChildren()
-            if prim.IsA(UsdGeom.BasisCurves)
-        )
+        surface = self._child(part, UsdGeom.Mesh)
+        curve = self._child(part, UsdGeom.BasisCurves)
         centerline = pv.lines_from_points(self._points_mm(curve))
         for name in ("arc_length_mm", "area_mm2"):
             centerline.point_data[name] = np.asarray(
@@ -549,10 +602,8 @@ class AortaProcessFlowUSD(MONAIPhysioBase):
             run: Prim of the run.
             labels: Port name -> region of its faces.
         """
-        volume = UsdGeom.TetMesh(
-            next(p for p in run.GetChildren() if p.IsA(UsdGeom.TetMesh))
-        )
-        lumen = UsdGeom.Mesh(next(p for p in run.GetChildren() if p.IsA(UsdGeom.Mesh)))
+        volume = self._child(run, UsdGeom.TetMesh)
+        lumen = self._child(run, UsdGeom.Mesh)
         points_mm = self._points_mm(volume)
         # The points of the lumen are some of the points of the mesh.
         vertices = np.asarray(cKDTree(points_mm).query(self._points_mm(lumen))[1])

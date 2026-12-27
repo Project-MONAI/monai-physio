@@ -59,7 +59,9 @@ class AortaVisualizeFlowLB(AortaVisualizeFlow):
         points_m = np.asarray(lattice["origin_m"]) + lattice["spacing_m"] * nodes[used]
         return points_m * 1e3, tetrahedra.reshape(-1, 4), used
 
-    def _flow_lumen(self, result: Mapping[str, Any]) -> FlowLumen:
+    def _flow_lumen(
+        self, result: Mapping[str, Any], points_mm: np.ndarray, nodes: np.ndarray
+    ) -> FlowLumen:
         """Return the lumen surface that the lattice was made from.
 
         The boundary of the voxels is a staircase. Each point of the surface
@@ -67,7 +69,6 @@ class AortaVisualizeFlowLB(AortaVisualizeFlow):
         undeformed lumen.
         """
         lattice, frames = result["lattice"], result["frames"]
-        points_mm, _, nodes = self._flow_tetrahedra(result)
         surface_mm = np.asarray(lattice["surface_points_mm"], dtype=np.float64)
         return FlowLumen(
             surface_mm,

@@ -310,20 +310,22 @@ class RecordUSD(MONAIPhysioBase):
         surfaces = self._surfaces
         looks = [] if surfaces is None else [mesh.look for mesh in surfaces.meshes]
         per_moment = [look for look in looks if look.range_mode == "current frame"]
-        for look in per_moment:
-            look.range_mode = "all frames"
         times = self.viewer.frame_times()
         Path(path).parent.mkdir(parents=True, exist_ok=True)
-        writer: Any = imageio.get_writer(
-            path, fps=frames_per_second, codec="libx264", macro_block_size=4
-        )
-        with writer:
-            for time_s in times:
-                self.viewer.set_time(float(time_s))
-                writer.append_data(self._render())
-        for look in per_moment:
-            look.range_mode = "current frame"
-        self.viewer.set_time(shown_s)
+        try:
+            for look in per_moment:
+                look.range_mode = "all frames"
+            writer: Any = imageio.get_writer(
+                path, fps=frames_per_second, codec="libx264", macro_block_size=4
+            )
+            with writer:
+                for time_s in times:
+                    self.viewer.set_time(float(time_s))
+                    writer.append_data(self._render())
+        finally:
+            for look in per_moment:
+                look.range_mode = "current frame"
+            self.viewer.set_time(shown_s)
         return {
             "movie": str(path),
             "frames": len(times),

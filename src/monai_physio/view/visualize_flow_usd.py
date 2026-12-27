@@ -110,13 +110,16 @@ class VisualizeFlowUSD(VisualizeBase):
         self._velocity = primvar
         self._velocity_name = primvar.GetPrimvarName().removeprefix(FIELD_PREFIX)
         self._points = UsdGeom.PointBased(self.prim).GetPointsAttr()
-        # The frames of the velocity and of the points, which may differ.
-        # So may those of the tetrahedra, when they change.
         self._corners = UsdGeom.TetMesh(self.prim).GetTetVertexIndicesAttr()
+        #: Fields that can color the cut face.
+        self.cut_fields = self._vertex_fields()
+        # The frames of the fields, of the points and of the tetrahedra, which may
+        # differ.
+        fields = [self._field(name) for name in self.cut_fields]
         samples = sorted(
             {
                 time
-                for sampled in (primvar, self._points, self._corners)
+                for sampled in (primvar, self._points, self._corners, *fields)
                 for time in sampled.GetTimeSamples()
             }
         )
@@ -184,8 +187,6 @@ class VisualizeFlowUSD(VisualizeBase):
         #: Origin and unit normal [m, Z up] of the plane that holds the seeds and
         #: the cut face, or ``None``.
         self.seed_plane: Optional[tuple[float, ...]] = None
-        #: Fields that can color the cut face.
-        self.cut_fields = self._vertex_fields()
         #: Field that colors the face where the plane cuts the mesh; empty for
         #: no face.
         self.cut_face = ""
@@ -258,6 +259,10 @@ class VisualizeFlowUSD(VisualizeBase):
         """The vertex indices of the tetrahedra at a time, as a Warp array."""
         corners = np.asarray(self._corners.Get(time), dtype=np.int32)
         return wp.array(corners.reshape(-1, 4), dtype=wp.int32)
+
+    def _field(self, name: str) -> UsdGeom.Primvar:
+        """The primvar of a field of the mesh."""
+        return UsdGeom.PrimvarsAPI(self.prim).GetPrimvar(f"{FIELD_PREFIX}{name}")
 
     def _vertex_fields(self) -> list[str]:
         """Names of the scalar and 3D vector fields at the vertices of the mesh."""
@@ -415,7 +420,8 @@ class VisualizeFlowUSD(VisualizeBase):
                         for values, scalar in frames
                     ]
                 )
-                low, high = float(shown.min()), float(shown.max())
+                if len(shown):
+                    low, high = float(shown.min()), float(shown.max())
             self._cut_ranges[self.cut_face] = (low, max(high, low + 1e-9))
         return self._cut_ranges[self.cut_face]
 
@@ -531,12 +537,15 @@ class VisualizeFlowUSD(VisualizeBase):
 
     def _cut_values(self, index: int) -> tuple[NDArray[np.float32], bool]:
         """The field of the cut face at a frame as (n, 3) values, and whether it
-        is a scalar, which is in the first column."""
-        primvar = UsdGeom.PrimvarsAPI(self.prim).GetPrimvar(
-            f"{FIELD_PREFIX}{self.cut_face}"
-        )
+        is a scalar, which is in the first column. A field without a value at the
+        frame gives none."""
+        if self.cuts_velocity:
+            return self._frame(index)[1], False
         time = Usd.TimeCode(self.timecodes[index])
-        values = np.asarray(primvar.ComputeFlattened(time), dtype=np.float32)
+        flattened = self._field(self.cut_face).ComputeFlattened(time)
+        if flattened is None:
+            return np.empty((0, 3), np.float32), True
+        values = np.asarray(flattened, dtype=np.float32)
         if values.ndim == 2:
             return values, False
         return np.pad(values[:, None], ((0, 0), (0, 2))), True

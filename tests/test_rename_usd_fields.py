@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -23,13 +24,47 @@ OLD_NAMES = {
 }
 
 
-def test_old_names_become_current_ones(tmp_path: Path) -> None:
-    """Values, time samples and interpolation stay; the source file does too."""
+@pytest.fixture(scope="module")
+def script() -> Any:
+    """The script as a module."""
     spec = importlib.util.spec_from_file_location("rename_usd_fields", SCRIPT)
     assert spec is not None and spec.loader is not None
-    script = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(script)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
+
+def test_a_copy_in_another_folder_refers_to_the_same_files(
+    script: Any, tmp_path: Path
+) -> None:
+    """With or without "./", and from a sublayer; other names stay as they are."""
+    source = tmp_path / "source"
+    source.mkdir()
+    for name in ("case", "part", "base"):
+        stage = Usd.Stage.CreateNew(str(source / f"{name}.usda"))
+        stage.SetDefaultPrim(stage.DefinePrim(f"/{name}", "Xform"))
+        stage.DefinePrim(f"/{name}/of_{name}", "Xform")
+        stage.Save()
+    stage = Usd.Stage.CreateNew(str(source / "run.usda"))
+    world = stage.DefinePrim("/World", "Xform")
+    world.GetReferences().AddReference("./case.usda")
+    world.GetReferences().AddReference("part.usda")
+    note = world.CreateAttribute("note", Sdf.ValueTypeNames.Asset)
+    note.Set(Sdf.AssetPath("OmniPBR.mdl"))
+    stage.GetRootLayer().subLayerPaths.append("./base.usda")
+    stage.Save()
+    for output in (tmp_path / "other" / "run.usda", source / "copy.usda"):
+        output.parent.mkdir(exist_ok=True)
+        assert script.rename_fields(source / "run.usda", output) == 0
+        copy = Usd.Stage.Open(str(output))
+        for path in ("/World/of_case", "/World/of_part", "/base/of_base"):
+            assert copy.GetPrimAtPath(path), f"{output} lost {path}"
+        kept = copy.GetPrimAtPath("/World").GetAttribute("note").Get()
+        assert kept.path == "OmniPBR.mdl"
+
+
+def test_old_names_become_current_ones(script: Any, tmp_path: Path) -> None:
+    """Values, time samples and interpolation stay; the source file does too."""
     meshes = []
     for frame in range(2):
         mesh = pv.Plane(i_resolution=2, j_resolution=2).triangulate()

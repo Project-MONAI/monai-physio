@@ -36,12 +36,13 @@ from __future__ import annotations
 import importlib.util
 import logging
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, Optional, cast
 
 import itk
 import numpy as np
 import pyvista as pv
+from pxr import Tf
 from scipy import ndimage
 from scipy.spatial import cKDTree
 from skimage.graph import MCP_Geometric
@@ -66,6 +67,9 @@ class AortaProcessGeometry(MONAIPhysioBase):
     LUMEN_LABEL = 1
     WALL_LABEL = 2
     FIRST_PORT_LABEL = 10
+
+    #: Names that a USD file gives to the wall and to its elastic support.
+    NOT_PORTS = ("wall", "tether")
 
     #: Thickness of the root and distal plugs, beyond which the vessel is
     #: removed.
@@ -178,8 +182,8 @@ class AortaProcessGeometry(MONAIPhysioBase):
             the wall shell that :meth:`fsi_mesh` meshes.
 
         Raises:
-            ValueError: If two branch names are equal, or one is ``root`` or
-                ``distal``, once lowercased, if *wall_thickness_mm* is below
+            ValueError: If :meth:`check_port_names` refuses the lowercased
+                branch names, if *wall_thickness_mm* is below
                 *spacing_mm*, if the labelmap holds none of
                 *aorta_label_ids*, if the root and distal ends select the
                 same lumen voxel, if the centerline is too short for the two
@@ -190,12 +194,8 @@ class AortaProcessGeometry(MONAIPhysioBase):
         branches = {
             name.lower(): int(label) for name, label in (branch_label_ids or {}).items()
         }
-        reserved = sorted({"root", "distal"} & branches.keys())
-        if reserved or len(branches) != len(branch_label_ids or {}):
-            raise ValueError(
-                f"Branch names {sorted(branch_label_ids or {})} must differ from "
-                "each other and from 'root' and 'distal' once lowercased"
-            )
+        names = [name.lower() for name in branch_label_ids or {}]
+        self.check_port_names(["root", "distal", *names])
         if wall_thickness_mm < spacing_mm:
             raise ValueError(
                 f"wall_thickness_mm {wall_thickness_mm} is below the "
@@ -633,6 +633,26 @@ class AortaProcessGeometry(MONAIPhysioBase):
         if part == 0:
             return float("nan")
         return float((parts == part).sum() * step * step)
+
+    @classmethod
+    def check_port_names(cls, names: Iterable[str]) -> None:
+        """Refuse port names that the prims of a USD file could not tell apart.
+
+        Args:
+            names: Names of all ports.
+
+        Raises:
+            ValueError: If two names are equal, or one is of
+                :attr:`NOT_PORTS`, once written with the letters, digits and
+                underscores that a prim name may have.
+        """
+        names = list(names)
+        prims = [*cls.NOT_PORTS, *(Tf.MakeValidIdentifier(name) for name in names)]
+        if len(set(prims)) != len(prims):
+            raise ValueError(
+                f"Port names {names} must differ from each other and from "
+                f"{cls.NOT_PORTS}, in letters, digits or underscores"
+            )
 
     def measure_ports(
         self,

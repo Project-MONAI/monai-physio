@@ -268,7 +268,8 @@ def write_part(prim: Usd.Prim, organ_name: str, label_id: Optional[int] = None) 
     """
     write_labels(prim, ORGAN_NAMES, [organ_name])
     codes = snomed_ct_codes(organ_name)
-    if codes:
+    # An empty list replaces the codes of the organ that the prim was before.
+    if codes or read_labels(prim, SNOMED_CT):
         write_labels(prim, SNOMED_CT, codes)
     if label_id is not None:
         write_attributes(prim, "PhysioAnatomyAPI", {"label_id": label_id})
@@ -285,8 +286,13 @@ def write_regions(
     Args:
         mesh: The surface.
         faces: Region name -> indices of its faces. No face is in two regions.
+
+    Raises:
+        ValueError: If two names give the same prim name.
     """
     regions = {Tf.MakeValidIdentifier(name): index for name, index in faces.items()}
+    if len(regions) != len(faces):
+        raise ValueError(f"Two of the regions {list(faces)} have the same prim name")
     for name, index in regions.items():
         UsdGeom.Subset.CreateGeomSubset(
             mesh,

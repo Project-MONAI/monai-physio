@@ -159,6 +159,29 @@ def test_a_picture_at_a_given_time_and_a_movie(flow_file: Path, tmp_path: Path) 
         assert reader.count_frames() == 4
 
 
+def test_a_movie_that_fails_leaves_the_view_as_it_was(
+    flow_file: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("imageio_ffmpeg")
+    with RecordUSD(flow_file, size=(400, 300)) as record:
+        record.show_field("pressure_pa")
+        record.viewer.set_time(0.25)
+        (surfaces,) = (x for x in record.viewer.layers if isinstance(x, VisualizeUSD))
+        moment = surfaces.display_limits()
+        render = record._render
+
+        def fail_at_the_last() -> Any:
+            if record.viewer.time_s > 0.7:
+                raise RuntimeError("lost the GPU")
+            return render()
+
+        monkeypatch.setattr(record, "_render", fail_at_the_last)
+        with pytest.raises(RuntimeError, match="lost the GPU"):
+            record.record_movie(tmp_path / "beat.mp4")
+        assert record.viewer.time_s == pytest.approx(0.25)
+        assert surfaces.display_limits() == moment
+
+
 def test_a_picture_is_of_the_time_that_is_set(flow_file: Path, tmp_path: Path) -> None:
     """Also when the file asks the viewer to play."""
     path = tmp_path / "play.usd"

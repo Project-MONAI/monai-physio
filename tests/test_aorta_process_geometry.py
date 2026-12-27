@@ -214,9 +214,16 @@ def test_prepare_matches_the_arch_baselines(
 
 
 def test_prepare_rejects_reserved_or_duplicate_branch_names() -> None:
-    """Branch names are port names, so they may not clash once lowercased."""
+    """Branch names are port names and prim names, so they may not clash as those."""
     tools = AortaProcessGeometry()
-    for names in ({"Root": BRANCH}, {"DISTAL": BRANCH}, {"BCT": 9, "bct": 10}):
+    for names in (
+        {"Root": BRANCH},
+        {"DISTAL": BRANCH},
+        {"BCT": 9, "bct": 10},
+        {"Wall": BRANCH},
+        {"tether": BRANCH},
+        {"LSA 1": 9, "LSA-1": 10},
+    ):
         with pytest.raises(ValueError, match="must differ"):
             tools.prepare(arch_labelmap(), (AORTA,), names, spacing_mm=1.0)
 

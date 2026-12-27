@@ -219,7 +219,48 @@ def test_a_file_that_cannot_run_says_why(
         tools.load_run(path)
     path = str(tmp_path / "bare.usd")
     visualize.save_flow_usd_1d({**result, "inflow": {}}, path)
-    with pytest.raises(
-        ValueError, match="lacks the anatomy, the inflow or the outlets"
-    ):
+    with pytest.raises(ValueError, match="lacks the inflow of its run"):
         tools.load_run(path)
+
+
+@pytest.mark.parametrize(
+    ("removed", "missing"),
+    [
+        ("/World/aorta", "the blood, the surface of the aorta, the centerline"),
+        ("/World/aorta/Centerline", "the centerline"),
+        ("/World/aorta/Surface/distal", "the surface of the aorta"),
+        ("/World/aorta_flow/Conditions", "the inflow, the outlets"),
+        ("/World/aorta_flow/Conditions/root", "the inflow"),
+        ("/World/aorta_flow/Conditions/bct", "the outlets"),
+        ("/World/aorta_flow.physio:simulation:dt_s", "the settings"),
+        ("/World/aorta_flow.physio:simulation:heart_rate_bpm", "the settings"),
+    ],
+)
+def test_a_file_that_lost_a_part_says_which(
+    removed: str, missing: str, geometry: dict[str, Any], tmp_path: Path
+) -> None:
+    path = str(tmp_path / "aorta_flow.usd")
+    AortaVisualizeFlowNS().save_flow_usd_1d(simulate(geometry), path)
+    stage = Usd.Stage.Open(path)
+    target = Sdf.Path(removed)
+    if target.IsPropertyPath():
+        assert stage.GetPrimAtPath(target.GetPrimPath()).RemoveProperty(target.name)
+    else:
+        assert stage.RemovePrim(target)
+    stage.Save()
+    with pytest.raises(ValueError, match=f"lacks {missing} of its run"):
+        AortaProcessFlowUSD().load_run(path)
+
+
+def test_ports_that_a_file_cannot_tell_apart_are_refused(
+    geometry: dict[str, Any], tmp_path: Path
+) -> None:
+    """Else a port would take the place of the wall, or of another port."""
+    ports = dict(geometry["ports"])
+    ports["wall"] = ports.pop("bct")
+    with pytest.raises(ValueError, match="must differ"):
+        AortaProcessFlowUSD().save_case(
+            {**geometry, "ports": ports},
+            AortaFlowParameters(),
+            str(tmp_path / "case.usd"),
+        )

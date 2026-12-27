@@ -149,17 +149,19 @@ class AortaVisualizeFlowNS(AortaVisualizeFlow):
         # The vertices are the first P2 nodes.
         return points_mm, tetrahedra, np.arange(len(points_mm))
 
-    def _flow_lumen(self, result: Mapping[str, Any]) -> FlowLumen:
+    def _flow_lumen(
+        self, result: Mapping[str, Any], points_mm: np.ndarray, nodes: np.ndarray
+    ) -> FlowLumen:
         """Return the boundary of the lumen mesh."""
         mesh, frames = result["mesh"], result["frames"]
         vertices, faces = np.unique(
             np.asarray(mesh["boundary_faces"], dtype=np.int64), return_inverse=True
         )
         return FlowLumen(
-            np.asarray(mesh["points_mm"], dtype=np.float64)[vertices],
+            points_mm[vertices],
             faces.reshape(-1, 3),
             mesh["boundary_regions"],
-            vertices,
+            nodes[vertices],
             np.asarray(frames["displacement_m"])[:, vertices]
             if "displacement_m" in frames
             else None,

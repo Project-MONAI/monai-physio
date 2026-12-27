@@ -698,6 +698,47 @@ def test_a_file_without_flow_shows_the_surfaces_in_their_own_opacity(
         viewer.close()
 
 
+def test_the_cut_face_shows_the_speed_of_a_scaled_mesh(tmp_path: Path) -> None:
+    """The face and the tracers show the same speed, on the same range."""
+    path = write_flow_stage(tmp_path / "flow.usda")
+    stage = Usd.Stage.Open(str(path))
+    UsdGeom.Xformable(stage.GetPrimAtPath(PRIM)).AddScaleOp().Set((2.0, 2.0, 2.0))
+    stage.GetRootLayer().Save()
+    flow = VisualizeFlowUSD(path)
+    flow.set_mode("none")
+    flow.set_cut_face("velocity_m_s")
+    flow.set_seed_plane(np.array([1.0, 0.2, 0.2]), np.array([1.0, 0.0, 0.0]))
+    flow.set_time(1)
+    assert flow.cut_limits() == pytest.approx((0.0, 2.0))
+    np.testing.assert_allclose(_draw(flow)[f"{NAME}/cut"]["scalars"], 1.0, atol=1e-5)
+
+
+def test_the_clock_has_the_frames_of_the_cut_fields(tmp_path: Path) -> None:
+    """A pressure between two frames of the velocity, and one without values."""
+    path = write_flow_stage(tmp_path / "flow.usda")
+    stage = Usd.Stage.Open(str(path))
+    primvars = UsdGeom.PrimvarsAPI(stage.GetPrimAtPath(PRIM))
+    pressure, _ = (
+        primvars.CreatePrimvar(
+            f"physio:{name}", Sdf.ValueTypeNames.FloatArray, UsdGeom.Tokens.vertex
+        )
+        for name in ("pressure_pa", "empty")
+    )
+    for code, value in ((0.0, 0.0), (0.5, 30.0), (1.0, 10.0)):
+        pressure.Set(Vt.FloatArray([value] * 8), Usd.TimeCode(code))
+    stage.GetRootLayer().Save()
+    flow = VisualizeFlowUSD(path)
+    np.testing.assert_allclose(flow.times, [0.0, 0.05, 0.1])
+    flow.set_mode("none")
+    flow.set_seed_plane(np.array([0.5, 0.1, 0.1]), np.array([1.0, 0.0, 0.0]))
+    flow.set_cut_face("pressure_pa")
+    assert flow.cut_limits() == pytest.approx((0.0, 30.0))
+    flow.set_time(1)
+    np.testing.assert_allclose(_draw(flow)[f"{NAME}/cut"]["scalars"], 1.0, atol=1e-6)
+    flow.set_cut_face("empty")
+    assert len(_draw(flow)[f"{NAME}/cut"]["points"]) == 0 and not flow.cut_drawn
+
+
 def test_only_scalars_and_3d_vectors_color_the_cut_face(tmp_path: Path) -> None:
     path = write_flow_stage(tmp_path / "flow.usda")
     stage = Usd.Stage.Open(str(path))

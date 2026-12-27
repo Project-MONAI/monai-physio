@@ -116,7 +116,8 @@ Geometry and fields
 Tensors are three ``float3[]`` primvars ending in ``_c0``, ``_c1`` and ``_c2``.
 Every exporter uses this prefix, also for the arrays of a converted VTK file, whose
 names it keeps. A per-face field that shares its name with a per-point one on the
-same prim ends in ``_face``.
+same prim ends in ``_face``. Any other field whose name is taken, such as the part
+of a tensor, ends in ``_2``. A field has one name in all frames.
 ``PhysioFieldAPI`` is applied once per field and describes it:
 
 .. list-table::

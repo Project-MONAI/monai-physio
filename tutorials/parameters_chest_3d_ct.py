@@ -203,11 +203,15 @@ class ParametersChest3DCT(ParametersBase):
         path = directory / "case.usd"
         if not path.exists():
             directory.mkdir(parents=True, exist_ok=True)
+            # A case without its CT, from a run that stopped, is not taken for one.
+            partial = directory / "case.partial.usd"
+            partial.unlink(missing_ok=True)
             AortaProcessFlowUSD().save_case(
-                result["geometry"], result["flow_parameters"], str(path)
+                result["geometry"], result["flow_parameters"], str(partial)
             )
             coronal_mm = result["geometry"]["surface"].bounds[3]
-            self.add_chest_ct(str(path), coronal_mm, test_mode)
+            self.add_chest_ct(str(partial), coronal_mm, test_mode)
+            partial.replace(path)
         return str(path)
 
     # ---- Tutorial 13 output -------------------------------------------------

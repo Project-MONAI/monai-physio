@@ -170,6 +170,37 @@ def test_details_that_are_not_utf_8_are_written(
     assert written["series_description"] == expected
 
 
+def test_text_that_is_decoded_already_is_kept() -> None:
+    """An image made in Python has text, whatever its character set says."""
+    image = _image(_voxels())
+    metadata = image.GetMetaDataDictionary()
+    metadata["0008|0005"] = "ISO_IR 100"
+    metadata["0008|103e"] = "SCHÄDEL"
+    details = ConvertImageToUSD._image_details(image)
+    assert details["series_description"] == "SCHÄDEL"
+
+
+def test_an_image_in_a_moved_scene_stays_in_its_place(tmp_path: Path) -> None:
+    """The transform of /World is not applied to the image as well."""
+    image = _image(_voxels(), _oblique())
+    path = tmp_path / "scene.usd"
+    stage = Usd.Stage.CreateNew(str(path))
+    UsdGeom.SetStageMetersPerUnit(stage, 1.0)
+    UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.y)
+    world = UsdGeom.Xform.Define(stage, "/World")
+    world.AddTranslateOp().Set(Gf.Vec3d(1.0, 2.0, 3.0))
+    world.AddRotateXOp().Set(30.0)
+    stage.Save()
+    ConvertImageToUSD("ct", [image]).add_to_usd(path)
+    alone = ConvertImageToUSD("ct", [image]).add_to_usd(tmp_path / "alone.usd")
+    stages = [Usd.Stage.Open(str(file)) for file in (path, alone)]
+    moved, expected = (
+        np.array(UsdGeom.XformCache().GetLocalToWorldTransform(s.GetPrimAtPath(PRIM)))
+        for s in stages
+    )
+    np.testing.assert_allclose(moved, expected, atol=1e-12)
+
+
 def test_gating_details_are_those_of_each_phase(tmp_path: Path) -> None:
     images = []
     for index in range(3):
