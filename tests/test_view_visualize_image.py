@@ -257,7 +257,7 @@ def test_frames_are_read_when_first_shown_and_dropped_when_too_many(
 
     voxels = [_voxels() for _ in range(3)]
     monkeypatch.setattr(VisualizeImage, "_KEPT_BYTES", 2 * voxels[0].nbytes)
-    image = VisualizeImage(_Lazy(voxels), np.eye(4), np.arange(3.0))
+    image = VisualizeImage(_Lazy(voxels), np.eye(4), np.arange(3, dtype=np.float64))
     read.clear()
     for index in (0, 1, 0, 2, 0, 1):
         image.set_time(index)

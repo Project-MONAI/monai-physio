@@ -359,7 +359,7 @@ class _TubePoints:
             widths = np.repeat(widths, counts)
         radii = 0.5 * np.broadcast_to(widths, len(centers))
         angles = 2.0 * np.pi * np.arange(self.SIDES) / self.SIDES
-        rings = []
+        rings: list[NDArray[np.float64]] = []
         start = 0
         for count in counts:
             curve = centers[start : start + count]
