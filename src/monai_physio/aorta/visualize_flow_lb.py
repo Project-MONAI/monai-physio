@@ -1,85 +1,78 @@
-"""Files of the lattice-Boltzmann (LB) aortic blood-flow results.
+"""The OpenUSD file of a lattice-Boltzmann (LB) aortic blood-flow result.
 
-:class:`AortaVisualizeFlowLB` writes the result layout of
-:class:`AortaWorkflowSimulateFlow3DLB` (fields at the fluid lattice nodes,
-read by :class:`monai_physio.view.VisualizeFlowFieldsLB`), besides the plots and
-series of :class:`AortaVisualizeFlow`.
+:class:`AortaVisualizeFlowLB` gives :class:`AortaVisualizeFlow` the domain of
+:class:`AortaWorkflowSimulateFlow3DLB` and :class:`AortaWorkflowSimulateFlowFSILB`,
+the voxels between the fluid lattice nodes.
 """
 
 from __future__ import annotations
 
-import os
 from collections.abc import Mapping
 from typing import Any
 
 import numpy as np
 
-from .visualize_flow import AortaVisualizeFlow
+from .visualize_flow import AortaVisualizeFlow, FlowLumen
 
 
 class AortaVisualizeFlowLB(AortaVisualizeFlow):
     """Write the 3D results of the lattice-Boltzmann aorta flow workflows."""
 
-    # Frames of the moving-wall workflow only; removed when absent.
-    MOVING_WALL_FIELDS = ("fluid_nodes", "wall_displacement_m")
+    SOLVER = "lattice_boltzmann"
+    #: The six tetrahedra around the diagonal of a voxel, as corners
+    #: ``i + 2 j + 4 k`` for the corner at grid offset (i, j, k). Neighboring
+    #: voxels split the face they share along the same diagonal.
+    VOXEL_TETRAHEDRA = np.array(
+        [
+            [0, 1, 3, 7],
+            [0, 3, 2, 7],
+            [0, 2, 6, 7],
+            [0, 6, 4, 7],
+            [0, 4, 5, 7],
+            [0, 5, 1, 7],
+        ]
+    )
 
-    def save_results_3d(
-        self, result: Mapping[str, Any], output_directory: str
-    ) -> dict[str, str]:
-        """Write the fields for :class:`VisualizeFlowFieldsLB` and the series.
+    def _flow_tetrahedra(
+        self, result: Mapping[str, Any]
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Return the fluid voxels, each split into six tetrahedra.
 
-        Files written to *output_directory* (created if absent):
-
-        - ``lattice.npz`` - ``origin_m``, ``spacing_m`` and the grid indices
-          ``nodes`` of the fluid nodes, and the lumen surface
-          ``surface_points_m``, ``surface_faces`` and ``surface_regions``.
-        - ``time.npz`` - the frames' ``frame_times_s`` and
-          ``frame_inlet_flow_m3_s``.
-        - ``<field>.npy`` - every other array of ``result["frames"]``:
-          ``velocity_m_s.npy`` and ``pressure_pa.npy`` at the fluid nodes,
-          and for a moving wall ``fluid_nodes.npy`` and
-          ``wall_displacement_m.npy`` (removed when the result has none).
-        - ``steps.npz``, ``run.json`` and ``summary.json`` of
-          :meth:`save_series`.
-
-        Args:
-            result: The result of
-                :meth:`AortaWorkflowSimulateFlow3DLB.process`.
-            output_directory: Directory to write into.
-
-        Returns:
-            File kind -> path of the saved file: ``"lattice"``, ``"time"``,
-            each field's key, ``"steps"``, ``"run"`` and ``"summary"``.
+        A voxel is fluid when its eight corners are fluid nodes in every frame.
+        Nodes of no fluid voxel are left out. The fields keep their values at
+        the nodes; between them they are linear in each tetrahedron.
         """
-        os.makedirs(output_directory, exist_ok=True)
-        frames = result["frames"]
-        fields = [key for key in frames if key not in ("times_s", "inlet_flow_m3_s")]
-        paths = {
-            "lattice": os.path.join(output_directory, "lattice.npz"),
-            "time": os.path.join(output_directory, "time.npz"),
-            **{key: os.path.join(output_directory, f"{key}.npy") for key in fields},
-        }
-        lattice = result["lattice"]
-        np.savez_compressed(
-            paths["lattice"],
-            origin_m=np.asarray(lattice["origin_m"]),
-            spacing_m=lattice["spacing_m"],
-            nodes=np.asarray(lattice["nodes"]),
-            surface_points_m=np.asarray(lattice["surface_points_mm"]) * 1e-3,
-            surface_faces=lattice["surface_faces"],
-            surface_regions=lattice["surface_regions"],
+        lattice, frames = result["lattice"], result["frames"]
+        nodes = np.asarray(lattice["nodes"], dtype=np.int64)
+        index = np.full(nodes.max(axis=0) + 2, -1, dtype=np.int64)
+        index[tuple(nodes.T)] = np.arange(len(nodes))
+        if "fluid_nodes" in frames:
+            always = np.asarray(frames["fluid_nodes"]).all(axis=0)
+            index[tuple(nodes[~always].T)] = -1
+        offsets = np.arange(8)[:, None] >> np.arange(3) & 1
+        corners = nodes[:, None, :] + offsets
+        voxels = index[corners[..., 0], corners[..., 1], corners[..., 2]]
+        voxels = voxels[(voxels >= 0).all(axis=1)]
+        used, tetrahedra = np.unique(
+            voxels[:, self.VOXEL_TETRAHEDRA], return_inverse=True
         )
-        np.savez_compressed(
-            paths["time"],
-            frame_times_s=np.asarray(frames["times_s"]),
-            frame_inlet_flow_m3_s=np.asarray(frames["inlet_flow_m3_s"]),
+        points_m = np.asarray(lattice["origin_m"]) + lattice["spacing_m"] * nodes[used]
+        return points_m * 1e3, tetrahedra.reshape(-1, 4), used
+
+    def _flow_lumen(self, result: Mapping[str, Any]) -> FlowLumen:
+        """Return the lumen surface that the lattice was made from.
+
+        The boundary of the voxels is a staircase. Each point of the surface
+        has the pressure of the node of the tetrahedra nearest to it in the
+        undeformed lumen.
+        """
+        lattice, frames = result["lattice"], result["frames"]
+        points_mm, _, nodes = self._flow_tetrahedra(result)
+        surface_mm = np.asarray(lattice["surface_points_mm"], dtype=np.float64)
+        return FlowLumen(
+            surface_mm,
+            lattice["surface_faces"],
+            lattice["surface_regions"],
+            nodes[self._nearest_rows(points_mm, surface_mm)],
+            frames.get("wall_displacement_m"),
         )
-        for key in fields:
-            np.save(paths[key], np.asarray(frames[key]))
-        # A rigid result must not inherit a moving-wall result's fields.
-        for key in self.MOVING_WALL_FIELDS:
-            stale = os.path.join(output_directory, f"{key}.npy")
-            if key not in fields and os.path.exists(stale):
-                os.remove(stale)
-        paths.update(self.save_series(result, output_directory))
-        return paths

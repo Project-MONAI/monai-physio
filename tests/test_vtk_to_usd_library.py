@@ -246,7 +246,7 @@ class TestSyntheticConversion:
         mesh_prim = stage.GetPrimAtPath("/World/Plane/Mesh")
         primvars_api = UsdGeom.PrimvarsAPI(mesh_prim)
         primvar_names = [p.GetPrimvarName() for p in primvars_api.GetPrimvars()]
-        assert "vtk_point_pressure" in primvar_names
+        assert "physio:pressure" in primvar_names
 
     def test_time_series_conversion(self, tmp_path: Path) -> None:
         """Multiple VTP files write point time samples and stage time metadata."""

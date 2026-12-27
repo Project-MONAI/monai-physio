@@ -157,7 +157,8 @@ class AortaWorkflowSimulateFlow3DBase(AortaWorkflowSimulateFlowBase):
         :meth:`_build_stepper`.
 
         Returns:
-            ``dict`` with ``'geometry'``, ``'flow_parameters'``, the domain
+            ``dict`` with the entries of every workflow (see
+            :mod:`.workflow_simulate_flow_base`), the domain
             under :attr:`DOMAIN_KEY`, ``'series'``, ``'frames'``, ``'run'``
             and ``'summary'``; see the subclasses' ``process``.
         """
@@ -227,6 +228,10 @@ class AortaWorkflowSimulateFlow3DBase(AortaWorkflowSimulateFlowBase):
         result: dict[str, Any] = {
             "geometry": geometry,
             "flow_parameters": flow_parameters,
+            "beat_start_s": start_s,
+            **self._provenance(
+                inflow_series, inflow_interval_s, flow_parameters, outlets
+            ),
             self.DOMAIN_KEY: domain,
             "series": series,
             "frames": frames,

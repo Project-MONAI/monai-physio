@@ -50,7 +50,7 @@ class _Recorder:
             **how,
         }
 
-    log_lines = log_arrows = log_mesh
+    log_lines = log_arrows = log_image = log_mesh
 
 
 class _Overlay(_Imgui):

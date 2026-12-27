@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from monai_physio import AnatomyGroup, AnatomyTaxonomy
+from monai_physio import TISSUES, AnatomyGroup, AnatomyTaxonomy
 
 
 def test_add_organ_creates_group_lazily() -> None:
@@ -120,6 +120,45 @@ def test_label_id_finds_one_organ_and_rejects_absent_or_ambiguous() -> None:
         tax.label_id("aorta")
     with pytest.raises(ValueError, match=r"labels \[20, 21\]"):
         tax.label_id("duplicate")
+
+
+def test_tissue_properties_have_a_unit_a_range_and_a_source() -> None:
+    """Only the external support of the aorta has a default without a source."""
+    units = ("_kg_m3", "_pa_s", "_pa", "_pa_m", "_mm", "_ratio")
+    unsourced = []
+    for name, tissue in TISSUES.items():
+        assert tissue.name == name
+        for property_name, item in tissue.properties.items():
+            assert property_name.endswith(units)
+            assert item.low <= item.value <= item.high
+            assert item.source or item.range_source
+            if item.source is None:
+                unsourced.append((name, property_name))
+    assert unsourced == [("aortic_wall", "tether_stiffness_pa_m")]
+
+
+def test_tissues_for_label() -> None:
+    """Organs name their tissues; unknown ones and cartilage have none."""
+    from monai_physio import SegmentChestTotalSegmentator, SegmentHeartSimpleware
+
+    chest = SegmentChestTotalSegmentator().taxonomy
+    expected = {
+        "aorta": ["blood", "aortic_wall"],
+        "superior_vena_cava": ["blood", "vessel_wall"],
+        "lung_upper_lobe_left": ["lung"],
+        "lung_airways": [],
+        "vertebrae_L3": ["cortical_bone", "trabecular_bone"],
+        "costal_cartilages": [],
+        "gluteus_maximus_left": ["skeletal_muscle"],
+        "liver": ["liver"],
+        "spleen": [],
+        "not_an_organ": [],
+    }
+    for label_name, tissues in expected.items():
+        assert [t.name for t in chest.tissues_for_label(label_name)] == tissues
+    heart = SegmentHeartSimpleware().taxonomy
+    assert [t.name for t in heart.tissues_for_label("left_ventricle")] == ["blood"]
+    assert [t.name for t in heart.tissues_for_label("myocardium")] == ["myocardium"]
 
 
 def test_anatomy_group_dataclass_default_organs() -> None:

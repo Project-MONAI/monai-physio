@@ -3,7 +3,8 @@
 :class:`VisualizeUSD` reads a stage with usd-core and never writes to it. Its
 time axis is the union of the time samples of the meshes' points; each frame
 sends the surface meshes and the surfaces of the tetrahedral meshes, in world
-space and metres, to a viewer.
+space and metres, to a viewer. Linear curves (``UsdGeom.BasisCurves``), such as
+the centerline of a 1D flow, are drawn as tubes with the widths of the file.
 
 By default a surface has its USD color: the first ``displayColor`` value, else
 the base color of the bound material; opacity is the first ``displayOpacity``
@@ -29,7 +30,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, ClassVar, Optional
+from typing import Any, ClassVar, Optional, Union
 
 import numpy as np
 import warp as wp
@@ -37,6 +38,7 @@ from matplotlib import colormaps
 from numpy.typing import NDArray
 from pxr import Gf, Usd, UsdGeom, UsdShade
 
+from ..usd_schema import FIELD_PREFIX, read_attributes
 from .process_surface_fields import ProcessSurfaceFields
 from .visualize_base import (
     Camera,
@@ -108,8 +110,6 @@ class _Mesh:
         **{name: (name, 1.0) for name in ProcessSurfaceFields.STRAINS},
         CURVATURE: ("mean curvature (1/mm)", 1e-3),
     }
-    #: Prefixes the VTK-to-USD exporter adds to point and cell array names.
-    PREFIXES = ("vtk_point_", "vtk_cell_")
     #: Primvars that are appearance or VTK bookkeeping, not values to show: the
     #: texture coordinates ``st``, and names that contain one of the others.
     SKIPPED = ("displayColor", "displayOpacity", "vtkOriginal")
@@ -127,7 +127,7 @@ class _Mesh:
         self.prim = prim
         self.name = str(prim.GetPath())
         gprim = UsdGeom.PointBased(prim)
-        self.points = gprim.GetPointsAttr()
+        self.points = self._points()
         #: Flat triangle indices, and the face each triangle came from
         #: (``None`` for the surface of tetrahedra, which has no face values).
         #: Both are empty at a time at which the mesh has no points. The
@@ -138,19 +138,7 @@ class _Mesh:
         self._topology_time: Optional[Usd.TimeCode] = None
         #: The attributes that hold the faces of a polygon mesh, or the
         #: tetrahedra and their surface.
-        self.topology: tuple[Usd.Attribute, ...]
-        if prim.IsA(UsdGeom.TetMesh):
-            tetrahedra = UsdGeom.TetMesh(prim)
-            self.topology = (
-                tetrahedra.GetTetVertexIndicesAttr(),
-                tetrahedra.GetSurfaceFaceVertexIndicesAttr(),
-            )
-        else:
-            mesh = UsdGeom.Mesh(prim)
-            self.topology = (
-                mesh.GetFaceVertexCountsAttr(),
-                mesh.GetFaceVertexIndicesAttr(),
-            )
+        self.topology = self._topology()
         start = self._first_drawn()
         #: Whether the faces or the number of points change over time. Such a
         #: mesh has no point that stays the same from frame to frame, so it
@@ -194,6 +182,32 @@ class _Mesh:
         #: Per-face drawing arrays last sent, to hide that object again.
         self.face_arrays: Optional[tuple[wp.array, wp.array]] = None
 
+    def _points(self) -> Union[Usd.Attribute, _TubePoints]:
+        """The points of the drawn surface over time."""
+        return UsdGeom.PointBased(self.prim).GetPointsAttr()
+
+    def _topology(self) -> tuple[Usd.Attribute, ...]:
+        """See :attr:`topology`."""
+        if self.prim.IsA(UsdGeom.TetMesh):
+            tetrahedra = UsdGeom.TetMesh(self.prim)
+            return (
+                tetrahedra.GetTetVertexIndicesAttr(),
+                tetrahedra.GetSurfaceFaceVertexIndicesAttr(),
+            )
+        mesh = UsdGeom.Mesh(self.prim)
+        return (mesh.GetFaceVertexCountsAttr(), mesh.GetFaceVertexIndicesAttr())
+
+    def _read_triangles(self, time: Usd.TimeCode) -> None:
+        """Set :attr:`triangles` and :attr:`faces` to those of a time."""
+        if self.prim.IsA(UsdGeom.TetMesh):
+            self.triangles = _tetrahedra_surface(UsdGeom.TetMesh(self.prim), time)
+            return
+        counts = np.asarray(self.topology[0].Get(time), dtype=np.int64)
+        self.face_count = len(counts)
+        self.triangles, self.faces = _triangulate(
+            counts, np.asarray(self.topology[1].Get(time), dtype=np.int32)
+        )
+
     @staticmethod
     def _changes(attribute: Usd.Attribute) -> bool:
         """Whether an array attribute has different values at different times."""
@@ -227,14 +241,7 @@ class _Mesh:
         if time == self._topology_time:
             return
         self._topology_time = time
-        if self.prim.IsA(UsdGeom.TetMesh):
-            self.triangles = _tetrahedra_surface(UsdGeom.TetMesh(self.prim), time)
-        else:
-            counts = np.asarray(self.topology[0].Get(time), dtype=np.int64)
-            self.face_count = len(counts)
-            self.triangles, self.faces = _triangulate(
-                counts, np.asarray(self.topology[1].Get(time), dtype=np.int32)
-            )
+        self._read_triangles(time)
         if not len(self.points.Get(time)):
             self.triangles = self.triangles[:0]
             self.faces = None if self.faces is None else self.faces[:0]
@@ -275,8 +282,20 @@ class _Mesh:
                     return (float(value[0]), float(value[1]), float(value[2]))
         return None
 
+    def _value_counts(self, time: Usd.TimeCode) -> dict[str, int]:
+        """The number of values of a primvar, by its interpolation."""
+        return {
+            UsdGeom.Tokens.vertex: self.point_count,
+            UsdGeom.Tokens.varying: self.point_count,
+            UsdGeom.Tokens.uniform: self.face_count,
+        }
+
+    def described(self, field: str) -> dict[str, Any]:
+        """What the file says about a field; see ``PhysioFieldAPI``."""
+        return read_attributes(self.prim, "PhysioFieldAPI", instance=field)
+
     def _find_fields(self, time: Usd.TimeCode) -> dict[str, _Field]:
-        """Numeric per-point and per-face primvars, by name without the VTK prefix.
+        """Numeric per-point and per-face primvars, by name without the prefix.
 
         They are recognized by their number of values at ``time``.
 
@@ -286,11 +305,7 @@ class _Mesh:
         per-point primvars only.
         """
         self.point_count = len(self.points.Get(time))
-        counts = {
-            UsdGeom.Tokens.vertex: self.point_count,
-            UsdGeom.Tokens.varying: self.point_count,
-            UsdGeom.Tokens.uniform: self.face_count,
-        }
+        counts = self._value_counts(time)
         fields: dict[str, _Field] = {}
         primvars = UsdGeom.PrimvarsAPI(self.prim).GetPrimvars()
         # Per-point first, so they win a name shared with a per-face primvar.
@@ -308,8 +323,7 @@ class _Mesh:
             array: NDArray[Any] = np.asarray([] if value is None else value)
             if array.dtype.kind not in "fiu" or array.ndim > 2 or len(array) != count:
                 continue
-            for prefix in self.PREFIXES:
-                name = name.removeprefix(prefix)
+            name = name.removeprefix(FIELD_PREFIX)
             per_face = primvar.GetInterpolation() == UsdGeom.Tokens.uniform
             fields.setdefault(name, _Field(primvar, None, per_face))
             if array.ndim == 2 and array.shape[1] == 3:
@@ -318,6 +332,120 @@ class _Mesh:
                         f"{name} {axis}", _Field(primvar, column, per_face)
                     )
         return fields
+
+
+class _TubePoints:
+    """The points of tubes around linear curves, read like a points attribute."""
+
+    #: Points around a tube.
+    SIDES = 16
+
+    def __init__(self, curves: UsdGeom.BasisCurves) -> None:
+        self._curves = curves
+        self._sampled = (curves.GetPointsAttr(), curves.GetWidthsAttr())
+
+    def GetTimeSamples(self) -> list[float]:
+        """The times at which the points or the widths are given."""
+        return sorted({t for a in self._sampled for t in a.GetTimeSamples()})
+
+    def Get(self, time: Usd.TimeCode) -> NDArray[np.float32]:
+        """``SIDES`` points around each curve point, in the space of the prim."""
+        centers = np.asarray(self._sampled[0].Get(time), dtype=np.float64)
+        if not len(centers):
+            return np.empty((0, 3), dtype=np.float32)
+        counts = self._curves.GetCurveVertexCountsAttr().Get(time)
+        widths = np.asarray(self._sampled[1].Get(time), dtype=np.float64)
+        if self._curves.GetWidthsInterpolation() == UsdGeom.Tokens.uniform:
+            widths = np.repeat(widths, counts)
+        radii = 0.5 * np.broadcast_to(widths, len(centers))
+        angles = 2.0 * np.pi * np.arange(self.SIDES) / self.SIDES
+        rings = []
+        start = 0
+        for count in counts:
+            curve = centers[start : start + count]
+            tangents = np.gradient(curve, axis=0) if count > 1 else np.zeros((count, 3))
+            # Points at one place have no direction, and their ring is flat.
+            lengths = np.linalg.norm(tangents, axis=1, keepdims=True)
+            tangents /= np.where(lengths > 0, lengths, 1.0)
+            # A normal carried along the curve, so that the tube is not twisted.
+            normal = np.zeros(3)
+            for center, tangent, radius in zip(curve, tangents, radii[start:]):
+                normal = normal - (normal @ tangent) * tangent
+                if np.linalg.norm(normal) < 1e-6:
+                    axis = np.eye(3)[np.argmin(np.abs(tangent))]
+                    normal = axis - (axis @ tangent) * tangent
+                normal /= np.linalg.norm(normal)
+                rings.append(
+                    center
+                    + radius
+                    * (
+                        np.cos(angles)[:, None] * normal
+                        + np.sin(angles)[:, None] * np.cross(tangent, normal)
+                    )
+                )
+            start += count
+        return np.concatenate(rings).astype(np.float32)
+
+
+class _CurveField(_Field):
+    """A per-point primvar of curves, with its value at every point of a ring."""
+
+    def values(self, time: Usd.TimeCode) -> NDArray[np.float32]:
+        """Values at a time, one per point of the tubes."""
+        return np.repeat(super().values(time), _TubePoints.SIDES)
+
+
+class _Curves(_Mesh):
+    """Linear curves, drawn as tubes with the widths of the file."""
+
+    @staticmethod
+    def is_drawn(prim: Usd.Prim) -> bool:
+        """Whether a prim is open linear curves with points and widths."""
+        curves = UsdGeom.BasisCurves(prim)
+        return bool(
+            curves
+            and curves.GetTypeAttr().Get() == UsdGeom.Tokens.linear
+            and curves.GetWrapAttr().Get() != UsdGeom.Tokens.periodic
+            and all(
+                attribute.HasAuthoredValue()
+                for attribute in (
+                    curves.GetPointsAttr(),
+                    curves.GetCurveVertexCountsAttr(),
+                    curves.GetWidthsAttr(),
+                )
+            )
+        )
+
+    def _points(self) -> _TubePoints:
+        return _TubePoints(UsdGeom.BasisCurves(self.prim))
+
+    def _topology(self) -> tuple[Usd.Attribute, ...]:
+        return (UsdGeom.BasisCurves(self.prim).GetCurveVertexCountsAttr(),)
+
+    def _read_triangles(self, time: Usd.TimeCode) -> None:
+        sides = _TubePoints.SIDES
+        around = np.arange(sides)
+        quads = np.stack(
+            [around, (around + 1) % sides, (around + 1) % sides + sides, around + sides]
+        ).T
+        counts = np.asarray(self.topology[0].Get(time), dtype=np.int64)
+        ends = np.cumsum(counts)
+        # Each curve point but the last of its curve starts a segment.
+        rings = np.setdiff1d(np.arange(counts.sum()), ends - 1)
+        corners = (sides * rings[:, None, None] + quads).reshape(-1, 4)
+        self.triangles = corners[:, [0, 1, 2, 0, 2, 3]].astype(np.int32).reshape(-1)
+
+    def _find_fields(self, time: Usd.TimeCode) -> dict[str, _Field]:
+        """The per-point values of the curves; see :meth:`_Mesh._find_fields`."""
+        fields = super()._find_fields(time)
+        return {
+            name: _CurveField(field.primvar, field.component, field.per_face)
+            for name, field in fields.items()
+        }
+
+    def _value_counts(self, time: Usd.TimeCode) -> dict[str, int]:
+        count = len(UsdGeom.PointBased(self.prim).GetPointsAttr().Get(time))
+        return {UsdGeom.Tokens.vertex: count, UsdGeom.Tokens.varying: count}
 
 
 def _triangulate(
@@ -386,10 +514,8 @@ class VisualizeUSD(VisualizeBase):
             raise ValueError(f"Cannot open USD stage: {path}")
         self.path = Path(path)
         self.meshes = [
-            _Mesh(prim)
-            for prim in self.stage.Traverse()
-            if (prim.IsA(UsdGeom.Mesh) or prim.IsA(UsdGeom.TetMesh))
-            and UsdGeom.Imageable(prim).ComputePurpose() == UsdGeom.Tokens.default_
+            _Curves(prim) if prim.IsA(UsdGeom.BasisCurves) else _Mesh(prim)
+            for prim in self.drawn_prims(self.stage)
         ]
         if not self.meshes:
             raise ValueError(f"No meshes in {path}")
@@ -438,6 +564,24 @@ class VisualizeUSD(VisualizeBase):
             (),
             np.empty(0, np.float32),
         )
+        for mesh in self.meshes:
+            view = read_attributes(mesh.prim, "PhysioSurfaceDisplayAPI")
+            if mesh.has(view.get("color_by", "")):
+                self.set_field(view["color_by"], mesh.name)
+
+    @staticmethod
+    def drawn_prims(stage: Usd.Stage) -> list[Usd.Prim]:
+        """The surfaces, tetrahedral meshes and curves of a stage that are drawn."""
+        return [
+            prim
+            for prim in stage.Traverse()
+            if (
+                prim.IsA(UsdGeom.Mesh)
+                or prim.IsA(UsdGeom.TetMesh)
+                or _Curves.is_drawn(prim)
+            )
+            and UsdGeom.Imageable(prim).ComputePurpose() == UsdGeom.Tokens.default_
+        ]
 
     def _to_world(self, vectors: NDArray[np.float64]) -> NDArray[np.float64]:
         """Convert stage vectors to metres, Z up."""
@@ -657,6 +801,15 @@ class VisualizeUSD(VisualizeBase):
         for mesh in self._named(surface):
             mesh.look.opacity = opacity
 
+    def see_through(self, opacity: float) -> None:
+        """Draw every surface with at most this opacity, to show what is inside.
+
+        A surface that the USD file makes more transparent keeps its opacity.
+        """
+        for mesh in self.meshes:
+            own = 1.0 if mesh.opacity is None else mesh.opacity
+            mesh.look.opacity = min(own, opacity)
+
     def _reference_points(self, mesh: _Mesh) -> NDArray[np.float64]:
         """World points [m] of a mesh at the reference frame."""
         if mesh.reference[0] != self.reference_frame:
@@ -841,7 +994,8 @@ class VisualizeUSD(VisualizeBase):
 
         A surface whose field changes also gets the field's default range
         mode: ``"percentile"`` for the derived strains and curvature, whose
-        extremes come from a few badly shaped triangles, and ``"all frames"``
+        extremes come from a few badly shaped triangles, ``"manual"`` with the
+        first range that the file gives for the field, and ``"all frames"``
         otherwise.
 
         Args:
@@ -860,6 +1014,10 @@ class VisualizeUSD(VisualizeBase):
                 mesh.look.field = chosen
                 robust = chosen in self._ROBUST and chosen not in mesh.fields
                 mesh.look.range_mode = "percentile" if robust else "all frames"
+                low, high = mesh.described(chosen).get("display_range", (0.0, 0.0))
+                if low < high:
+                    mesh.look.range_mode = "manual"
+                    mesh.look.manual_limits = (low, high)
 
     def set_colormap(
         self, colormap: Optional[str], surface: Optional[str] = None
@@ -983,11 +1141,13 @@ class VisualizeUSD(VisualizeBase):
 
     def colormap_name(self, surface: Optional[str] = None) -> str:
         """The colormap chosen for a surface (the first colored one when none
-        is named), else ``coolwarm`` for a range spanning zero and ``viridis``
-        otherwise."""
-        chosen = self._first(surface).look.colormap
-        if chosen is not None:
-            return chosen
+        is named), else the one that the file gives for the field, else
+        ``coolwarm`` for a range spanning zero and ``viridis`` otherwise."""
+        mesh = self._first(surface)
+        described = mesh.described(mesh.look.field).get("colormap")
+        chosen = mesh.look.colormap or described
+        if chosen in colormaps:
+            return str(chosen)
         low, high = self.display_limits(surface)
         return "coolwarm" if low < 0.0 < high else "viridis"
 

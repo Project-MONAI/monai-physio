@@ -13,6 +13,7 @@ from typing import Any, Optional
 import numpy as np
 import pytest
 import pyvista as pv
+from pxr import Usd
 
 pytest.importorskip("skimage")
 
@@ -24,6 +25,7 @@ from monai_physio.aorta import (
 )
 from monai_physio.monai_physio_base import MONAIPhysioBase
 from monai_physio.process_flow_boundaries import ProcessFlowBoundaries, Windkessel
+from monai_physio.view.visualize_usd import VisualizeUSD
 
 from .test_aorta_process_flow import BEATS, STROKE_ML, lv_volume_curve
 from .test_aorta_process_geometry import AORTA, BRANCH, arch_labelmap
@@ -278,49 +280,74 @@ def test_outlets_are_calibrated_to_the_input_pressures() -> None:
 
 
 @pytest.mark.requires_gpu
-def test_save_results_and_plots(
-    branched_result: dict[str, Any], tmp_path: Path
-) -> None:
-    """Every file is written and reads back with the last-beat arrays."""
+def test_saved_series_and_plot(branched_result: dict[str, Any], tmp_path: Path) -> None:
+    """The series and summary read back; there is no run record."""
     assert set(branched_result) == {
         "geometry",
         "flow_parameters",
+        "beat_start_s",
+        "inflow",
+        "outlets",
+        "workflow",
+        "settings",
         "sections",
         "series",
         "summary",
     }
     visualize = AortaVisualizeFlowNS()
-    paths = visualize.save_results_1d(branched_result, str(tmp_path))
-    assert set(paths) == {"centerline", "surface", "fields", "summary"}
-    centerline = pv.read(paths["centerline"])
-    for name in (
-        "systolic_pressure_mmhg",
-        "diastolic_pressure_mmhg",
-        "mean_pressure_mmhg",
-        "peak_velocity_m_s",
-        "flow_fraction",
-    ):
-        assert name in centerline.point_data
-    systolic = np.asarray(centerline.point_data["systolic_pressure_mmhg"])
-    assert systolic[0] == pytest.approx(
-        branched_result["summary"]["root_systolic_mmhg"]
+    paths = visualize.save_series(branched_result, str(tmp_path))
+    assert set(paths) == {"steps", "summary"}
+    series = visualize.load_series(paths["steps"])
+    np.testing.assert_array_equal(
+        series["pressure_pa"], branched_result["series"]["pressure_pa"]
     )
-    assert (
-        pv.read(paths["surface"]).n_cells
-        == branched_result["geometry"]["surface"].n_cells
-    )
-    with np.load(paths["fields"]) as fields:
-        np.testing.assert_array_equal(
-            fields["pressure_pa"], branched_result["series"]["pressure_pa"]
-        )
-        assert "outlet_pressure_pa_bct" in fields
-        np.testing.assert_array_equal(
-            fields["flow_fraction"], branched_result["sections"]["flow_fraction"]
-        )
+    assert "bct" in series["outlet_pressure_pa"]
     with open(paths["summary"], encoding="utf-8") as file:
         assert json.load(file) == branched_result["summary"]
     plot = Path(visualize.save_plots(branched_result, str(tmp_path)))
     assert plot.is_file() and plot.stat().st_size > 0
+
+
+def test_flow_usd_draws_the_centerline_as_a_tube(
+    branched_result: dict[str, Any], tmp_path: Path
+) -> None:
+    """The viewer draws the sections as a tube of their diameter, by value."""
+    path = tmp_path / "aorta_flow.usd"
+    AortaVisualizeFlowNS().save_flow_usd_1d(branched_result, str(path))
+    visualize = VisualizeUSD(path)
+    tube, lumen = (
+        next(mesh for mesh in visualize.meshes if mesh.name.endswith(name))
+        for name in ("Centerline", "Mesh")
+    )
+    sections = branched_result["geometry"]["centerline"].n_points
+    points = visualize._mesh_points(tube, 0).reshape(sections, -1, 3)
+    # The straight tube runs down the z axis of the viewer.
+    np.testing.assert_allclose(
+        np.linalg.norm(points[..., :2], axis=2), RADIUS_MM * 1e-3, rtol=1e-5
+    )
+    np.testing.assert_allclose(
+        points[..., 2],
+        np.broadcast_to(-1e-3 * np.arange(sections)[:, None], points.shape[:2]),
+        atol=1e-7,
+    )
+    # Every triangle faces outward.
+    corners = points.reshape(-1, 3)[tube.triangles.reshape(-1, 3)]
+    normals = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+    centers = corners.mean(axis=1)
+    assert np.all(np.sum(normals[:, :2] * centers[:, :2], axis=1) > 0)
+    assert len(corners) == 2 * points.shape[1] * (sections - 1)
+
+    values = tube.fields["mean_velocity_m_s"].values(Usd.TimeCode(3))
+    series = branched_result["series"]
+    dt_s = series["times_s"][1] - series["times_s"][0]
+    beat = round(60.0 / branched_result["summary"]["heart_rate_bpm"] / dt_s)
+    row = len(series["times_s"]) - beat + 3 * round(0.03 / dt_s)
+    np.testing.assert_allclose(
+        values.reshape(sections, -1),
+        np.broadcast_to(series["velocity_m_s"][row][:, None], points.shape[:2]),
+        rtol=1e-6,
+    )
+    assert lumen.opacity == pytest.approx(0.2)
 
 
 @pytest.mark.requires_gpu

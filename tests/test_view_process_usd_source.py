@@ -5,12 +5,13 @@ from __future__ import annotations
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 import numpy as np
 import pytest
 from pxr import Usd, UsdGeom
 
+from monai_physio.usd_schema import write_attributes
 from monai_physio.view.process_usd_source import ProcessUSDSource
 from monai_physio.view.visualize_usd import VisualizeUSD
 
@@ -46,7 +47,7 @@ class _Hidden:
     def log_mesh(self, name: str, *arrays: Any, **how: Any) -> None:
         self.hidden[name] = how.get("hidden", False)
 
-    log_points = log_lines = log_arrows = log_mesh
+    log_points = log_lines = log_arrows = log_image = log_mesh
 
 
 def _width(layer: VisualizeUSD) -> float:
@@ -207,6 +208,34 @@ def test_the_command_leaves_no_copy_behind(
     assert main() == 0
     assert image.is_file() and not list(copies.iterdir())
     assert np.isfinite(image.stat().st_size)
+
+
+def test_a_screenshot_is_of_the_time_that_was_asked_for(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A file that starts playing does not move the clock of the picture."""
+    pytest.importorskip("newton")
+    from monai_physio.cli.view import main
+    from monai_physio.view.viewer_newton import ViewerNewton
+
+    path = tmp_path / "scene.usdc"
+    _write(path, 1.0)
+    stage = Usd.Stage.Open(str(path))
+    world = stage.DefinePrim("/World", "Xform")
+    write_attributes(world, "PhysioViewAPI", {"play": True})
+    stage.Save()
+    playing = []
+    run = ViewerNewton.run
+
+    def spy(viewer: ViewerNewton, frames: Optional[int] = None) -> None:
+        playing.append(viewer.playing)
+        run(viewer, frames)
+
+    monkeypatch.setattr(ViewerNewton, "run", spy)
+    image = tmp_path / "view.png"
+    monkeypatch.setattr(sys, "argv", ["view", str(path), "--screenshot", str(image)])
+    assert main() == 0
+    assert playing == [False]
 
 
 def test_a_file_that_could_not_be_read_is_tried_again(

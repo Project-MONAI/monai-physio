@@ -64,7 +64,7 @@ Colormap from a VTK point data array:
    monai-physio-convert-vtk-to-usd frame_*.vtk \
        --output stress.usd \
        --appearance colormap \
-       --primvar vtk_point_stress_c0 \
+       --primvar physio:stress_c0 \
        --cmap viridis \
        --intensity-range 0 500
 

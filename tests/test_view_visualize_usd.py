@@ -250,30 +250,30 @@ def field_path(tmp_path: Path) -> Path:
     primvars = UsdGeom.PrimvarsAPI(mesh)
     vertex, uniform = UsdGeom.Tokens.vertex, UsdGeom.Tokens.uniform
     stretch = primvars.CreatePrimvar(
-        "vtk_point_Stretch", Sdf.ValueTypeNames.FloatArray, vertex
+        "physio:Stretch", Sdf.ValueTypeNames.FloatArray, vertex
     )
     motion = primvars.CreatePrimvar(
-        "vtk_point_Motion", Sdf.ValueTypeNames.Float3Array, vertex
+        "physio:Motion", Sdf.ValueTypeNames.Float3Array, vertex
     )
     for frame in range(3):
         time = Usd.TimeCode(frame)
         mesh.GetPointsAttr().Set(Vt.Vec3fArray.FromNumpy(corners), time)
         stretch.Set([0.0, 1.0 * frame, 2.0 * frame, 3.0 * frame], time)
         motion.Set([Gf.Vec3f(3.0 * frame, 4.0 * frame, 0.0)] * 4, time)
-    primvars.CreatePrimvar(
-        "vtk_point_Signed", Sdf.ValueTypeNames.FloatArray, vertex
-    ).Set([-1.0, 0.0, 1.0, 2.0])
-    primvars.CreatePrimvar("vtk_cell_Label", Sdf.ValueTypeNames.IntArray, uniform).Set(
+    primvars.CreatePrimvar("physio:Signed", Sdf.ValueTypeNames.FloatArray, vertex).Set(
+        [-1.0, 0.0, 1.0, 2.0]
+    )
+    primvars.CreatePrimvar("physio:Label", Sdf.ValueTypeNames.IntArray, uniform).Set(
         [1, 5]
     )
     primvars.CreatePrimvar(
-        "vtk_point_vtkOriginalPointIds", Sdf.ValueTypeNames.IntArray, vertex
+        "physio:vtkOriginalPointIds", Sdf.ValueTypeNames.IntArray, vertex
     ).Set([0, 1, 2, 3])
     tet = UsdGeom.TetMesh.Define(stage, "/World/tet")
     tet.GetPointsAttr().Set([(2, 0, 0), (3, 0, 0), (2, 1, 0), (2, 0, 1)])
     tet.GetTetVertexIndicesAttr().Set([Gf.Vec4i(0, 1, 2, 3)])
     UsdGeom.PrimvarsAPI(tet).CreatePrimvar(
-        "vtk_point_Stretch", Sdf.ValueTypeNames.FloatArray, vertex
+        "physio:Stretch", Sdf.ValueTypeNames.FloatArray, vertex
     ).Set([9.0] * 4)
     stage.GetRootLayer().Save()
     return path
@@ -876,7 +876,7 @@ def test_stress_is_a_field_and_texture_coordinates_are_not(tmp_path: Path) -> No
     primvars = UsdGeom.PrimvarsAPI(mesh)
     vertex = UsdGeom.Tokens.vertex
     primvars.CreatePrimvar(
-        "vtk_point_von_mises_stress", Sdf.ValueTypeNames.FloatArray, vertex
+        "physio:von_mises_stress", Sdf.ValueTypeNames.FloatArray, vertex
     ).Set([1.0, 2.0, 3.0])
     primvars.CreatePrimvar("st", Sdf.ValueTypeNames.TexCoord2fArray, vertex).Set(
         [(0, 0), (1, 0), (0, 1)]
@@ -1041,3 +1041,80 @@ def test_the_outside_follows_the_orientation_and_a_mirroring_transform(
     )
     assert distance == pytest.approx(2.2, abs=1e-5)
     assert _probe_values(visualize)[0] > 0
+
+
+def _curves_stage(path: Path, points: Any, counts: list[int], widths: list[float],
+                  interpolation: str, wrap: str = "nonperiodic") -> Path:  # fmt: skip
+    """Write a triangle and linear curves; ``points`` is per time code, or one."""
+    stage = Usd.Stage.CreateNew(str(path))
+    UsdGeom.SetStageMetersPerUnit(stage, 1.0)
+    UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
+    mesh = UsdGeom.Mesh.Define(stage, "/M")
+    mesh.CreatePointsAttr([(0, 0, 0), (1, 0, 0), (0, 1, 0)])
+    mesh.CreateFaceVertexCountsAttr([3])
+    mesh.CreateFaceVertexIndicesAttr([0, 1, 2])
+    curves = UsdGeom.BasisCurves.Define(stage, "/C")
+    curves.CreateTypeAttr("linear")
+    curves.CreateWrapAttr(wrap)
+    if isinstance(points, dict):
+        for time, value in points.items():
+            curves.CreatePointsAttr().Set(value, time)
+            curves.CreateCurveVertexCountsAttr().Set(counts if value else [], time)
+    elif points is not None:
+        curves.CreatePointsAttr(points)
+        curves.CreateCurveVertexCountsAttr(counts)
+    curves.CreateWidthsAttr(widths)
+    curves.SetWidthsInterpolation(interpolation)
+    stage.Save()
+    return path
+
+
+def test_curves_with_a_width_each_are_drawn_as_separate_tubes(tmp_path: Path) -> None:
+    line = [(0, 0, 0), (1, 0, 0), (0, 5, 0), (0, 5, 1), (0, 5, 3)]
+    path = _curves_stage(tmp_path / "c.usda", line, [2, 3], [0.2, 0.6], "uniform")
+    layer = VisualizeUSD(path)
+    curves = next(mesh for mesh in layer.meshes if mesh.name == "/C")
+    rings = curves.points.Get(Usd.TimeCode(0)).reshape(5, -1, 3)
+    distances = np.linalg.norm(rings - np.array(line)[:, None], axis=2)
+    np.testing.assert_allclose(distances[:2], 0.1, atol=1e-6)
+    np.testing.assert_allclose(distances[2:], 0.3, atol=1e-6)
+    # One segment, then two: no triangle joins the curves.
+    triangles = curves.triangles.reshape(-1, 3) // rings.shape[1]
+    assert len(triangles) == 3 * 2 * rings.shape[1]
+    assert not ((triangles.min(axis=1) < 2) & (triangles.max(axis=1) >= 2)).any()
+
+
+@pytest.mark.parametrize(
+    ("points", "counts", "drawn"),
+    [
+        ([(0, 0, 0)], [1], True),
+        ([(0, 0, 0), (0, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0)], [5], True),
+        ([(0, 0, 0), (1, 0, 0), (0, 0, 0)], [3], True),
+        ([], [], True),
+        ({0.0: [(0, 0, 0), (1, 0, 0)], 1.0: []}, [2], True),
+        (None, [], False),
+    ],
+    ids=["one point", "repeated points", "reversal", "empty", "empty later", "unset"],
+)
+def test_degenerate_curves_leave_the_rest_of_the_file_shown(
+    tmp_path: Path, points: Any, counts: list[int], drawn: bool
+) -> None:
+    path = _curves_stage(tmp_path / "c.usda", points, counts, [0.1], "constant")
+    layer = VisualizeUSD(path)
+    assert [mesh.name for mesh in layer.meshes] == ["/M", "/C"][: 1 + drawn]
+    recorder = _Recorder()
+    for frame in range(layer.frame_count):
+        layer.set_time(frame)
+        layer.draw(recorder)  # type: ignore[arg-type]
+        assert np.isfinite(layer.bounds()).all()
+    for mesh in layer.meshes:
+        for time in layer.timecodes:
+            assert np.isfinite(np.asarray(mesh.points.Get(Usd.TimeCode(time)))).all()
+
+
+def test_closed_curves_are_not_drawn(tmp_path: Path) -> None:
+    square = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+    path = _curves_stage(
+        tmp_path / "c.usda", square, [4], [0.1], "constant", wrap="periodic"
+    )
+    assert [mesh.name for mesh in VisualizeUSD(path).meshes] == ["/M"]

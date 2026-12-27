@@ -13,18 +13,23 @@ segments its patient.
 from __future__ import annotations
 
 import logging
+import shutil
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
 from parameters_base import ParametersBase
+from pxr import Usd
 
 from monai_physio import (
+    ConvertImageToUSD,
     RegisterImagesBase,
     RegisterImagesGreedy,
     SegmentAnatomyBase,
     SegmentChestTotalSegmentatorWithContrast,
 )
+from monai_physio.usd_schema import write_attributes
 
 
 @dataclass(frozen=True)
@@ -89,6 +94,36 @@ class ParametersSlicerHeart4DCT(ParametersBase):
         registrar.set_number_of_iterations([1, 0] if test_mode else [100, 100, 10, 5])
         registrar.set_metric("CC")
         return registrar
+
+    @staticmethod
+    def add_heart_ct(
+        model_usd: Path, output_usd: Path, phase_files: Sequence[Path]
+    ) -> None:
+        """Copy an animated heart model and add the CT phases it was made from.
+
+        The dataset gives neither the heart rate nor the position of the phases in
+        the beat. The copy plays the phases evenly over one beat of 1 s, and says
+        that this time is nominal.
+
+        Args:
+            model_usd: Model with one time code per phase, which is not changed.
+            output_usd: File to write.
+            phase_files: The CT volume of each phase, in order.
+        """
+        shutil.copyfile(model_usd, output_usd)
+        stage = Usd.Stage.Open(str(output_usd))
+        stage.SetTimeCodesPerSecond(len(phase_files))
+        write_attributes(
+            stage.GetPrimAtPath("/World"),
+            "PhysioSceneAPI",
+            {"cycle": "cardiac", "cycle_period_s": 1.0, "time_basis": "nominal"},
+        )
+        times_s = [index / len(phase_files) for index in range(len(phase_files))]
+        image = ConvertImageToUSD("heart_ct", phase_files, times_s)
+        image.set_quantity("attenuation", "[hnsf'U]")
+        image.set_dicom_details({"modality": "CT", "body_part_examined": "HEART"})
+        image.set_display(planes=("axial", "coronal"), window=(200.0, 800.0))
+        image.write(stage)
 
 
 #: The single instance every Slicer-Heart-CT tutorial imports.

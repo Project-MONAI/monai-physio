@@ -5,8 +5,6 @@ Requires the ``[aorta]`` extra (``monai-physio[aorta]``).
 
 from __future__ import annotations
 
-import json
-from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
 
@@ -20,12 +18,14 @@ from monai_physio.aorta import (
     AortaVisualizeFlowLB,
     AortaWorkflowSimulateFlowFSILB,
 )
-from monai_physio.view import VisualizeFlowFieldsLB
 
 from .test_aorta_process_flow import STROKE_ML
 from .test_aorta_process_geometry import AORTA, BRANCH, NETGEN, arch_labelmap
-from .test_aorta_workflow_simulate_flow_3d_lb import inflow_arguments
-from .test_aorta_workflow_simulate_flow_3d_ns import compare_images
+from .test_aorta_workflow_simulate_flow_3d_lb import check_flow_usd, inflow_arguments
+from .test_aorta_workflow_simulate_flow_3d_ns import (
+    check_picture,
+    check_saved_files,
+)
 from .test_warp_flow_ns import require_cudss
 
 DT_S = 0.01
@@ -136,37 +136,26 @@ def test_summary_reports_compliance_and_wall(fsi_result: dict[str, Any]) -> None
 
 @NETGEN
 @pytest.mark.requires_gpu
-def test_save_results_open_in_the_viewer(
+def test_flow_usd_opens_in_the_viewer(
     fsi_result: dict[str, Any], tmp_path: Path
 ) -> None:
-    """The saved folder opens in VisualizeFlowFieldsLB on the always-fluid voxels."""
-    visualize = AortaVisualizeFlowLB()
-    paths = visualize.save_results_3d(fsi_result, str(tmp_path))
-    assert set(paths) == {
-        "lattice",
-        "time",
-        "velocity_m_s",
+    """monai-physio-view shows the moving lumen of the USD file and its flow."""
+    check_flow_usd(fsi_result, tmp_path / "aorta_flow.usd")
+
+
+@NETGEN
+@pytest.mark.requires_gpu
+def test_saved_files_hold_the_result(
+    fsi_result: dict[str, Any], tmp_path: Path
+) -> None:
+    """The series, run record, summary and flow are saved; the view matches."""
+    check_saved_files(AortaVisualizeFlowLB(), fsi_result, tmp_path)
+    check_picture(
+        tmp_path,
+        "aorta_workflow_simulate_flow_fsi_lb",
+        "view_pressure.png",
         "pressure_pa",
-        "wall_displacement_m",
-        "fluid_nodes",
-        "steps",
-        "run",
-        "summary",
-    }
-    with open(paths["summary"], encoding="utf-8") as file:
-        assert json.load(file) == fsi_result["summary"]
-    viewer = VisualizeFlowFieldsLB(tmp_path)
-    always = fsi_result["frames"]["fluid_nodes"].all(axis=0)
-    corners = viewer.grid.cell_connectivity.reshape(-1, 8)
-    assert len(corners) > 0 and np.all(always[corners])
-    low, high = viewer.field_limits("pressure", np.arange(len(viewer.times)))
-    assert np.isfinite(low) and np.isfinite(high) and low < high
-    # The screenshot needs the renderer of the view extra.
-    if find_spec("newton") is not None:
-        viewer.screenshot(tmp_path / "view_pressure.png")
-        compare_images(
-            "aorta_workflow_simulate_flow_fsi_lb", tmp_path, ["view_pressure.png"]
-        )
+    )
 
 
 def test_settings_are_checked() -> None:

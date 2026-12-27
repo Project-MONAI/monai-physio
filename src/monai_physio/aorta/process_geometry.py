@@ -285,7 +285,7 @@ class AortaProcessGeometry(MONAIPhysioBase):
             centerline_spacing_mm,
             2.5 * float(inside_mm.max()) + spacing_mm,
         )
-        ports = self._ports(surface, port_labels, centerline)
+        ports = self.measure_ports(surface, port_labels, centerline)
         for name, port in ports.items():
             self.log_info(
                 "Port %-8s label %d: %.1f mm2 at arc %.1f mm, center %s mm",
@@ -634,13 +634,22 @@ class AortaProcessGeometry(MONAIPhysioBase):
             return float("nan")
         return float((parts == part).sum() * step * step)
 
-    def _ports(
+    def measure_ports(
         self,
         surface: pv.PolyData,
         port_labels: dict[str, int],
         centerline: pv.PolyData,
     ) -> dict[str, dict[str, Any]]:
-        """Return each port's label, role, center, normal, area and arc length."""
+        """Return each port's label, role, center, normal, area and arc length.
+
+        Args:
+            surface: Lumen surface with the cell data ``"Region"``.
+            port_labels: Port name -> its region.
+            centerline: Centerline with the point data ``"arc_length_mm"``.
+
+        Raises:
+            ValueError: If the root or the distal port has no triangle.
+        """
         corners = np.asarray(surface.points)[
             np.asarray(surface.regular_faces, dtype=np.intp)
         ]

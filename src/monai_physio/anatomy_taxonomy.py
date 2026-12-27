@@ -10,6 +10,12 @@ subclasses) and :class:`monai_physio.ProcessUSDAnatomy` (which consumes one
 when applying materials) depend on this class. The two consumers do not
 depend on each other, which lets either side be used without the other.
 
+It is also the single source of truth for the physical properties of tissues.
+:data:`TISSUES` holds each :class:`Tissue` with a default, a published range and
+a source per property, and :meth:`AnatomyTaxonomy.tissues_for_label` names the
+tissues of an organ. The simulation parameters
+(:class:`monai_physio.aorta.AortaFlowParameters`) take their defaults from it.
+
 The class is pure stdlib (`dataclasses`, `typing`); it does not import
 ``itk``, ``pxr``, or any other heavy dependency.
 """
@@ -17,9 +23,348 @@ The class is pure stdlib (`dataclasses`, `typing`); it does not import
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import Optional
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class TissueProperty:
+    """One physical property of a tissue: a default, its range and its source.
+
+    Attributes:
+        value: Default value, in the unit that ends the property's name.
+        low: Low end of the published range, in the same unit.
+        high: High end of the published range, in the same unit.
+        source: Publication or database that gives *value*; ``None`` when no
+            published source for *value* is known.
+        range_source: Publications that give *low* and *high*; empty when
+            *source* gives them too.
+        note: Test conditions and limits of the value.
+    """
+
+    value: float
+    low: float
+    high: float
+    source: Optional[str]
+    range_source: str = ""
+    note: str = ""
+
+
+@dataclass(frozen=True)
+class Tissue:
+    """A tissue and its physical properties.
+
+    Attributes:
+        name: Tissue name, its key in :data:`TISSUES`.
+        properties: Maps a property name that ends in its unit (for example
+            ``"density_kg_m3"``) to the property. A property without a usable
+            published value is absent.
+    """
+
+    name: str
+    properties: Mapping[str, TissueProperty]
+
+    def value(self, property_name: str) -> float:
+        """Return the default value of *property_name*.
+
+        Raises:
+            KeyError: If the tissue has no such property.
+        """
+        return self.properties[property_name].value
+
+
+_ITIS = (
+    "Baumgartner C et al., IT'IS Database for thermal and electromagnetic "
+    "parameters of biological tissues, version 5.0, 2025, "
+    "doi:10.13099/VIP21000-05-0"
+)
+_ZHU = "Zhu Y et al., Front Physiol 2022, doi:10.3389/fphys.2022.913457"
+_CUOMO = "Cuomo F et al., PLoS One 2017;12:e0173177, doi:10.1371/journal.pone.0173177"
+
+#: Physical properties of the tissues of the taxonomy, by tissue name.
+TISSUES: Mapping[str, Tissue] = {
+    tissue.name: tissue
+    for tissue in (
+        Tissue(
+            "blood",
+            {
+                "density_kg_m3": TissueProperty(
+                    1060.0,
+                    1025.0,
+                    1060.0,
+                    _ZHU,
+                    range_source=_ITIS,
+                    note="Common in flow simulation; the IT'IS average is 1050.",
+                ),
+                "viscosity_pa_s": TissueProperty(
+                    0.004,
+                    0.00326,
+                    0.00437,
+                    _ZHU,
+                    range_source="Rosenson RS et al., Clin Chem 1996;42:1189-95",
+                    note=(
+                        "Newtonian value. The range is the mean of 126 healthy "
+                        "adults at 100 and 50 1/s, 37 C; viscosity rises as the "
+                        "shear rate falls."
+                    ),
+                ),
+            },
+        ),
+        Tissue(
+            "aortic_wall",
+            {
+                "density_kg_m3": TissueProperty(
+                    1084.0,
+                    1077.0,
+                    1085.0,
+                    "Yokawa K et al., Interdiscip Cardiovasc Thorac Surg "
+                    "2024;39:ivae157, doi:10.1093/icvts/ivae157",
+                    note="Fixed media of five normal ascending aortas.",
+                ),
+                "young_modulus_pa": TissueProperty(
+                    1.0e6,
+                    0.40e6,
+                    1.02e6,
+                    _CUOMO,
+                    note=(
+                        "Circumferential stiffness of the thoracic aorta "
+                        "linearized at mean pressure, from age 40 to 75; the "
+                        "default is that of an older adult."
+                    ),
+                ),
+                "poisson_ratio": TissueProperty(
+                    0.45,
+                    0.44,
+                    0.49,
+                    "Pahlevan NM, Gharib M, PLoS One 2011;6:e23106, "
+                    "doi:10.1371/journal.pone.0023106",
+                    range_source=(
+                        "Nolan DR, McGarry JP, Ann Biomed Eng 2016;44:993-1007, "
+                        f"doi:10.1007/s10439-015-1417-1; {_ZHU}"
+                    ),
+                    note=(
+                        "A model input; 0.44 is measured in sheep. Uniaxial "
+                        "tests of pig arteries give 0.3-0.4 in the plane of the "
+                        "wall (doi:10.1016/j.jmbbm.2022.105229)."
+                    ),
+                ),
+                "wall_thickness_mm": TissueProperty(
+                    1.5,
+                    1.15,
+                    1.99,
+                    "Mensel B et al., Eur Radiol 2014;24:2038-44, "
+                    "doi:10.1007/s00330-014-3188-8",
+                    note=(
+                        "Ascending aorta: medians 1.46 mm (women) and 1.56 mm "
+                        "(men), range from the 5th to the 95th percentile. The "
+                        "descending aorta is about 0.2 mm thinner."
+                    ),
+                ),
+                "tether_stiffness_pa_m": TissueProperty(
+                    5.0e5,
+                    1.5e5,
+                    1.45e6,
+                    None,
+                    range_source=_CUOMO,
+                    note=(
+                        "Elastic support of the outer surface by the surrounding "
+                        "tissue. The range was tuned in a model of the thoracic "
+                        "aorta from age 40 to 75, not measured."
+                    ),
+                ),
+            },
+        ),
+        Tissue(
+            "vessel_wall",
+            {"density_kg_m3": TissueProperty(1102.0, 1056.0, 1147.0, _ITIS)},
+        ),
+        Tissue(
+            "myocardium",
+            {"density_kg_m3": TissueProperty(1081.0, 1059.0, 1143.0, _ITIS)},
+        ),
+        Tissue(
+            "lung",
+            {
+                "density_kg_m3": TissueProperty(
+                    394.0,
+                    255.0,
+                    604.0,
+                    _ITIS,
+                    note="Inflated lung; the density falls with inflation.",
+                ),
+                "poisson_ratio": TissueProperty(
+                    0.43,
+                    0.30,
+                    0.43,
+                    "Lai-Fook SJ et al., J Appl Physiol 1976;40:508-13, "
+                    "doi:10.1152/jappl.1976.40.4.508",
+                    range_source=(
+                        "Hoppin FG et al., J Appl Physiol 1975;39:742-51, "
+                        "doi:10.1152/jappl.1975.39.5.742"
+                    ),
+                    note="Inflated dog lungs, small strain.",
+                ),
+            },
+        ),
+        Tissue(
+            "cortical_bone",
+            {
+                "density_kg_m3": TissueProperty(1908.0, 1800.0, 2100.0, _ITIS),
+                "young_modulus_pa": TissueProperty(
+                    18.6e9,
+                    15.1e9,
+                    22.1e9,
+                    "Rho JY et al., J Biomech 1993;26:111-9, "
+                    "doi:10.1016/0021-9290(93)90042-d",
+                    note=(
+                        "Tensile tests of dried specimens; the range is one "
+                        "standard deviation either side of the mean."
+                    ),
+                ),
+            },
+        ),
+        Tissue(
+            "trabecular_bone",
+            {
+                "density_kg_m3": TissueProperty(
+                    1178.0, 1080.0, 1350.0, _ITIS, note="Bone with its marrow."
+                )
+            },
+        ),
+        Tissue(
+            "adipose",
+            {
+                "density_kg_m3": TissueProperty(911.0, 812.0, 961.0, _ITIS),
+                "young_modulus_pa": TissueProperty(
+                    1.6e3,
+                    0.8e3,
+                    2.4e3,
+                    "Alkhouli N et al., Am J Physiol Endocrinol Metab "
+                    "2013;305:E1427-35, doi:10.1152/ajpendo.00111.2013",
+                    note=(
+                        "Initial tensile modulus of subcutaneous fat; the range "
+                        "is one standard deviation either side of the mean. It "
+                        "is about 7 times stiffer near 30% strain."
+                    ),
+                ),
+            },
+        ),
+        Tissue(
+            "skeletal_muscle",
+            {
+                "density_kg_m3": TissueProperty(1090.0, 1041.0, 1178.0, _ITIS),
+                "young_modulus_pa": TissueProperty(
+                    62.2e3,
+                    51.9e3,
+                    72.5e3,
+                    "Isogai K et al., J Phys Ther Sci 2022;34:777-83, "
+                    "doi:10.1589/jpts.34.777",
+                    note=(
+                        "Gluteal compression with 5 N; the range is one standard "
+                        "deviation either side of the mean. It is about 7 times "
+                        "stiffer with 30 N."
+                    ),
+                ),
+            },
+        ),
+        Tissue(
+            "liver",
+            {
+                "density_kg_m3": TissueProperty(1079.0, 1050.0, 1158.0, _ITIS),
+                "young_modulus_pa": TissueProperty(
+                    5.49e3,
+                    3.90e3,
+                    7.08e3,
+                    "Roulot D et al., J Hepatol 2008;48:606-13, "
+                    "doi:10.1016/j.jhep.2007.11.020",
+                    note=(
+                        "Transient elastography, small strain; the range is one "
+                        "standard deviation either side of the mean."
+                    ),
+                ),
+            },
+        ),
+    )
+}
+
+# Tissues of the organ names the segmenters use. An empty tuple keeps an organ
+# out of the tissues of its group.
+_ORGAN_TISSUES: Mapping[str, tuple[str, ...]] = {
+    **dict.fromkeys(("aorta", "highres_aorta"), ("blood", "aortic_wall")),
+    "heart": ("blood", "myocardium"),
+    **dict.fromkeys(
+        ("myocardium", "highres_myocardium", "ventricle_myocardium_left"),
+        ("myocardium",),
+    ),
+    **dict.fromkeys(
+        (
+            "left_ventricle",
+            "right_ventricle",
+            "left_atrium",
+            "right_atrium",
+            "highres_ventricle_left",
+            "highres_ventricle_right",
+            "highres_atrium_left",
+            "highres_atrium_right",
+            "ventricle_left",
+            "ventricle_right",
+            "atrium_left",
+            "atrium_right",
+        ),
+        ("blood",),
+    ),
+    **dict.fromkeys(
+        (
+            "lung",
+            "lung_left",
+            "lung_right",
+            "lung_upper_lobe_left",
+            "lung_lower_lobe_left",
+            "lung_upper_lobe_right",
+            "lung_middle_lobe_right",
+            "lung_lower_lobe_right",
+        ),
+        ("lung",),
+    ),
+    "liver": ("liver",),
+    **dict.fromkeys(
+        (
+            "fat",
+            "tissue_subcutaneous_fat",
+            "tissue_torso_fat",
+            "tissue_intermuscular_fat",
+        ),
+        ("adipose",),
+    ),
+    **dict.fromkeys(
+        (
+            "muscles",
+            "tissue_skeletal_muscle",
+            *(
+                f"{muscle}_{side}"
+                for muscle in (
+                    "gluteus_maximus",
+                    "gluteus_medius",
+                    "gluteus_minimus",
+                    "iliopsoas",
+                    "autochthon",
+                )
+                for side in ("left", "right")
+            ),
+        ),
+        ("skeletal_muscle",),
+    ),
+    **dict.fromkeys(("costal_cartilages", "intervertebral_discs", "bone_lesion"), ()),
+}
+
+# Tissues of the other organs of a group.
+_GROUP_TISSUES: Mapping[str, tuple[str, ...]] = {
+    "major_vessels": ("blood", "vessel_wall"),
+    "bone": ("cortical_bone", "trabecular_bone"),
+}
 
 
 @dataclass
@@ -135,6 +480,18 @@ class AnatomyTaxonomy:
             if label_id in anatomy_group.organs:
                 return anatomy_group.name
         return self.OTHER_GROUP
+
+    def tissues_for_label(self, label_name: str) -> tuple[Tissue, ...]:
+        """Return the tissues inside the label *label_name*.
+
+        A label can hold more than one: ``aorta`` holds ``blood`` and
+        ``aortic_wall``. The tuple is empty for a label whose tissue
+        :data:`TISSUES` does not describe.
+        """
+        names = _ORGAN_TISSUES.get(label_name)
+        if names is None:
+            names = _GROUP_TISSUES.get(self.group_for_label(label_name), ())
+        return tuple(TISSUES[name] for name in names)
 
     def label_id(self, organ_name: str) -> int:
         """Return the label id of the organ named *organ_name*.

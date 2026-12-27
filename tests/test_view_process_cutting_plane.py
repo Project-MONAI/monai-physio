@@ -177,6 +177,18 @@ def test_plane_geometry_and_axes() -> None:
     np.testing.assert_allclose((quad - plane.origin) @ plane.direction, 0.0, atol=1e-5)
 
 
+def test_a_plane_through_a_point_stays_there_as_the_scene_grows() -> None:
+    """The plane is set before the meshes are seen, and holds its place."""
+    plane = ProcessCuttingPlane()
+    origin, normal = np.array([0.2, -0.1, 0.3]), np.array([1.0, 2.0, -2.0]) / 3.0
+    plane.set_plane(origin, 5.0 * normal)
+    for name, center in (("a", (0.0, 0.0, 0.0)), ("b", (4.0, 1.0, -2.0))):
+        points, _ = _mesh(np.add(center, np.eye(3)), [0, 1, 2])
+        plane.observe(name, points)
+        np.testing.assert_allclose(plane.normal, normal, atol=1e-9)
+        assert (origin - plane.origin) @ normal == pytest.approx(0.0, abs=1e-6)
+
+
 @pytest.mark.parametrize("flipped", [False, True])
 @pytest.mark.parametrize("axis", ["x", "y", "z"])
 def test_a_flat_mesh_on_the_plane_is_kept_whole(axis: str, flipped: bool) -> None:

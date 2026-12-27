@@ -7,7 +7,8 @@ section-mean velocity is Q/A and the pressure along the trunk is
 
 where P_out is the pressure of a three-element Windkessel with the whole-body
 resistance and compliance (all flow leaves through the trunk). Convective
-acceleration, branch flow and wall motion are not modelled.
+acceleration, branch flow and wall motion are not modelled. The last beat is also
+written as ``aorta_flow.usd``.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from typing import Any
 
 import numpy as np
 import warp as wp
+from flow_usd import USD_FILE, save_flow_usd_1d
 
 from monai_physio.process_flow_boundaries import ProcessFlowBoundaries, Windkessel
 
@@ -151,7 +153,9 @@ def main() -> None:
     args = parser.parse_args()
     config = json.loads(args.config.read_text(encoding="utf-8"))
     wp.init()
-    report = run(args.preparation.resolve(), args.output.resolve(), config)
+    preparation, output = args.preparation.resolve(), args.output.resolve()
+    report = run(preparation, output, config)
+    save_flow_usd_1d(preparation, output, output / USD_FILE)
     print(json.dumps(report["last_beat"], indent=2))
 
 

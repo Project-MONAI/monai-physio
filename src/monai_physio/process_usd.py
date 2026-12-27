@@ -902,8 +902,8 @@ class ProcessUSD(MONAIPhysioBase):
         """
         Apply colormap visualization by converting a primvar to displayColor.
 
-        Reads numeric data from a source primvar (like vtk_cell_stress or
-        vtk_point_displacement) and generates RGB vertex colors using a matplotlib
+        Reads numeric data from a source primvar (like physio:stress or
+        physio:displacement) and generates RGB vertex colors using a matplotlib
         colormap. Writes these colors to the mesh's displayColor primvar and
         optionally binds a material that uses vertex colors for rendering.
 
@@ -921,7 +921,7 @@ class ProcessUSD(MONAIPhysioBase):
         Args:
             stage: USD stage, e.g. from :meth:`open_stage`; not saved here
             mesh_path: Path to mesh prim (e.g., "/World/Meshes/MyMesh")
-            source_primvar: Name of primvar to visualize (e.g., "vtk_cell_stress")
+            source_primvar: Name of primvar to visualize (e.g., "physio:stress")
             cmap: Matplotlib colormap name (default: "viridis")
             time_codes: List of time codes to process. If None, uses stage time range.
             intensity_range: Optional (vmin, vmax) for colormap. If None,
@@ -940,7 +940,7 @@ class ProcessUSD(MONAIPhysioBase):
             >>> usd_tools.apply_colormap_from_primvar(
             ...     stage,
             ...     "/World/Meshes/Valve",
-            ...     "vtk_cell_stress",
+            ...     "physio:stress",
             ...     cmap="plasma"
             ... )
             >>> usd_tools.save_stage(stage)

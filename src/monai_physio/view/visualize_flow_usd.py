@@ -2,7 +2,7 @@
 
 :class:`VisualizeFlowUSD` reads one ``UsdGeom.TetMesh`` that carries a
 per-vertex vector primvar whose name starts with ``velocity``, as
-:meth:`monai_physio.aorta.AortaVisualizeFlowNS.save_flow_usd` writes it, and
+:meth:`monai_physio.aorta.AortaVisualizeFlow.save_flow_usd` writes it, and
 never writes to the stage. Each frame's velocity is sampled on the GPU onto a
 regular grid (:class:`~monai_physio.view.process_flow_tracers.ProcessFlowTracers`)
 and traced there:
@@ -28,9 +28,12 @@ from typing import Any, ClassVar, Optional
 
 import numpy as np
 import warp as wp
+from matplotlib import colormaps
 from numpy.typing import NDArray
 from pxr import Usd, UsdGeom
 
+from ..usd_schema import FIELD_PREFIX, read_attributes
+from .process_cut_face import ProcessCutFace
 from .process_flow_tracers import ProcessFlowTracers
 from .visualize_base import DrawTarget, VisualizeBase
 
@@ -49,16 +52,11 @@ class VisualizeFlowUSD(VisualizeBase):
     #: speeds of all frames.
     SPEED_PERCENTILE = 99.0
 
-    #: Prefixes the VTK-to-USD exporter adds to point array names.
-    _PREFIXES = ("vtk_point_",)
-
     @classmethod
     def _velocity_primvar(cls, prim: Usd.Prim) -> Optional[UsdGeom.Primvar]:
         """The per-vertex vector primvar of a prim whose name starts with ``velocity``."""
         for primvar in UsdGeom.PrimvarsAPI(prim).GetPrimvars():
-            name = primvar.GetPrimvarName()
-            for prefix in cls._PREFIXES:
-                name = name.removeprefix(prefix)
+            name = primvar.GetPrimvarName().removeprefix(FIELD_PREFIX)
             if (
                 name.startswith("velocity")
                 and primvar.GetInterpolation() == UsdGeom.Tokens.vertex
@@ -110,6 +108,7 @@ class VisualizeFlowUSD(VisualizeBase):
         primvar = self._velocity_primvar(self.prim)
         assert primvar is not None
         self._velocity = primvar
+        self._velocity_name = primvar.GetPrimvarName().removeprefix(FIELD_PREFIX)
         self._points = UsdGeom.PointBased(self.prim).GetPointsAttr()
         # The frames of the velocity and of the points, which may differ.
         # So may those of the tetrahedra, when they change.
@@ -182,8 +181,21 @@ class VisualizeFlowUSD(VisualizeBase):
                 "particle_radius_m",
             )
         }
-        #: Origin and unit normal [m, Z up] of the seed plane, or ``None``.
+        #: Origin and unit normal [m, Z up] of the plane that holds the seeds and
+        #: the cut face, or ``None``.
         self.seed_plane: Optional[tuple[float, ...]] = None
+        #: Fields that can color the cut face.
+        self.cut_fields = self._vertex_fields()
+        #: Field that colors the face where the plane cuts the mesh; empty for
+        #: no face.
+        self.cut_face = ""
+        #: Colormap and range that a surface of the file uses for the field of
+        #: the cut face, so that both read the same; ``None`` for no such surface.
+        self.cut_look: Optional[tuple[str, tuple[float, float]]] = None
+        #: Whether the last drawing had a cut face.
+        self.cut_drawn = False
+        self._cut_arrays: tuple[tuple[int, str], Any] = ((-1, ""), None)
+        self._cut_ranges: dict[str, tuple[float, float]] = {}
 
         self._loaded: Optional[int] = None
         self._lumen: NDArray[np.float32] = np.empty((0, 3), np.float32)
@@ -194,6 +206,38 @@ class VisualizeFlowUSD(VisualizeBase):
         self._head = 0
         self._advections = 0
         self._shown: set[str] = set()
+        described = read_attributes(
+            self.prim, "PhysioFieldAPI", instance=self._velocity_name
+        )
+        if described.get("colormap") in colormaps:
+            self.colormap = described["colormap"]
+        self._show_first_view(read_attributes(self.prim, "PhysioFlowDisplayAPI"))
+
+    def _show_first_view(self, view: dict[str, Any]) -> None:
+        """Apply the settings of the file; what it leaves out stays as computed."""
+        if "mode" in view:
+            self.set_mode(view["mode"])
+        if "seeding" in view:
+            self.set_seeding(view["seeding"])
+        if view.get("cut_face") in self.cut_fields:
+            self.set_cut_face(view["cut_face"])
+        if "max_speed_m_s" in view:
+            self.set_speed_limit(view["max_speed_m_s"])
+        self.set_streamlines(
+            view.get("streamline_count", self.streamline_count),
+            view.get("streamline_length_mm", 1e3 * self.streamline_length_m) * 1e-3,
+        )
+        self.set_arrows(
+            view.get("arrow_count", self.arrow_count),
+            view.get("arrow_scale_s", self.arrow_scale_s),
+        )
+        radius_mm = view.get("particle_radius_mm")
+        self.set_particles(
+            view.get("particle_count", self.particle_count),
+            view.get("particle_step_s"),
+            view.get("trail_length"),
+            None if radius_mm is None else radius_mm * 1e-3,
+        )
 
     def _frame(self, index: int) -> tuple[NDArray[np.float32], NDArray[np.float32]]:
         """World points [m] and velocity [m/s], Z up, of the mesh at a frame."""
@@ -214,6 +258,21 @@ class VisualizeFlowUSD(VisualizeBase):
         """The vertex indices of the tetrahedra at a time, as a Warp array."""
         corners = np.asarray(self._corners.Get(time), dtype=np.int32)
         return wp.array(corners.reshape(-1, 4), dtype=wp.int32)
+
+    def _vertex_fields(self) -> list[str]:
+        """Names of the scalar and 3D vector fields at the vertices of the mesh."""
+        names = []
+        for primvar in UsdGeom.PrimvarsAPI(self.prim).GetPrimvars():
+            one = np.asarray(primvar.GetTypeName().scalarType.defaultValue)
+            if (
+                primvar.GetPrimvarName().startswith(FIELD_PREFIX)
+                and primvar.GetInterpolation() == UsdGeom.Tokens.vertex
+                and primvar.GetElementSize() == 1
+                and one.dtype.kind in "fiu"
+                and one.shape in ((), (3,))
+            ):
+                names.append(primvar.GetPrimvarName().removeprefix(FIELD_PREFIX))
+        return names
 
     def bounds(self) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
         """Lower and upper corners [m] of the mesh at the first frame that has
@@ -243,6 +302,8 @@ class VisualizeFlowUSD(VisualizeBase):
         A setting that follows from the size or the speeds of the file is taken
         over only if it was changed; else it stays as computed for this file.
         """
+        if other.cut_face in self.cut_fields:
+            self.cut_face = other.cut_face
         for name in (
             "drawing_name",
             "mode",
@@ -294,10 +355,72 @@ class VisualizeFlowUSD(VisualizeBase):
         else:
             self.seed_plane = (*(float(c) for c in origin), *(float(c) for c in normal))
 
+    @property
+    def shown(self) -> bool:
+        """Whether the flow or a cut face is shown."""
+        return self.mode != "none" or bool(self.cut_face)
+
+    @property
+    def cuts_velocity(self) -> bool:
+        """Whether the cut face shows the speed."""
+        return bool(self.cut_face == self._velocity_name)
+
+    @property
+    def shows_speed(self) -> bool:
+        """Whether a color of this layer means a speed."""
+        return self.mode != "none" or self.cuts_velocity
+
+    def set_cut_face(self, field: str) -> None:
+        """Show the face where the plane of :meth:`set_seed_plane` cuts the mesh.
+
+        Args:
+            field: One of :attr:`cut_fields`, or an empty string for no face.
+                The face shows the values of a scalar field and the length of a
+                vector field.
+        """
+        if field and field not in self.cut_fields:
+            raise ValueError(f"cut_face must be one of {self.cut_fields}")
+        self.cut_face = field
+
+    def cut_colormap(self) -> str:
+        """The matplotlib colormap of the cut face."""
+        if self.cuts_velocity:
+            return self.colormap
+        if self.cut_look is not None:
+            return self.cut_look[0]
+        described = read_attributes(self.prim, "PhysioFieldAPI", instance=self.cut_face)
+        colormap = described.get("colormap", "")
+        return colormap if colormap in colormaps else "viridis"
+
+    def cut_limits(self) -> tuple[float, float]:
+        """Values at the ends of the colormap of the cut face.
+
+        They are those of the speed for the velocity, and else those of a surface
+        that shows the field, of the file, or of all frames.
+        """
+        if self.cuts_velocity:
+            return self.speed_limits()
+        if self.cut_look is not None:
+            return self.cut_look[1]
+        if self.cut_face not in self._cut_ranges:
+            described = read_attributes(
+                self.prim, "PhysioFieldAPI", instance=self.cut_face
+            )
+            low, high = described.get("display_range", (0.0, 0.0))
+            if not low < high:
+                frames = [self._cut_values(i) for i in range(self.frame_count)]
+                shown = np.concatenate(
+                    [
+                        values[:, 0] if scalar else np.linalg.norm(values, axis=1)
+                        for values, scalar in frames
+                    ]
+                )
+                low, high = float(shown.min()), float(shown.max())
+            self._cut_ranges[self.cut_face] = (low, max(high, low + 1e-9))
+        return self._cut_ranges[self.cut_face]
+
     def set_colormap(self, colormap: str) -> None:
         """Choose the matplotlib colormap of the speed."""
-        from matplotlib import colormaps
-
         if colormap not in colormaps:
             raise ValueError(f"Unknown colormap: {colormap}")
         self.colormap = colormap
@@ -406,6 +529,69 @@ class VisualizeFlowUSD(VisualizeBase):
             self._seeds = (key, seeds)
         return self._seeds
 
+    def _cut_values(self, index: int) -> tuple[NDArray[np.float32], bool]:
+        """The field of the cut face at a frame as (n, 3) values, and whether it
+        is a scalar, which is in the first column."""
+        primvar = UsdGeom.PrimvarsAPI(self.prim).GetPrimvar(
+            f"{FIELD_PREFIX}{self.cut_face}"
+        )
+        time = Usd.TimeCode(self.timecodes[index])
+        values = np.asarray(primvar.ComputeFlattened(time), dtype=np.float32)
+        if values.ndim == 2:
+            return values, False
+        return np.pad(values[:, None], ((0, 0), (0, 2))), True
+
+    def _draw_cut(self, target: DrawTarget) -> None:
+        """Send the face where the plane cuts the mesh, or hide it."""
+        name = f"flow{self.name}/cut"
+        if not self.cut_face or self.seed_plane is None:
+            if self.cut_drawn:
+                empty = wp.empty(0, dtype=wp.vec3)
+                target.log_mesh(
+                    name, empty, wp.empty(0, dtype=wp.int32), hidden=True, on_plane=True
+                )
+            self.cut_drawn = False
+            return
+        key = (self.index, self.cut_face)
+        if self._cut_arrays[0] != key:
+            vertices, _ = self._frame(self.index)
+            values, scalar = self._cut_values(self.index)
+            tetrahedra = self._tetrahedra
+            if self._corners.GetNumTimeSamples() > 1:
+                tetrahedra = self._read_tetrahedra(
+                    Usd.TimeCode(self.timecodes[self.index])
+                )
+            if len(values) != len(vertices) or not len(vertices):
+                # A frame without the mesh or the field has nothing to cut.
+                tetrahedra = wp.empty((0, 4), dtype=wp.int32)
+            self._cut_arrays = (
+                key,
+                (
+                    wp.array(vertices, dtype=wp.vec3),
+                    wp.array(values, dtype=wp.vec3),
+                    scalar,
+                    tetrahedra,
+                ),
+            )
+        plane = np.array(self.seed_plane)
+        points, values, scalar, tetrahedra = self._cut_arrays[1]
+        corners, field = ProcessCutFace.cut(
+            points, values, scalar, tetrahedra, plane[:3], plane[3:]
+        )
+        low, high = self.cut_limits()
+        shown = (field.numpy() - low) / (high - low)
+        self.cut_drawn = bool(len(shown))
+        target.log_mesh(
+            name,
+            corners,
+            wp.array(np.arange(len(shown)), dtype=wp.int32),
+            scalars=wp.array(shown, dtype=wp.float32),
+            colormap=self.cut_colormap(),
+            dynamic=True,
+            backface_culling=False,
+            on_plane=True,
+        )
+
     def _colors(self) -> Any:
         """The lookup table of the colormap, uploaded once per colormap."""
         if self._lookup[0] != self.colormap:
@@ -430,7 +616,8 @@ class VisualizeFlowUSD(VisualizeBase):
         self._shown.intersection_update(keep)
 
     def draw(self, target: DrawTarget) -> None:
-        """Send the tracers of the current frame to a viewer."""
+        """Send the tracers and the cut face of the current frame to a viewer."""
+        self._draw_cut(target)
         kinds: dict[str, tuple[str, ...]] = {
             "none": (),
             "streamlines": ("streamlines",),

@@ -5,8 +5,11 @@ import logging
 import numpy as np
 import pytest
 import pyvista as pv
+from pxr import Usd, UsdGeom, UsdShade
 
+from monai_physio import SegmentNVSegmentCTMRI
 from monai_physio.process_usd_anatomy import ProcessUSDAnatomy
+from monai_physio.usd_schema import read_attributes, read_labels
 
 
 @pytest.fixture
@@ -44,3 +47,24 @@ def test_apply_anatomy_color_sets_field_and_cell_color(
     assert np.allclose(mesh.field_data["AnatomyColor"], expected)
     assert mesh.cell_data["Color"].shape == (mesh.n_cells, 4)
     assert mesh.cell_data["Color"].dtype == np.uint8
+
+
+def test_enhanced_meshes_name_their_organ() -> None:
+    """Surfaces and volumes get the name, code and label id of their organ."""
+    stage = Usd.Stage.CreateInMemory()
+    kidney = UsdGeom.Mesh.Define(stage, "/World/chest/soft_tissue/kidney_left")
+    aorta = UsdGeom.TetMesh.Define(stage, "/World/chest/major_vessels/frame0_aorta")
+    unknown = UsdGeom.Mesh.Define(stage, "/World/chest/table")
+    segmenter = SegmentNVSegmentCTMRI()
+    ProcessUSDAnatomy(stage).enhance_meshes(segmenter)
+    for prim, name, codes in (
+        (kidney.GetPrim(), "kidney_left", ["64033007", "7771000"]),
+        (aorta.GetPrim(), "aorta", ["15825003"]),
+    ):
+        assert read_labels(prim, "class") == [name]
+        assert read_labels(prim, "snomed_ct") == codes
+        assert read_attributes(prim, "PhysioAnatomyAPI") == {
+            "label_id": segmenter.taxonomy.label_id(name)
+        }
+        assert UsdShade.MaterialBindingAPI(prim).ComputeBoundMaterial()[0]
+    assert read_labels(unknown.GetPrim(), "class") == []

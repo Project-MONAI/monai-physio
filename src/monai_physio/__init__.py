@@ -23,8 +23,15 @@ Main Components:
 __version__ = "2026.12.0"
 
 # Data processing utilities
-from .anatomy_taxonomy import AnatomyGroup, AnatomyTaxonomy
+from .anatomy_taxonomy import (
+    TISSUES,
+    AnatomyGroup,
+    AnatomyTaxonomy,
+    Tissue,
+    TissueProperty,
+)
 from .convert_image_4d_to_3d import ConvertImage4DTo3D
+from .convert_image_to_usd import ConvertImageToUSD
 from .convert_vtk_to_usd import ConvertVTKToUSD
 from .download_data import DownloadData
 from .evaluate_movement_base import EvaluateMovementBase, MovementGroundTruth
@@ -114,9 +121,11 @@ from .workflow_reconstruct_4d import WorkflowReconstruct4D
 from .workflow_train_physicsnemo import WorkflowTrainPhysicsNeMo
 
 __all__ = [
+    "TISSUES",
     "AnatomyGroup",
     "AnatomyTaxonomy",
     "ConvertImage4DTo3D",
+    "ConvertImageToUSD",
     "ConvertVTKToUSD",
     "DistributedContext",
     "DownloadData",
@@ -162,6 +171,8 @@ __all__ = [
     "SegmentHeartSimplewareTrimmedBranches",
     "SegmentNVSegmentCT",
     "SegmentNVSegmentCTMRI",
+    "Tissue",
+    "TissueProperty",
     "TrainPhysicsNeMoBase",
     "TrainPhysicsNeMoMGN",
     "TrainPhysicsNeMoMLP",

@@ -1,4 +1,4 @@
-"""Checks of the 3D rigid-flow experiment outputs and its viewer.
+"""Checks of the 3D rigid-flow experiment outputs and of its USD file.
 
 Output checks use ``output/prepared`` and ``output/flow`` (or the folders in
 AORTA_3D_PREPARED and AORTA_3D_RESULTS) and skip when they are missing. The
@@ -9,18 +9,23 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 
 import numpy as np
 import pytest
 import pyvista as pv
+from pxr import Usd, UsdGeom
 
-from monai_physio.process_flow_boundaries import ProcessFlowBoundaries, Windkessel
-from monai_physio.view import VisualizeFlowFieldsNS
+from monai_physio.process_flow_boundaries import Windkessel
+from monai_physio.view import RecordUSD
 from monai_physio.warp_cudss_factor import WarpCuDssFactor
 from monai_physio.warp_flow_ns import WarpFlowNS
 
 ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT.parent / "BloodFlow-1D-Rigid-Warp"))
+from flow_usd import save_flow_usd_3d
+
 PREPARED = Path(os.environ.get("AORTA_3D_PREPARED", ROOT / "output" / "prepared"))
 RESULTS = Path(os.environ.get("AORTA_3D_RESULTS", ROOT / "output" / "flow"))
 CONFIG = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
@@ -104,47 +109,50 @@ def test_saved_flow() -> None:
     assert 60 < beat["root_diastolic_mmhg"] < beat["root_systolic_mmhg"] < 160
 
 
-def test_viewer_controls(tmp_path: Path) -> None:
-    """Quadratic cells, the controls and a fixed-range movie render."""
+@pytest.mark.requires_gpu
+def test_usd_file(tmp_path: Path) -> None:
+    """The USD file holds the fields of the last beat and can be shown."""
     require(RESULTS / "mesh.npz")
-    viewer = VisualizeFlowFieldsNS(RESULTS, PREPARED / "source.vtp")
-    assert np.all(viewer.grid.celltypes == pv.CellType.QUADRATIC_TETRA)
-    cells = viewer.grid.cells.reshape(-1, 11)[:10, 1:]
-    viewer.set_field("velocity")
-    viewer.update()
-    centers = viewer.grid.points[cells[:, :4]].mean(axis=1)
-    probes = pv.PolyData(centers).sample(viewer.grid, tolerance=1e-10)
-    values = viewer.grid["velocity_m_s"][cells]
-    expected = -0.125 * values[:, :4].sum(1) + 0.25 * values[:, 4:].sum(1)
-    np.testing.assert_allclose(probes["velocity_m_s"], expected, atol=1e-8)
-    speed = viewer.screenshot(tmp_path / "speed.png")
-    viewer.set_field("pressure")
-    pressure = viewer.screenshot(tmp_path / "pressure.png")
+    usd_file = tmp_path / "aorta_flow.usd"
+    save_flow_usd_3d(PREPARED, RESULTS, usd_file)
+    stage = Usd.Stage.Open(str(usd_file))
+    mesh = UsdGeom.TetMesh(stage.GetPrimAtPath("/World/aorta_flow/Mesh"))
+    # The experiment and the USD file are both in metres with Y up.
+    points = np.load(RESULTS / "mesh.npz")["points_m"]
+    np.testing.assert_allclose(mesh.GetPointsAttr().Get(0), points, atol=1e-7)
+    times = np.load(RESULTS / "time.npz")["frame_times_s"]
+    first = int(np.argmax(times >= CONFIG["report_from_s"] - 1e-9))
+    for name in ("velocity_m_s", "pressure_pa"):
+        primvar = UsdGeom.PrimvarsAPI(mesh).GetPrimvar(f"physio:{name}")
+        samples = primvar.GetAttr().GetTimeSamples()
+        assert len(samples) == len(times) - first
+        saved = np.load(RESULTS / f"{name}.npy", mmap_mode="r")
+        for time in (samples[0], samples[-1]):
+            expected = saved[first + int(time), : len(points)]
+            np.testing.assert_allclose(primvar.Get(time), expected, rtol=1e-6)
+    anatomy = UsdGeom.Mesh(stage.GetPrimAtPath("/World/source_anatomy"))
+    source = pv.PolyData(np.asarray(anatomy.GetPointsAttr().Get()))
+    whole = pv.read(PREPARED / "source.vtp")
+    # It holds what the lumen leaves out, such as the ends that were cut off.
+    assert source.n_points < 0.2 * whole.n_points
+    np.testing.assert_allclose(source.bounds[2], whole.bounds[2], atol=1e-6)
+    nearest = whole.points[[whole.find_closest_point(p) for p in source.points]]
+    np.testing.assert_allclose(source.points, nearest, atol=1e-7)
+    assert list(anatomy.GetDisplayOpacityAttr().Get()) == pytest.approx([0.2])
+    with RecordUSD(usd_file, size=(640, 480)) as record:
+        record.show_cut("pressure_pa")
+        cut = record.screenshot(tmp_path / "cut.png")
+        root_m = json.loads((PREPARED / "ports.json").read_text())["root_inlet"]
+        # The viewer is in metres with Z up.
+        assert record.viewer.cutting_plane.origin[2] == pytest.approx(
+            root_m["center_m"][1] + 0.010
+        )
+        record.show_field("pressure_pa")
+        pressure = record.screenshot(tmp_path / "pressure.png")
+        assert not np.array_equal(cut, pressure)
+        record.show_flow("streamlines")
+        speed = record.screenshot(tmp_path / "speed.png")
     assert not np.array_equal(speed, pressure)
-    values = np.r_[viewer.surface["display"], viewer.slice["display"]]
-    assert viewer.display_limits == (float(values.min()), float(values.max()))
-    viewer.set_color_mode("global")
-    viewer.update()
-    assert viewer.display_limits == viewer.limits["pressure"]
-    viewer.set_slice("y", 0.6)
-    viewer.set_vectors(True)
-    assert viewer.snapshot()["slice_points"] > 0
-    vectors = viewer.screenshot(tmp_path / "vectors.png")
-    assert not np.array_equal(pressure, vectors)
-    camera = viewer.snapshot()["camera"]
-    viewer.reset_camera(35, 15)
-    assert viewer.snapshot()["camera"] != camera
-    viewer.reset_camera()
-    assert viewer.snapshot()["camera"] == camera
-    viewer.playing = True
-    viewer.advance(viewer.times[3] + 1e-9)
-    assert viewer.index == 3
-    viewer.advance(viewer.times[-1] + 1e-9)  # The last frame gets its turn.
-    assert viewer.index == len(viewer.times) - 1
-    movie = viewer.record_movie(tmp_path / "movie.mp4", float(viewer.times[-2]))
-    assert movie["frames"] == 2 and (tmp_path / "movie.mp4").stat().st_size
-    shown = np.asarray(viewer.pressure[-2:]) / ProcessFlowBoundaries.MMHG_PA
-    assert movie["color_limits"] == pytest.approx((shown.min(), shown.max()))
 
 
 @pytest.mark.requires_gpu

@@ -8,30 +8,28 @@ A :class:`VisualizeBase` holds what to show and when (a clock, fields and
 cameras); a viewer draws it. ``import monai_physio`` does not load this
 subpackage. The interactive Newton viewer
 ``monai_physio.view.viewer_newton.ViewerNewton``
-and the offscreen screenshots and movies of the flow visualizers need the
-``[view]`` extra (``pip install "monai-physio[view]"``) and a CUDA GPU; see
+and :class:`RecordUSD`, which makes screenshots and movies without a window, need
+the ``[view]`` extra (``pip install "monai-physio[view]"``) and a CUDA GPU; see
 :doc:`../viewing_usd`.
 
-The flow visualizers read the folders that
-:class:`~monai_physio.aorta.AortaVisualizeFlowNS`,
-:class:`~monai_physio.aorta.AortaVisualizeFlowLB` and the 1D workflow write.
-Draw one interactively with::
+What the viewer shows comes from a USD file. Open it interactively with
+``monai-physio-view FILE`` or :func:`launch`, or make pictures and movies of it
+with::
 
-    from pathlib import Path
+    from monai_physio.view import RecordUSD
 
-    from monai_physio.view import VisualizeFlowFieldsNS
-    from monai_physio.view.viewer_newton import ViewerNewton
-
-    visualize = VisualizeFlowFieldsNS(Path("results_folder"))
-    ViewerNewton([visualize]).run()
-
-or make a picture or movie without a window with
-:meth:`VisualizeFlowFieldsBase.screenshot` and
-:meth:`VisualizeFlowFieldsBase.record_movie`.
+    with RecordUSD("aorta_flow.usd") as record:
+        record.show_field("pressure_pa")
+        record.screenshot("peak_pressure.png")
+        record.show_flow("streamlines")
+        record.record_movie("speed.mp4")
 
 :class:`~monai_physio.view.visualize_usd.VisualizeUSD` plays the surfaces of a
-USD file and :class:`VisualizeFlowUSD` the velocity field of a tetrahedral
-mesh in it, as ``monai-physio-view`` does; see :doc:`../viewing_usd`.
+USD file, :class:`VisualizeFlowUSD` the velocity field of a tetrahedral mesh in
+it, and :class:`VisualizeImageUSD` slices of its medical images.
+
+.. autoclass:: RecordUSD
+   :members:
 
 .. autoclass:: Camera
    :members:
@@ -42,19 +40,13 @@ mesh in it, as ``monai-physio-view`` does; see :doc:`../viewing_usd`.
 .. autoclass:: VisualizeBase
    :members:
 
-.. autoclass:: VisualizeFlowFieldsBase
-   :members:
-
-.. autoclass:: VisualizeFlowFieldsNS
-   :members:
-
-.. autoclass:: VisualizeFlowFieldsLB
-   :members:
-
-.. autoclass:: VisualizeFlowFields1DNS
-   :members:
-
 .. autoclass:: VisualizeFlowUSD
+   :members:
+
+.. autoclass:: VisualizeImage
+   :members:
+
+.. autoclass:: VisualizeImageUSD
    :members:
 
 .. autoclass:: monai_physio.view.visualize_usd.VisualizeUSD

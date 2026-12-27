@@ -64,7 +64,7 @@ def write_flow_stage(
         Vt.Vec4iArray.FromNumpy(np.array(_TETRAHEDRA, np.int32))
     )
     velocity = UsdGeom.PrimvarsAPI(mesh).CreatePrimvar(
-        "vtk_point_velocity_m_s",
+        "physio:velocity_m_s",
         Sdf.ValueTypeNames.Vector3fArray,
         UsdGeom.Tokens.vertex,
     )
@@ -117,6 +117,17 @@ class _Recorder:
 
     log_arrows = log_lines
 
+    def log_mesh(
+        self,
+        name: str,
+        points: Any,
+        indices: Any,
+        *,
+        hidden: bool = False,
+        **options: Any,
+    ) -> None:
+        self._keep(name, hidden, points=points, indices=indices, **options)
+
 
 def _draw(flow: VisualizeFlowUSD) -> dict[str, dict[str, Any]]:
     recorder = _Recorder()
@@ -130,7 +141,7 @@ def test_only_tetrahedra_with_a_vertex_velocity_are_flows(tmp_path: Path) -> Non
     with pytest.raises(ValueError, match="is not one of"):
         VisualizeFlowUSD(path, "/World/other")
     stage = Usd.Stage.Open(str(path))
-    stage.GetPrimAtPath(PRIM).RemoveProperty("primvars:vtk_point_velocity_m_s")
+    stage.GetPrimAtPath(PRIM).RemoveProperty("primvars:physio:velocity_m_s")
     plain = tmp_path / "plain.usda"
     stage.GetRootLayer().Export(str(plain))
     assert VisualizeFlowUSD.flow_prims(plain) == []
@@ -252,6 +263,62 @@ def test_particles_move_a_step_per_draw_and_keep_their_trail(
     assert _draw(flow) == {}
 
 
+def test_the_cut_face_shows_the_field_on_the_plane(tmp_path: Path) -> None:
+    """The triangles tile the section, with the linear field of the mesh."""
+    path = write_flow_stage(tmp_path / "flow.usda")
+    stage = Usd.Stage.Open(str(path))
+    mesh = UsdGeom.TetMesh(stage.GetPrimAtPath(PRIM))
+    x, y, _ = np.asarray(mesh.GetPointsAttr().Get()).T
+    UsdGeom.PrimvarsAPI(mesh).CreatePrimvar(
+        "physio:pressure_pa", Sdf.ValueTypeNames.FloatArray, UsdGeom.Tokens.vertex
+    ).Set(Vt.FloatArray.FromNumpy((100.0 * x - 50.0 * y).astype(np.float32)))
+    stage.GetRootLayer().Save()
+    flow = VisualizeFlowUSD(path)
+    flow.set_mode("none")
+    assert flow.cut_fields == ["pressure_pa", "velocity_m_s"]
+    with pytest.raises(ValueError, match="cut_face must be one of"):
+        flow.set_cut_face("stress")
+    flow.set_cut_face("pressure_pa")
+    assert flow.shown and not flow.shows_speed
+    assert _draw(flow) == {}, "Without a plane there is no face"
+    origin, normal = np.array([0.4, 0.1, 0.1]), np.array([0.8, 0.6, 0.0])
+    flow.set_seed_plane(origin, normal)
+    # The values at the vertices are from -10 to 100.
+    assert flow.cut_limits() == pytest.approx((-10.0, 100.0))
+    face = _draw(flow)[f"{NAME}/cut"]
+    assert face["on_plane"] and not face["hidden"] and flow.cut_drawn
+    points = face["points"]
+    np.testing.assert_allclose((points - origin) @ normal, 0.0, atol=1e-6)
+    corners = points[face["indices"]].reshape(-1, 3, 3)
+    areas = np.linalg.norm(
+        np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]), axis=1
+    )
+    # The plane leaves the 0.2 x 0.2 m section of the box at an angle.
+    assert areas.sum() / 2 == pytest.approx(0.2 * 0.2 / 0.8, rel=1e-5)
+    expected = 100.0 * points[:, 0] - 50.0 * points[:, 1]
+    np.testing.assert_allclose(110.0 * face["scalars"] - 10.0, expected, atol=1e-3)
+    # The range and colors of a surface that shows the field are taken over.
+    flow.cut_look = ("gray", (0.0, 200.0))
+    face = _draw(flow)[f"{NAME}/cut"]
+    assert face["colormap"] == "gray"
+    np.testing.assert_allclose(200.0 * face["scalars"], expected, atol=1e-3)
+    # A vector field shows its length: 0.5 m/s, then 1 m/s.
+    flow.set_cut_face("velocity_m_s")
+    for frame, speed in enumerate((0.5, 1.0)):
+        flow.set_time(frame)
+        face = _draw(flow)[f"{NAME}/cut"]
+        np.testing.assert_allclose(face["scalars"], speed, atol=1e-5)
+        assert face["colormap"] == "turbo"
+    # A plane beside the mesh cuts no face.
+    flow.set_seed_plane(np.array([5.0, 0.0, 0.0]), normal)
+    assert len(_draw(flow)[f"{NAME}/cut"]["points"]) == 0 and not flow.cut_drawn
+    flow.set_seed_plane(origin, normal)  # type: ignore[unreachable]
+    _draw(flow)
+    flow.set_cut_face("")
+    assert _draw(flow)[f"{NAME}/cut"]["hidden"]
+    assert _draw(flow) == {}
+
+
 def test_a_y_up_stage_in_centimetres_gives_the_same_flow(tmp_path: Path) -> None:
     """Points are scaled and turned to Z up; the velocity is only turned."""
     path = write_flow_stage(tmp_path / "y_up.usda", up_axis="Y", meters_per_unit=0.01)
@@ -316,6 +383,42 @@ def test_the_viewer_draws_each_flow_mode_inside_the_surface(
         assert np.abs(pixels - plain).max(axis=2).astype(bool).mean() > 0.01, mode
 
 
+@pytest.mark.parametrize("renderer", _RENDERERS)
+def test_the_viewer_draws_the_cut_face_in_place_of_the_plane(
+    renderer: str, tmp_path: Path
+) -> None:
+    """The face closes the cut and is not cut itself; it follows the plane."""
+    pytest.importorskip("newton")
+    from monai_physio.view import Camera
+    from monai_physio.view.viewer_newton import ViewerNewton
+
+    path = write_flow_stage(tmp_path / "flow.usda")
+    surface, flow = VisualizeUSD(path), VisualizeFlowUSD(path)
+    flow.set_mode("none")
+    flow.set_colormap("gray_r")
+    # Look along -x at the end of the box.
+    surface.cameras = {"end": Camera((2.0, 0.1, 0.1), 180.0, 0.0, (0.5, 0.1, 0.1))}
+    viewer = ViewerNewton(
+        [surface, flow], renderer=renderer, headless=True, width=200, height=150
+    )
+    try:
+        viewer.set_playing(False)
+        viewer.set_time(0.1)
+        viewer.cutting_plane.enabled = True
+        viewer.run(frames=2)
+        middle = np.s_[70:80, 95:105, :3]
+        opened = viewer.pixels()[middle].astype(int)
+        flow.set_cut_face("velocity_m_s")
+        viewer.run(frames=2)
+        closed = viewer.pixels()[middle].astype(int)
+        assert flow.cut_drawn
+        # The speed is at the upper end of the range, which is black.
+        assert closed.max() < opened.min()
+        assert closed.std(axis=(0, 1)).max() < 3, "The face must not flicker"
+    finally:
+        viewer.close()
+
+
 def test_the_command_shows_a_flow_or_says_that_the_file_has_none(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -332,7 +435,7 @@ def test_the_command_shows_a_flow_or_says_that_the_file_has_none(
     assert image.is_file()
 
     stage = Usd.Stage.Open(str(path))
-    stage.GetPrimAtPath(PRIM).RemoveProperty("primvars:vtk_point_velocity_m_s")
+    stage.GetPrimAtPath(PRIM).RemoveProperty("primvars:physio:velocity_m_s")
     plain = tmp_path / "plain.usda"
     stage.GetRootLayer().Export(str(plain))
     monkeypatch.setattr("sys.argv", ["monai-physio-view", str(plain), *arguments])
@@ -354,7 +457,7 @@ def test_the_frames_are_those_of_the_points_and_of_an_indexed_velocity(
     prim = stage.GetPrimAtPath(PRIM)
     points = UsdGeom.PointBased(prim).GetPointsAttr()
     points.Set(points.Get(), Usd.TimeCode(2))
-    velocity = UsdGeom.PrimvarsAPI(prim).GetPrimvar("vtk_point_velocity_m_s")
+    velocity = UsdGeom.PrimvarsAPI(prim).GetPrimvar("physio:velocity_m_s")
     for frame, speed in enumerate((0.5, 1.0)):
         one = np.array([[speed, 0.0, 0.0]], np.float32)
         velocity.Set(Vt.Vec3fArray.FromNumpy(one), Usd.TimeCode(frame))
@@ -468,7 +571,7 @@ def test_a_flow_that_starts_empty_is_shown_from_its_first_points(
     path = write_flow_stage(tmp_path / "flow.usda")
     stage = Usd.Stage.Open(str(path))
     mesh = UsdGeom.TetMesh(stage.GetPrimAtPath(PRIM))
-    velocity = UsdGeom.PrimvarsAPI(mesh).GetPrimvar("vtk_point_velocity_m_s")
+    velocity = UsdGeom.PrimvarsAPI(mesh).GetPrimvar("physio:velocity_m_s")
     points, corners = mesh.GetPointsAttr(), mesh.GetTetVertexIndicesAttr()
     whole, tetrahedra = points.Get(), corners.Get()
     points.Clear()
@@ -485,6 +588,14 @@ def test_a_flow_that_starts_empty_is_shown_from_its_first_points(
     np.testing.assert_allclose(flow.bounds()[1], [1.0, 0.2, 0.2], atol=1e-6)
     assert flow.speed_limits() == pytest.approx((0.0, 1.0))
     assert _draw(flow) == {}
+    flow.set_cut_face("velocity_m_s")
+    flow.set_seed_plane(np.array([0.5, 0.1, 0.1]), np.array([1.0, 0.0, 0.0]))
+    assert len(_draw(flow)[f"{NAME}/cut"]["points"]) == 0
+    flow.set_time(1)
+    assert len(_draw(flow)[f"{NAME}/cut"]["points"]) > 0
+    flow.set_cut_face("")
+    flow.set_time(0)
+    _draw(flow)
     flow.set_time(1)
     assert not _draw(flow)[f"{NAME}/particles"]["hidden"]
     flow.set_time(0)
@@ -521,7 +632,7 @@ def _write_speeds(path: Path, speed: float) -> Path:
     """Write the flow stage with one speed [m/s] along +x at both frames."""
     stage = Usd.Stage.Open(str(write_flow_stage(path)))
     primvars = UsdGeom.PrimvarsAPI(stage.GetPrimAtPath(PRIM))
-    velocity = primvars.GetPrimvar("vtk_point_velocity_m_s")
+    velocity = primvars.GetPrimvar("physio:velocity_m_s")
     for frame in range(2):
         velocity.Set(Vt.Vec3fArray([(speed, 0.0, 0.0)] * 8), Usd.TimeCode(frame))
     stage.GetRootLayer().Save()
@@ -572,7 +683,7 @@ def test_a_file_without_flow_shows_the_surfaces_in_their_own_opacity(
     flowing = write_flow_stage(tmp_path / "flow.usda")
     still = write_flow_stage(tmp_path / "still.usda")
     stage = Usd.Stage.Open(str(still))
-    stage.GetPrimAtPath(PRIM).RemoveProperty("primvars:vtk_point_velocity_m_s")
+    stage.GetPrimAtPath(PRIM).RemoveProperty("primvars:physio:velocity_m_s")
     stage.GetRootLayer().Save()
     source = ProcessUSDSource(flowing)
     viewer = ViewerNewton(source.layers(), headless=True, width=64, height=64)
@@ -585,3 +696,21 @@ def test_a_file_without_flow_shows_the_surfaces_in_their_own_opacity(
             assert surface.shown_opacity(PRIM) == opacity
     finally:
         viewer.close()
+
+
+def test_only_scalars_and_3d_vectors_color_the_cut_face(tmp_path: Path) -> None:
+    path = write_flow_stage(tmp_path / "flow.usda")
+    stage = Usd.Stage.Open(str(path))
+    primvars = UsdGeom.PrimvarsAPI(stage.GetPrimAtPath(PRIM))
+    types = Sdf.ValueTypeNames
+    for name, kind in (
+        ("pressure_pa", types.FloatArray),
+        ("label", types.IntArray),
+        ("pair", types.Float2Array),
+        ("color", types.Color4fArray),
+        ("note", types.StringArray),
+    ):
+        primvars.CreatePrimvar(f"physio:{name}", kind, UsdGeom.Tokens.vertex)
+    stage.GetRootLayer().Save()
+    fields = VisualizeFlowUSD(path).cut_fields
+    assert set(fields) == {"velocity_m_s", "pressure_pa", "label"}

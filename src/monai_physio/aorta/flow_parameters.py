@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from ..anatomy_taxonomy import TISSUES
 from ..process_flow_boundaries import ProcessFlowBoundaries
 
 
@@ -40,6 +41,10 @@ class AortaFlowParameters:
     directly; :meth:`AortaProcessFlow.calibrated` replaces them in its copy.
     Their defaults are the values the rigid BloodFlow experiments tuned for
     their inflow.
+
+    **Blood and wall properties** default to the ``blood`` and ``aortic_wall``
+    entries of :data:`monai_physio.TISSUES`, which hold their published ranges
+    and sources.
     """
 
     # Per-patient inputs; these defaults are an example patient.
@@ -73,22 +78,18 @@ class AortaFlowParameters:
     )
     #: Initial Windkessel capacitor pressure.  Adult diastolic ~80 mmHg.
     initial_pressure_pa: float = 80.0 * ProcessFlowBoundaries.MMHG_PA
-    #: Blood density.  Adult blood 1050-1060 kg/m^3.
-    density_kg_m3: float = 1060.0
-    #: Blood dynamic viscosity (Newtonian).  Adult blood 3-4 mPa s at high
-    #: shear.
-    viscosity_pa_s: float = 0.004
-    #: Wall Young's modulus (FSI only).  Adult aorta ~0.3-1 MPa, stiffer with
-    #: age.
-    young_modulus_pa: float = 1.0e6
-    #: Wall Poisson ratio (FSI only).  The arterial wall is nearly
-    #: incompressible (~0.5).
-    poisson_ratio: float = 0.45
-    #: Wall thickness (FSI only).  Adult thoracic aorta ~2 mm.
-    wall_thickness_mm: float = 1.5
+    #: Blood density.
+    density_kg_m3: float = TISSUES["blood"].value("density_kg_m3")
+    #: Blood dynamic viscosity (Newtonian).
+    viscosity_pa_s: float = TISSUES["blood"].value("viscosity_pa_s")
+    #: Wall Young's modulus (FSI only).
+    young_modulus_pa: float = TISSUES["aortic_wall"].value("young_modulus_pa")
+    #: Wall Poisson ratio (FSI only).
+    poisson_ratio: float = TISSUES["aortic_wall"].value("poisson_ratio")
+    #: Wall thickness (FSI only).
+    wall_thickness_mm: float = TISSUES["aortic_wall"].value("wall_thickness_mm")
     #: Stiffness of the elastic support of the outer wall surface (FSI only).
-    #: Perivascular support, not measured.
-    tether_stiffness_pa_m: float = 5.0e5
+    tether_stiffness_pa_m: float = TISSUES["aortic_wall"].value("tether_stiffness_pa_m")
 
     @property
     def mean_pressure_mmhg(self) -> float:

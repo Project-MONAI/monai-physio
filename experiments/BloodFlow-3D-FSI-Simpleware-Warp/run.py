@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import time
 from pathlib import Path
 from typing import Any, Optional
@@ -25,6 +26,9 @@ from monai_physio.warp_fluid_structure_ns import WarpFluidStructureNS
 from monai_physio.warp_hyperelastic_wall import WarpHyperelasticWall
 
 ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT.parent / "BloodFlow-1D-Rigid-Warp"))
+from flow_usd import USD_FILE, save_flow_usd_3d
+
 REPOSITORY = ROOT.parents[1]
 MMHG = 133.322
 
@@ -281,7 +285,9 @@ def main() -> None:
     config = json.loads(args.config.read_text(encoding="utf-8"))
     config["precision"] = args.precision or config["precision"]
     wp.init()
-    report = run(args.preparation.resolve(), args.output.resolve(), config, args.steps)
+    output = args.output.resolve()
+    report = run(args.preparation.resolve(), output, config, args.steps)
+    save_flow_usd_3d(args.preparation.resolve(), output, output / USD_FILE)
     print(json.dumps(report["summary"], indent=2))
 
 

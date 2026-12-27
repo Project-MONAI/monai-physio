@@ -37,10 +37,10 @@ class FrameOverlay:
         *,
         header: str,
         caption: str,
-        title: str,
-        colormap: str,
-        limits: tuple[float, float],
-        label_format: str,
+        title: str = "",
+        colormap: Optional[str] = None,
+        limits: tuple[float, float] = (0.0, 1.0),
+        label_format: str = "%.2f",
         inflow: Optional[tuple[NDArray[np.float64], NDArray[np.float64], int]] = None,
     ) -> NDArray[np.uint8]:
         """Return the frame with a time header, caption, scalar bar and inflow chart.
@@ -49,7 +49,8 @@ class FrameOverlay:
             header: Text at the upper left.
             caption: Text at the lower left.
             title: Scalar bar title.
-            colormap: Matplotlib colormap name of the scalar bar.
+            colormap: Matplotlib colormap name of the scalar bar; no bar is drawn
+                without one.
             limits: Values at the bottom and top of the scalar bar.
             label_format: ``%`` format of the scalar bar's tick labels.
             inflow: Optional ``(times_s, flow_m3_s, index)`` of an inflow curve
@@ -64,7 +65,8 @@ class FrameOverlay:
             fill=self._CAPTION,
             font=font,
         )
-        self._scalar_bar(title, colormap, limits, label_format)
+        if colormap is not None:
+            self._scalar_bar(title, colormap, limits, label_format)
         if inflow is not None:
             self._inflow_chart(*inflow)
         return np.asarray(self._image.convert("RGB"), dtype=np.uint8)
@@ -111,8 +113,10 @@ class FrameOverlay:
         width, height = self._image.size
         left, top = int(0.02 * width), int(0.2 * height)
         right, bottom = int(0.36 * width), int(0.44 * height)
-        draw.rectangle((left, top, right, bottom), fill=self._PANEL)
         plot = (left + 64, top + 24, right - 14, bottom - 34)
+        if plot[0] >= plot[2] or plot[1] >= plot[3]:
+            return  # The picture is too small for a chart.
+        draw.rectangle((left, top, right, bottom), fill=self._PANEL)
         flow_ml = flow * 1e6
         x_low, x_high = float(times[0]), float(times[-1])
         y_low, y_high = min(0.0, float(flow_ml.min())), float(flow_ml.max())

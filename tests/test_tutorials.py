@@ -55,6 +55,7 @@ from pxr import Usd, UsdGeom
 from monai_physio import register_images_greedy
 from monai_physio.process_tests import ProcessTests
 from monai_physio.register_images_icon import RegisterImagesICON
+from monai_physio.usd_schema import attribute_name
 
 from .conftest import skip_or_fail_missing_data, tutorial_data_is_required
 from .test_warp_flow_ns import require_cudss
@@ -89,6 +90,7 @@ _METRIC_IGNORE_KEYS = [
     # their tests assert convergence (unconverged_coupling_steps == 0) and the
     # port flow balance (max_net_port_flow_relative) directly.
     "max_coupling_iterations",
+    "capped_coupling_steps",
     "mean_coupling_iterations",
     "max_coupling_residual",
     "max_coupling_residual_m",
@@ -279,6 +281,13 @@ class TestTutorial01ConvertToUSDSlicerHeart4DCT:
         assert results["usd_file"], "USD file path should not be empty"
         assert Path(results["usd_file"]).exists(), "USD file should exist"
         assert results["screenshots"], "Tutorial 1 should produce screenshots"
+        stage = Usd.Stage.Open(results["ct_usd_file"])
+        voxels = stage.GetPrimAtPath("/World/Images/heart_ct").GetAttribute(
+            attribute_name("PhysioImageAPI", "voxels")
+        )
+        # One CT phase per time code of the model, one beat per second.
+        assert voxels.GetTimeSamples() == [0.0, 1.0]
+        assert stage.GetTimeCodesPerSecond() == 2.0
 
         tt = ProcessTests(
             class_name=self._class_name,
@@ -1939,7 +1948,7 @@ class TestTutorial24CompareAortaFlowNSLBChest3DCT:
             "tutorial_23_simulate_aorta_flow_fsi_lb_chest_3d_ct",
         ):
             _require_files(
-                _TUTORIAL_OUTPUT / name, "summary.json", f"Run {name}.py first."
+                _TUTORIAL_OUTPUT / name, "aorta_flow.usd", f"Run {name}.py first."
             )
 
         results = _run_tutorial_script(

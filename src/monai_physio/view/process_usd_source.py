@@ -12,13 +12,15 @@ import shutil
 import tempfile
 import time
 from pathlib import Path
-from typing import Optional, Union
+from typing import Any, Optional, Union
 
-from pxr import Sdf, UsdUtils
+from pxr import Sdf, Usd, UsdUtils
 
 from ..monai_physio_base import MONAIPhysioBase
+from ..usd_schema import read_attributes
 from .visualize_base import VisualizeBase
 from .visualize_flow_usd import VisualizeFlowUSD
+from .visualize_image_usd import VisualizeImageUSD
 from .visualize_usd import VisualizeUSD
 
 
@@ -39,6 +41,9 @@ class ProcessUSDSource(MONAIPhysioBase):
         if not Path(path).is_file():
             raise FileNotFoundError(path)
         self.path = Path(path)
+        #: How the file asks to be shown first, by the names of ``PhysioViewAPI``;
+        #: read by :meth:`layers`.
+        self.first_view: dict[str, Any] = {}
         self._folder = tempfile.TemporaryDirectory(
             prefix="monai_physio_view_", ignore_cleanup_errors=True
         )
@@ -83,15 +88,27 @@ class ProcessUSDSource(MONAIPhysioBase):
         """Open the file as it is now.
 
         Returns:
-            A :class:`VisualizeUSD` of its surfaces, then a
-            :class:`VisualizeFlowUSD` for each tetrahedral mesh with a velocity.
+            A :class:`VisualizeUSD` of its surfaces, if it has any, a
+            :class:`VisualizeFlowUSD` for each tetrahedral mesh with a velocity
+            and a :class:`VisualizeImageUSD` for each image.
+
+        Raises:
+            ValueError: If the file has none of these.
         """
         # Before copying, so that a change during the copy is noticed.
         stamp = self._seen = self._stamp()
         copy = self._snapshot()
-        layers: list[VisualizeBase] = [VisualizeUSD(copy, loop=loop)]
+        stage = Usd.Stage.Open(str(copy))
+        images = VisualizeImageUSD.image_prims(copy)
+        layers: list[VisualizeBase] = []
+        if VisualizeUSD.drawn_prims(stage) or not images:
+            layers.append(VisualizeUSD(copy, loop=loop))
         for prim_path in VisualizeFlowUSD.flow_prims(copy):
             layers.append(VisualizeFlowUSD(copy, prim_path, loop=loop))
+        for prim_path in images:
+            layers.append(VisualizeImageUSD(copy, prim_path, loop=loop))
+        world = stage.GetDefaultPrim() or stage.GetPrimAtPath("/World")
+        self.first_view = read_attributes(world, "PhysioViewAPI") if world else {}
         # Only now, so that a file that could not be read is tried again.
         self._loaded = stamp
         return layers

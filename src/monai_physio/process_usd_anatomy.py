@@ -39,6 +39,7 @@ import numpy as np
 from pxr import Sdf, UsdGeom, UsdShade
 
 from .monai_physio_base import MONAIPhysioBase
+from .usd_schema import write_part
 
 if TYPE_CHECKING:
     import pyvista as pv
@@ -1044,7 +1045,10 @@ class ProcessUSDAnatomy(MONAIPhysioBase):
         binding_api.Bind(material)
 
     def enhance_meshes(self, segmentator: Any) -> None:
-        """Apply per-organ OmniSurface materials to every matching mesh prim.
+        """Name the organ of every matching mesh prim and give it a material.
+
+        The prim gets the name, SNOMED CT code and label id of its organ
+        (:func:`monai_physio.usd_schema.write_part`) and an OmniSurface material.
 
         Both ``UsdGeom.Mesh`` and ``UsdGeom.TetMesh`` prims are matched.
 
@@ -1084,10 +1088,12 @@ class ProcessUSDAnatomy(MONAIPhysioBase):
         # applies, fall back to the "other" entry (always present in
         # DEFAULT_RENDER_PARAMS, so the lookup is safe).
         organ_params: dict[str, dict[str, Any]] = {}
+        label_ids: dict[str, int] = {}
         default_params: dict[str, Any] = self.render_params["other"]
         for group_name in taxonomy.group_names():
             group_params = self.render_params.get(group_name, default_params)
-            for organ_name in taxonomy.labels_in_group(group_name).values():
+            for label_id, organ_name in taxonomy.labels_in_group(group_name).items():
+                label_ids[organ_name] = label_id
                 selected = group_params
                 for key in override_keys:
                     if key in organ_name.lower():
@@ -1102,7 +1108,8 @@ class ProcessUSDAnatomy(MONAIPhysioBase):
             # ConvertVTKToUSD may prefix prim names with an index like
             # "frame0_<organ>"; accept the suffix as a match too.
             prim_sub_name = "_".join(prim_name.split("_")[1:])
-            params = organ_params.get(prim_name) or organ_params.get(prim_sub_name)
-            if params is None:
+            organ_name = prim_name if prim_name in organ_params else prim_sub_name
+            if organ_name not in organ_params:
                 continue
-            self.apply_anatomy_material_to_prim(prim, params)
+            self.apply_anatomy_material_to_prim(prim, organ_params[organ_name])
+            write_part(prim, organ_name, label_ids[organ_name])

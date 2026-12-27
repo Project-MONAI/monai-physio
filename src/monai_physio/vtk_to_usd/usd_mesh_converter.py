@@ -4,6 +4,7 @@ Handles geometry, normals, colors, primvars, and time-varying attributes.
 """
 
 import logging
+from dataclasses import replace
 from typing import Optional
 
 import numpy as np
@@ -16,6 +17,7 @@ from .usd_utils import (
     create_primvar,
     lps_normals_to_usd,
     lps_points_to_usd,
+    sanitize_primvar_name,
     triangulate_face,
 )
 
@@ -268,7 +270,10 @@ class UsdMeshConverter:
         time_code: Optional[float],
         triangulation_face_map: Optional[np.ndarray] = None,
     ) -> None:
-        """Add generic data arrays as primvars.
+        """Add generic data arrays as primvars named ``physio:<array name>``.
+
+        A per-face array that shares its name with a per-point array gets the
+        suffix ``_face``.
 
         Args:
             mesh: USD mesh
@@ -279,96 +284,81 @@ class UsdMeshConverter:
                 uniform-interpolation arrays sized to the source face count
                 are expanded so they match the triangulated face count.
         """
+        arrays: list[GenericArray] = []
         for array in mesh_data.generic_arrays:
-            if triangulation_face_map is not None and array.interpolation == "uniform":
-                data = np.asarray(array.data)
-                if len(data) == triangulation_face_map.shape[0]:
-                    # Already triangle-aligned (e.g. derived primvar that was
-                    # built post-triangulation). Leave it alone.
-                    pass
-                elif (
-                    len(data) > 0
-                    and triangulation_face_map.size > 0
-                    and triangulation_face_map.max() < len(data)
-                ):
-                    expanded_data = data[triangulation_face_map]
-                    array = GenericArray(
-                        name=array.name,
-                        data=expanded_data,
-                        num_components=array.num_components,
-                        data_type=array.data_type,
-                        interpolation=array.interpolation,
-                    )
-            # Avoid authoring large multi-component tensors as flat float[] vertex primvars.
-            # Omniverse/Hydra can be unstable when such primvars have elementSize > 1.
-            # Instead, split into multiple primvars with <= 3 components each.
-            if array.num_components > 4:
-                try:
-                    data = np.asarray(array.data)
-                    # Data should already be normalized to 2D by GenericArray.__post_init__
-                    # (or 1D for scalar arrays with num_components=1, but we're in num_components>4 branch)
-                    if data.ndim != 2 or data.shape[1] != array.num_components:
-                        logger.warning(
-                            "Skipping primvar %s: unexpected shape %s for num_components=%d",
-                            array.name,
-                            data.shape,
-                            array.num_components,
-                        )
-                        continue
-
-                    # Determine prefix based on interpolation
-                    if array.interpolation == "vertex":
-                        prefix = self.settings.point_array_prefix
-                    elif array.interpolation == "uniform":
-                        prefix = self.settings.cell_array_prefix
-                    else:
-                        prefix = ""
-
-                    # Split into chunks of 3 components (last chunk may be 1 or 2)
-                    for chunk_idx, start in enumerate(
-                        range(0, array.num_components, 3)
-                    ):
-                        chunk = data[:, start : start + 3]
-                        if chunk.size == 0:
-                            continue
-                        chunk_name = f"{array.name}_c{chunk_idx}"
-                        chunk_arr = GenericArray(
-                            name=chunk_name,
-                            data=chunk,
-                            num_components=int(chunk.shape[1]),
-                            data_type=array.data_type,
-                            interpolation=array.interpolation,
-                        )
-                        create_primvar(mesh, chunk_arr, prefix, time_code)
-
-                except Exception as e:  # noqa: BLE001 - USD raises assorted errors
-                    logger.warning("Failed to split primvar %s: %s", array.name, e)
+            per_face = array.interpolation == "uniform"
+            if per_face and not self.settings.preserve_cell_arrays:
                 continue
-
-            # Determine prefix based on interpolation
-            if array.interpolation == "vertex":
-                prefix = self.settings.point_array_prefix
-            elif array.interpolation == "uniform":
-                prefix = self.settings.cell_array_prefix
-            else:
-                prefix = ""
-
-            # Skip if not preserving this type of array
             if (
                 array.interpolation == "vertex"
                 and not self.settings.preserve_point_arrays
             ):
                 continue
+            data = np.asarray(array.data)
+            # An array that is as long as the triangles, such as a primvar derived
+            # after triangulation, is left alone.
+            if (
+                triangulation_face_map is not None
+                and per_face
+                and len(data) != len(triangulation_face_map)
+                and len(data) > 0
+                and triangulation_face_map.size > 0
+                and triangulation_face_map.max() < len(data)
+            ):
+                array = replace(array, data=data[triangulation_face_map])
+            arrays.extend(self._split_tensor(array))
+
+        point_names = {
+            sanitize_primvar_name(array.name)
+            for array in arrays
+            if array.interpolation == "vertex"
+        }
+        taken = {sanitize_primvar_name(array.name) for array in arrays}
+        for array in arrays:
             if (
                 array.interpolation == "uniform"
-                and not self.settings.preserve_cell_arrays
+                and sanitize_primvar_name(array.name) in point_names
             ):
-                continue
-
+                name = f"{array.name}_face"
+                while sanitize_primvar_name(name) in taken:
+                    name += "_face"
+                taken.add(sanitize_primvar_name(name))
+                array = replace(array, name=name)
             try:
-                create_primvar(mesh, array, prefix, time_code)
+                create_primvar(mesh, array, time_code)
             except Exception as e:  # noqa: BLE001 - USD raises assorted errors
                 logger.warning(f"Failed to create primvar for {array.name}: {e}")
+
+    @staticmethod
+    def _split_tensor(array: GenericArray) -> list[GenericArray]:
+        """Split an array of more than four components into threes.
+
+        Omniverse/Hydra can be unstable when large multi-component tensors are
+        flat float[] vertex primvars with elementSize > 1. The parts are named
+        ``<name>_c0``, ``<name>_c1`` and so on; the last may have one or two
+        components.
+        """
+        if array.num_components <= 4:
+            return [array]
+        data = np.asarray(array.data)
+        if data.ndim != 2 or data.shape[1] != array.num_components:
+            logger.warning(
+                "Skipping primvar %s: unexpected shape %s for num_components=%d",
+                array.name,
+                data.shape,
+                array.num_components,
+            )
+            return []
+        parts = [data[:, start : start + 3] for start in range(0, data.shape[1], 3)]
+        return [
+            replace(
+                array,
+                name=f"{array.name}_c{index}",
+                data=part,
+                num_components=part.shape[1],
+            )
+            for index, part in enumerate(parts)
+        ]
 
     def create_time_varying_mesh(
         self,

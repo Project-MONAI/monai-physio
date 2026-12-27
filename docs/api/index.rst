@@ -80,9 +80,7 @@ By Category
    * :class:`~monai_physio.WarpCuDssFactor` - GPU sparse direct factorization with cuDSS
    * :class:`~monai_physio.WarpHyperelasticWall` - Prestressed Neo-Hookean vessel wall
    * :class:`~monai_physio.WarpFluidStructureNS` - Two-way fluid-structure coupling
-   * :class:`~monai_physio.view.VisualizeFlowFieldsBase` and
-     :class:`~monai_physio.view.VisualizeFlowFieldsNS` - Flow-field viewer and movie export
-   * :class:`~monai_physio.view.VisualizeFlowFields1DNS` - 1D flow viewer and movie export
+   * :class:`~monai_physio.view.RecordUSD` - Screenshots and movies of a flow USD file
    * ``monai_physio.aorta`` (needs the ``[aorta]`` extra):
      :class:`~monai_physio.aorta.AortaProcessGeometry`,
      :class:`~monai_physio.aorta.AortaFlowParameters`,
@@ -100,6 +98,7 @@ By Category
    * :mod:`~monai_physio.process_usd` - USD file utilities
    * :mod:`~monai_physio.process_usd_anatomy` - Anatomical structure tools
    * :class:`~monai_physio.ConvertVTKToUSD` - VTK to USD conversion
+   * :class:`~monai_physio.ConvertImageToUSD` - 3D and 4D medical images in USD files
 
 Module Index
 ============

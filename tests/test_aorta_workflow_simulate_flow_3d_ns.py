@@ -6,23 +6,27 @@ Requires the ``[aorta]`` extra (``monai-physio[aorta]``).
 from __future__ import annotations
 
 import json
+from importlib.util import find_spec
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 import numpy as np
 import pytest
+from pxr import Usd
 
 pytest.importorskip("skimage")
 
 from monai_physio.aorta import (
     AortaFlowParameters,
     AortaProcessFlow,
+    AortaProcessFlowUSD,
+    AortaVisualizeFlow,
     AortaVisualizeFlowNS,
     AortaWorkflowSimulateFlow3DNS,
 )
 from monai_physio.monai_physio_base import MONAIPhysioBase
 from monai_physio.process_tests import ProcessTests
-from monai_physio.view import VisualizeFlowFieldsNS
+from monai_physio.view import RecordUSD
 
 from .test_aorta_process_flow import STROKE_ML, lv_volume_curve
 from .test_aorta_process_geometry import AORTA, BRANCH, NETGEN, arch_labelmap
@@ -46,6 +50,81 @@ def compare_images(class_name: str, directory: Path, names: list[str]) -> None:
             max_number_of_pixels_above_tol=MAX_PX,
             total_absolute_error_tol=float("inf"),
         ), name
+
+
+def check_saved_files(
+    visualize: AortaVisualizeFlow, result: dict[str, Any], directory: Path
+) -> None:
+    """Save the files of a 3D result and compare them with it."""
+    paths = visualize.save_series(result, str(directory))
+    assert set(paths) == {"steps", "run", "summary"}
+    for name in ("run", "summary"):
+        with open(paths[name], encoding="utf-8") as file:
+            assert json.load(file) == result[name]
+    series = visualize.load_series(paths["steps"])
+    assert set(series) == set(result["series"])
+    np.testing.assert_array_equal(
+        series["outlet_flow_m3_s"]["bct"], result["series"]["outlet_flow_m3_s"]["bct"]
+    )
+    # The plot's curves move a pixel between float32 GPU runs, so its pixels
+    # are compared in test_aorta_visualize_flow on a synthetic result.
+    plot = Path(visualize.save_plots(result, str(directory)))
+    assert plot.is_file() and plot.stat().st_size > 0
+    visualize.save_flow_usd(result, str(directory / "aorta_flow.usd"))
+
+
+def check_picture(
+    directory: Path, class_name: str, name: str, field: Optional[str]
+) -> None:
+    """Compare a picture of the saved USD file, at peak inflow, with a baseline.
+
+    Args:
+        directory: Folder of :func:`check_saved_files`.
+        class_name: Name of the folder of the baseline.
+        name: File name of the picture.
+        field: Field of the lumen to show; the streamlines when ``None``.
+    """
+    # Drawing needs the renderer of the view extra.
+    if find_spec("newton") is None:
+        return
+    with RecordUSD(directory / "aorta_flow.usd", size=(640, 480)) as record:
+        record.set_camera(azimuth=30, elevation=25)
+        if field is None:
+            record.show_flow("streamlines")
+        else:
+            record.show_field(field)
+        record.screenshot(directory / name)
+    compare_images(class_name, directory, [name])
+
+
+def check_rerun(
+    visualize: AortaVisualizeFlow, result: dict[str, Any], usd_file: Path
+) -> dict[str, Any]:
+    """Run a 3D result again from its USD file alone, and compare the two.
+
+    The file holds the points with 32 bits, and the eddies of this coarse arch
+    grow any such difference, so the series are compared within 2 % of their
+    peak. A Navier-Stokes result differs as much when it is simulated twice.
+
+    Returns:
+        The result of the second run.
+    """
+    visualize.save_flow_usd(result, str(usd_file))
+    workflow, inputs = AortaProcessFlowUSD().load_run(str(usd_file))
+    again = workflow.process(**inputs)
+    assert again["settings"] == result["settings"]
+    first, second = result["series"], again["series"]
+    np.testing.assert_array_equal(second["times_s"], first["times_s"])
+    np.testing.assert_array_equal(second["inlet_flow_m3_s"], first["inlet_flow_m3_s"])
+    peak_flow = first["inlet_flow_m3_s"].max()
+    np.testing.assert_allclose(
+        second["root_pressure_pa"], first["root_pressure_pa"], rtol=0.02
+    )
+    for name, flow in first["outlet_flow_m3_s"].items():
+        np.testing.assert_allclose(
+            second["outlet_flow_m3_s"][name], flow, atol=0.02 * peak_flow
+        )
+    return again
 
 
 @pytest.fixture(scope="module")
@@ -161,63 +240,44 @@ def test_summary_reports_the_last_beat(arch_result: dict[str, Any]) -> None:
 
 @NETGEN
 @pytest.mark.requires_gpu
-def test_save_results_open_in_the_viewer(
+def test_saved_files_hold_the_result(
     arch_result: dict[str, Any], tmp_path: Path
 ) -> None:
-    """The saved folder opens in VisualizeFlowFieldsNS and holds the summary.
-
-    The velocity view matches its baseline,
-    and a displacement file left by an earlier FSI result is removed.
-    """
+    """The series, run record, summary and flow are saved; the view matches."""
     assert set(arch_result) == {
         "geometry",
         "flow_parameters",
+        "beat_start_s",
+        "inflow",
+        "outlets",
+        "workflow",
+        "settings",
         "mesh",
         "series",
         "frames",
         "run",
         "summary",
     }
-    visualize = AortaVisualizeFlowNS()
-    stale = tmp_path / "displacement_m.npy"
-    np.save(stale, np.zeros(1))
-    paths = visualize.save_results_3d(arch_result, str(tmp_path))
-    assert set(paths) == {
-        "mesh",
-        "time",
-        "velocity_m_s",
+    check_saved_files(AortaVisualizeFlowNS(), arch_result, tmp_path)
+    # The eddies of this coarse arch, and so its streamlines, change between GPU runs.
+    check_picture(
+        tmp_path,
+        "aorta_workflow_simulate_flow_3d_ns",
+        "view_pressure.png",
         "pressure_pa",
-        "steps",
-        "run",
-        "summary",
-    }
-    assert not stale.exists()
-    with open(paths["summary"], encoding="utf-8") as file:
-        assert json.load(file) == arch_result["summary"]
-    with open(paths["run"], encoding="utf-8") as file:
-        assert json.load(file) == arch_result["run"]
-    with np.load(paths["steps"]) as steps:
-        np.testing.assert_array_equal(
-            steps["outlet_flow_m3_s_bct"],
-            arch_result["series"]["outlet_flow_m3_s"]["bct"],
-        )
-        np.testing.assert_array_equal(
-            steps["gmres_iterations"], arch_result["series"]["gmres_iterations"]
-        )
-    viewer = VisualizeFlowFieldsNS(tmp_path)
-    assert len(viewer.times) == len(arch_result["frames"]["times_s"])
-    assert viewer.grid.n_points == arch_result["frames"]["velocity_m_s"].shape[1]
-    assert viewer.index == int(np.argmax(arch_result["frames"]["inlet_flow_m3_s"]))
-    assert "displacement" not in viewer.fields
-    viewer.set_field("velocity")
-    viewer.screenshot(tmp_path / "view_velocity.png")
-    compare_images(
-        "aorta_workflow_simulate_flow_3d_ns", tmp_path, ["view_velocity.png"]
     )
-    # The plot's curves move a pixel between float32 GPU runs, so its pixels
-    # are compared in test_aorta_visualize_flow on a synthetic result.
-    plot = Path(visualize.save_plots(arch_result, str(tmp_path)))
-    assert plot.is_file() and plot.stat().st_size > 0
+
+
+@NETGEN
+@pytest.mark.requires_gpu
+def test_the_usd_file_runs_again(arch_result: dict[str, Any], tmp_path: Path) -> None:
+    """The USD file alone holds all that the simulation started from."""
+    again = check_rerun(AortaVisualizeFlowNS(), arch_result, tmp_path / "flow.usd")
+    for key in ("tetrahedra", "boundary_faces", "boundary_regions"):
+        np.testing.assert_array_equal(again["mesh"][key], arch_result["mesh"][key])
+    np.testing.assert_allclose(
+        again["mesh"]["points_mm"], arch_result["mesh"]["points_mm"], atol=1e-5
+    )
 
 
 @NETGEN
@@ -324,3 +384,23 @@ def test_process_requires_one_geometry_source() -> None:
     workflow.set_dt_s(0.005)
     with pytest.raises(ValueError, match="whole number"):
         workflow.process(arch_labelmap(), inflow_m3_s=inflow, inflow_interval_s=0.125)
+
+
+@pytest.mark.requires_gpu
+def test_ports_keep_their_faces_when_the_regions_change_order(
+    arch_result: dict[str, Any], tmp_path: Path
+) -> None:
+    """The mesh and the aorta agree on the label of a port by its name."""
+    path = tmp_path / "flow.usd"
+    AortaVisualizeFlowNS().save_flow_usd(arch_result, str(path))
+    stage = Usd.Stage.Open(str(path))
+    lumen = stage.GetPrimAtPath("/World/aorta_flow/Lumen")
+    lumen.SetChildrenReorder(lumen.GetChildrenNames()[::-1])
+    stage.Save()
+    _, inputs = AortaProcessFlowUSD().load_run(str(path))
+    for name, port in arch_result["geometry"]["ports"].items():
+        label = inputs["geometry"]["ports"][name]["label_id"]
+        np.testing.assert_array_equal(
+            inputs["mesh"]["boundary_regions"] == label,
+            arch_result["mesh"]["boundary_regions"] == port["label_id"],
+        )

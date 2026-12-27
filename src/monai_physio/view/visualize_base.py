@@ -11,7 +11,6 @@ USD) on a shared clock.
 from __future__ import annotations
 
 from collections.abc import Iterator
-from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from itertools import count
 from typing import TYPE_CHECKING, Any, ClassVar, Optional, Protocol
@@ -23,8 +22,6 @@ from ..monai_physio_base import MONAIPhysioBase
 
 if TYPE_CHECKING:
     import warp as wp
-
-    from .viewer_newton import ViewerNewton
 
 
 def ray_triangles(
@@ -144,13 +141,15 @@ class DrawTarget(Protocol):
         dynamic: bool = False,
         hidden: bool = False,
         backface_culling: bool = True,
+        on_plane: bool = False,
     ) -> None:
         """Draw a triangle mesh in a fixed ``color``, or colored by ``scalars``.
 
         ``scalars`` are per-vertex values in [0, 1], mapped through the named
         matplotlib ``colormap``. A hidden object stays known to the viewer, so
         a later call without ``hidden`` shows it again. Without
-        ``backface_culling`` the mesh shows from both sides.
+        ``backface_culling`` the mesh shows from both sides. A mesh ``on_plane``
+        lies on the cutting plane of the viewer, which does not cut it.
         """
 
     def remove_mesh(self, name: str) -> None:
@@ -193,6 +192,23 @@ class DrawTarget(Protocol):
         world space (ViewerRTX); ViewerGL sizes them in screen pixels.
         """
 
+    def log_image(
+        self,
+        name: str,
+        corners: NDArray[np.float32],
+        pixels: wp.array3d[wp.uint8],
+        hidden: bool = False,
+    ) -> None:
+        """Draw a rectangle that shows the grays of an image, without lighting.
+
+        ``corners`` are the positions [m] of the outer corners of the pixels at
+        the first row and first column, first row and last column, last row and
+        first column, and last row and last column. ``pixels`` is rows x
+        columns x 2: the gray, and 255 where there is an image, else 0. A
+        renderer may keep what it sent of an array object, so a changed image
+        needs a new one. The rectangle shows from both sides.
+        """
+
 
 class LayerTarget:
     """A draw target that puts the name of a layer before every drawn name.
@@ -229,6 +245,10 @@ class LayerTarget:
         """Draw arrows of the layer."""
         self.inner.log_arrows(self._name(name), *args, **kwargs)
 
+    def log_image(self, name: str, *args: Any, **kwargs: Any) -> None:
+        """Draw an image of the layer."""
+        self.inner.log_image(self._name(name), *args, **kwargs)
+
 
 class VisualizeBase(MONAIPhysioBase):
     """Frame clock and named fields shared by every visualizer.
@@ -239,13 +259,12 @@ class VisualizeBase(MONAIPhysioBase):
 
     #: Field name -> (display label, colormap name).
     FIELDS: ClassVar[dict[str, tuple[str, str]]] = {}
-    #: Size [pixels] and line width of this visualizer's offscreen frames.
-    FRAME_SIZE: ClassVar[tuple[int, int]] = (1100, 800)
-    LINE_WIDTH_PX: ClassVar[float] = 2.0
     #: Color of the marker of a probed point, and its radius as a fraction of
     #: the scene size.
     PROBE_COLOR: ClassVar[tuple[float, float, float]] = (1.0, 0.0, 1.0)
     PROBE_RADIUS: ClassVar[float] = 0.01
+    #: Whether the last frame shows before the first one, as in a repeating cycle.
+    cyclic: bool = False
     #: Numbers the visualizers of this process, for their drawing names.
     _numbers: ClassVar[Iterator[int]] = count()
 
@@ -316,16 +335,6 @@ class VisualizeBase(MONAIPhysioBase):
     ) -> tuple[float, float]:
         """Fixed display limits of a field over the given frames."""
         raise NotImplementedError
-
-    def _offscreen(self) -> AbstractContextManager[ViewerNewton]:
-        """Open an offscreen Newton viewer of this visualizer alone.
-
-        The frame size and line width are ``FRAME_SIZE`` and
-        ``LINE_WIDTH_PX``.
-        """
-        from .viewer_newton import offscreen
-
-        return offscreen(self, self.FRAME_SIZE, self.LINE_WIDTH_PX)
 
     def scalar_bar(self) -> Optional[tuple[str, str, tuple[float, float]]]:
         """The legend a viewer window draws for this visualizer.

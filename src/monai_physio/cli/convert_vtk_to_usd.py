@@ -35,10 +35,10 @@ Examples:
   %(prog)s mesh.vtk -o output.usd --appearance solid --color 1 0 0
 
   # Time series, split by connectivity, colormap from stress (auto range)
-  %(prog)s frame_*.vtk -o out.usd --by-connectivity --appearance colormap --primvar vtk_point_stress_c0
+  %(prog)s frame_*.vtk -o out.usd --by-connectivity --appearance colormap --primvar physio:stress_c0
 
   # Time series, colormap with specified intensity range
-  %(prog)s frame_*.vtk -o out.usd --appearance colormap --primvar stress --intensity-range 0 500
+  %(prog)s frame_*.vtk -o out.usd --appearance colormap --primvar physio:stress --intensity-range 0 500
 
   # Single file, anatomic heart material
   %(prog)s heart.vtp -o heart.usd --appearance anatomy --anatomy-type heart
@@ -125,7 +125,7 @@ Examples:
         "--primvar",
         dest="colormap_primvar",
         default=None,
-        help="Primvar name for colormap (e.g. vtk_point_stress_c0). If omitted, one is auto-picked when --appearance colormap.",
+        help="Primvar name for colormap (e.g. physio:stress_c0). If omitted, one is auto-picked when --appearance colormap.",
     )
     parser.add_argument(
         "--cmap",

@@ -4,7 +4,8 @@
 against it on the GPU with Warp, like the section tool of an Omniverse Kit
 application: everything on the plane's normal side disappears, the triangles it
 crosses are cut exactly, and per-vertex scalars are interpolated onto the cut.
-The cut is open (not capped). :class:`CuttingTarget` applies the plane to every
+The cut is open (not capped); the cut face of
+:class:`~monai_physio.view.VisualizeFlowUSD` shows a field on it. :class:`CuttingTarget` applies the plane to every
 mesh a visualizer sends to a viewer, so it works on any
 :class:`~monai_physio.view.visualize_base.VisualizeBase` layer.
 
@@ -170,6 +171,9 @@ class ProcessCuttingPlane(MONAIPhysioBase):
         self.azimuth = 0.0
         self.elevation = 0.0
         self.offset = 0.0
+        #: The point [m] that :meth:`set_plane` put the plane through, until the
+        #: meshes of another scene are seen.
+        self._through: Optional[NDArray[np.float64]] = None
         self._lower = np.full(3, np.inf)
         self._upper = np.full(3, -np.inf)
         self._seen: set[str] = set()
@@ -247,12 +251,30 @@ class ProcessCuttingPlane(MONAIPhysioBase):
             raise ValueError(f"axis must be one of {tuple(self._AXES)}")
         self.azimuth, self.elevation = self._AXES[axis]
         self.offset = 0.0
+        self._through = None
+
+    def set_plane(
+        self, origin: NDArray[np.float64], normal: NDArray[np.float64]
+    ) -> None:
+        """Put the plane through a point [m], with a normal to the removed side."""
+        x, y, z = np.asarray(normal, dtype=np.float64) / np.linalg.norm(normal)
+        self.azimuth = float(np.degrees(np.arctan2(y, x)))
+        self.elevation = float(np.degrees(np.arcsin(z)))
+        self.flipped = False
+        self._through = np.asarray(origin, dtype=np.float64)
+        self._keep_through()
+
+    def _keep_through(self) -> None:
+        """Keep the plane through its point when the center of the meshes moves."""
+        if self._through is not None:
+            self.offset = float((self._through - self.center) @ self.direction)
 
     def forget(self) -> None:
         """Start the box of seen meshes anew, for a scene that was replaced."""
         self._lower = np.full(3, np.inf)
         self._upper = np.full(3, -np.inf)
         self._seen.clear()
+        self._through = None
         # The meshes of the scene before may never be clipped again.
         self._buffers.clear()
 
@@ -272,6 +294,7 @@ class ProcessCuttingPlane(MONAIPhysioBase):
         array = points.numpy()
         self._lower = np.minimum(self._lower, array.min(axis=0))
         self._upper = np.maximum(self._upper, array.max(axis=0))
+        self._keep_through()
 
     def clip(
         self, name: str, points: Any, indices: Any, scalars: Optional[Any] = None
@@ -358,7 +381,7 @@ class ProcessCuttingPlane(MONAIPhysioBase):
 class CuttingTarget:
     """A draw target that clips meshes by a plane before passing them on.
 
-    Points and lines are passed through unclipped. The plane's own rectangle is
+    Points, lines and images are passed through unclipped. The plane's own rectangle is
     drawn translucent when the plane is enabled or seeds a flow field.
     """
 
@@ -375,19 +398,21 @@ class CuttingTarget:
         indices: Any,
         *,
         scalars: Optional[Any] = None,
+        on_plane: bool = False,
         **options: Any,
     ) -> None:
         """Draw a mesh, cut by the plane when it is enabled.
 
         The cut opens the surface, so the inside is seen through it: both sides
         of every triangle are drawn while the plane is enabled. A hidden mesh
-        is not cut and keeps no buffers.
+        is not cut and keeps no buffers. A mesh ``on_plane`` is drawn as it is.
         """
         self._device = points.device
-        self.plane.observe(name, points)
+        if not on_plane:
+            self.plane.observe(name, points)
         if options.get("hidden", False):
             self.plane.release(name)
-        elif self.plane.enabled:
+        elif self.plane.enabled and not on_plane:
             points, indices, scalars = self.plane.clip(name, points, indices, scalars)
             options["backface_culling"] = False
         if scalars is None:
@@ -412,12 +437,18 @@ class CuttingTarget:
         """Draw arrows, unclipped."""
         self.inner.log_arrows(*args, **kwargs)
 
-    def draw_plane(self, seeding: bool = False) -> None:
+    def log_image(self, *args: Any, **kwargs: Any) -> None:
+        """Draw an image, unclipped."""
+        self.inner.log_image(*args, **kwargs)
+
+    def draw_plane(self, seeding: bool = False, covered: bool = False) -> None:
         """Draw the plane's rectangle, hidden when its opacity is 0.
 
         Args:
             seeding: Whether a flow field is seeded on the plane, which shows
                 the rectangle of a plane that is not enabled.
+            covered: Whether a mesh is drawn on the plane, which marks it in place
+                of the rectangle.
         """
         points, indices = self.plane.quad()
         device = self._device if self._device is not None else wp.get_device()
@@ -428,6 +459,8 @@ class CuttingTarget:
             color=(0.25, 0.6, 1.0),
             opacity=self.plane.opacity,
             dynamic=True,
-            hidden=self.plane.opacity <= 0.0 or not (self.plane.enabled or seeding),
+            hidden=covered
+            or self.plane.opacity <= 0.0
+            or not (self.plane.enabled or seeding),
             backface_culling=False,
         )

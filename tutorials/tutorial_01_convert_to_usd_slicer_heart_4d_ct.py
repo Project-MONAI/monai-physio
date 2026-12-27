@@ -26,6 +26,9 @@ Under ``tutorials/output/tutorial_01_convert_to_usd_slicer_heart_4d_ct/``:
 - The animated USD named after ``usd_project_name`` (``cardiac_model``); the
   workflow returns the dynamic variant when one was produced, otherwise the
   combined one.
+- ``cardiac_model_with_ct.usd`` - a copy of that USD that also holds the CT phases
+  themselves, whole and lossless, in step with the model (about 1 GB of voxels);
+  ``monai-physio-view`` shows their slices among the surfaces
 - ``slice_<n>_all_registered.mha`` - each phase registered to the reference,
   and ``reference_labelmap.mha`` - the reference phase's segmentation
 - Screenshots (PNG) for documentation and regression testing:
@@ -60,6 +63,8 @@ Classes Used
     Extracts and transforms surface meshes from segmentation masks (used internally).
 - ProcessUSDAnatomy (process_usd_anatomy.py):
     Applies clinical material colours to USD prims (used internally).
+- ConvertImageToUSD (convert_image_to_usd.py):
+    Adds the CT phases to the USD (``SLICER_HEART_4D_CT.add_heart_ct``).
 
 Data Required
 -------------
@@ -160,6 +165,9 @@ if __name__ == "__main__":
     else:
         usd_file = output_dir / workflow_results["all"]
 
+    ct_usd_file = output_dir / "cardiac_model_with_ct.usd"
+    SLICER_HEART_4D_CT.add_heart_ct(usd_file, ct_usd_file, frame_files)
+
     # Result saving
     tt = ProcessTests(
         class_name=class_name,
@@ -193,4 +201,8 @@ if __name__ == "__main__":
             )
         )
 
-    tutorial_results = {"usd_file": str(usd_file), "screenshots": screenshots}
+    tutorial_results = {
+        "usd_file": str(usd_file),
+        "ct_usd_file": str(ct_usd_file),
+        "screenshots": screenshots,
+    }
