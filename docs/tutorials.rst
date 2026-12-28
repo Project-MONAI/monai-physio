@@ -2339,11 +2339,12 @@ What it does
    total, in front of the outlets. It saves the last beat's fields, renders
    pressure and speed at peak inflow as Tutorial 20 does, records the beat's
    pressure and speed as movies and prints the differences from Tutorial
-   20. In a reference run, before the solver's present wall collision, the
-   root pressures were within 0.7 mmHg of Tutorial 20's, the flow shares
-   within 0.1 percentage points and the peak arch speed 0.72 against
-   0.70 m/s. The wall does not move, and time and
-   lattice convergence are not established.
+   20. In a reference run the systolic, diastolic and mean root pressures were
+   within 0.7 mmHg of Tutorial 20's and the flow shares within 0.1 percentage
+   points. The peak speed more than 10 mm from the outlets was 0.81 against 0.70
+   m/s: on a 1 mm lattice a few nodes beside the wall run too fast, and the
+   99.9th percentile of the speed, 0.55 against 0.51 m/s, compares better. The
+   wall does not move, and time and lattice convergence are not established.
 
 Run
    .. code-block:: bash
@@ -2397,9 +2398,10 @@ What it does
    Uses the patient inputs, inflow, geometry, wall and outlet calibration
    of Tutorial 21, but the blood is the lattice of Tutorial 22: a 1 mm D3Q19
    lattice inside the lumen surface of the FSI mesh, extended 2 mm outside
-   it so that the wall can move into it. The outlet calibration counts the
-   lattice blood's compliance with the wall's. Every 2.5 ms step moves the
-   lattice's wall once, to where the wall is at the start of the step
+   it so that the wall can move into it, and with one relaxation time, not two,
+   beside the wall, which couples in fewer iterations. The outlet calibration
+   counts the lattice blood's compliance with the wall's. Every 2.5 ms step
+   moves the lattice's wall once, to where the wall is at the start of the step
    (lattice nodes that the wall uncovers are filled from their fluid
    neighbours), then iterates blood and wall to agreement with the
    interface quasi-Newton method of Tutorial 21: the blood takes the wall
@@ -2480,28 +2482,28 @@ What it does
    simulated millisecond and per beat (over the last beat, after two beats
    of warm-up) and the GPU memory it held. The LB-over-NS speedup is
    reported at the tutorial defaults and, for the rigid pair, at matched
-   agreement: the coarsest LB lattice whose root pressures and flow shares
-   reproduce Tutorial 20's NS result within 1 mmHg and 1 percentage point.
+   agreement: the coarsest LB lattice whose systolic, diastolic and mean root
+   pressures and flow shares reproduce Tutorial 20's NS result within 1 mmHg
+   and 1 percentage point.
    NS is the reference of the differences, but neither solver is
    converged, so matched agreement is not matched accuracy. In a
    reference run on an NVIDIA RTX PRO 6000 Blackwell (Max-Q workstation
-   edition), with rigid walls the LB root pressures were within 0.7 mmHg of
-   the NS ones (1.3 mmHg RMS over the beat) and the flow shares within 0.1
-   percentage points; with moving walls they were within 0.2 mmHg (0.6
-   mmHg RMS) and 0.2 percentage points, and the wall displacement at peak
-   inflow within 4.7% RMS. Every model's beat volume balance closed within
-   0.14%. These differences and the moving-wall times and memory below predate
-   the solver's present wall collision and faster lattice step. Timed with the
-   same settings in the refinement study below, rigid NS took 11.8 s per
-   simulated beat and LB 2.9 s (4.1 times faster), or 1.6 s on the 1.5 mm
-   lattice, the coarsest there whose root pressures and flow shares agree
-   with NS within the tolerances (7.4 times); end to end, with lumen
-   preparation and NS meshing, the rigid runs took 66 s and 24 s (2.8
-   times). With moving walls NS took 786 s and LB 706 s per beat (1.1 times;
-   1.2 times end to end), because the wall solve that both share takes 91% of
-   the LB time; the faster lattice step can save at most the other 9%. The
-   rigid solvers held 4.2 and 0.13 GB of GPU memory, the moving-wall ones
-   21.1 and 12.0 GB.
+   edition), with rigid walls the LB systolic, diastolic and mean root pressures
+   were within 0.7 mmHg of the NS ones (1.4 mmHg RMS over the beat) and the flow
+   shares within 0.1 percentage points; with moving walls they were within 0.2
+   mmHg (0.6 mmHg RMS) and 0.2 percentage points, and the wall displacement at
+   peak inflow within 4.7% RMS. Every model's beat volume balance closed within
+   0.14%. The moving-wall times and memory below predate the solver's faster
+   lattice step. Timed with the same settings in the refinement study below,
+   rigid NS took 11.8 s per simulated beat and LB 2.9 s (4.1 times faster), or
+   1.6 s on the 1.5 mm lattice, the coarsest there whose root pressures and flow
+   shares agree with NS within the tolerances (7.4 times); end to end, with
+   lumen preparation and NS meshing, the rigid runs took 66 s and 24 s (2.8
+   times). With moving walls NS took 786 s and LB 706 s per beat (1.1 times; 1.2
+   times end to end), because the wall solve that both share takes 91% of the LB
+   time; the faster lattice step can save at most the other 9%. The rigid
+   solvers held 4.2 and 0.13 GiB of GPU memory, the moving-wall ones 21.1 and
+   12.0 GiB.
 
    At matched accuracy the comparison changes. A rigid-wall refinement
    study on this aorta (``experiments/BloodFlow-3D-NS-LB-Refinement``: NS

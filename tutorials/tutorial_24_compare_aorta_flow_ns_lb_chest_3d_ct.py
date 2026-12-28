@@ -27,12 +27,12 @@ wall) and 21 (moving wall) against the lattice Boltzmann (LB) of Tutorials
    ways:
 
    - *at the tutorial defaults*, each solver as its tutorial runs it;
-   - *at matched agreement*, LB on the coarsest lattice whose root pressures
-     and flow shares reproduce Tutorial 20's NS result within
-     :data:`MATCH_TOLERANCES`.  This tutorial runs the rigid LB model on
-     the coarser lattices of :data:`LATTICE_LADDER_MM` to find it; the
-     moving-wall pair is compared at the defaults only, since a coupled LB
-     run takes most of an hour.
+   - *at matched agreement*, LB on the coarsest lattice whose systolic,
+     diastolic and mean root pressures and flow shares reproduce Tutorial
+     20's NS result within :data:`MATCH_TOLERANCES`.  This tutorial runs the
+     rigid LB model on the coarser lattices of :data:`LATTICE_LADDER_MM` to
+     find it; the moving-wall pair is compared at the defaults only, since a
+     coupled LB run takes most of an hour.
 
    Matched agreement is not matched accuracy: Tutorial 20's 2 mm mesh is
    itself about 0.3 mmHg from the converged NS root pressures.  A

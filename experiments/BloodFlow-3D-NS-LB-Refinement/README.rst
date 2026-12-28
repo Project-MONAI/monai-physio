@@ -66,8 +66,8 @@ The numbers in this section come from development runs of this code
 outputs are not in the repository. The pressures are reproducible, though a
 change in the solver's order of rounding has moved an LB pressure by up to
 0.06 mmHg. The timings are machine- and load-specific: seven runs of the
-3 mm NS case gave the same pressures to 0.001 mmHg and took 4.0-4.3 s per beat, except one
-of 6.8 s. The times of the first three targets are therefore medians of three
+3 mm NS case gave pressures within 0.002 mmHg of one another and took 4.0-4.3 s
+per beat, except one of 6.8 s. The times of the first three targets are therefore medians of three
 to seven runs; the last two rows ran once. Ratios are of the unrounded times.
 ``analyze.py`` reports single runs.
 
@@ -103,14 +103,22 @@ Target (mmHg)   NS run               NS s/beat  LB run               LB s/beat
   on the error of a finite lattice, which can be smaller where errors of
   opposite sign cancel. The systolic error changes sign between 0.75 and
   0.5 mm, so a lattice finer than 0.5 mm need not be more accurate.
-* At each target LB held 14 to 22 times less GPU memory (0.10-0.56 GB against
-  1.3-8.6 GB).
-* The nodes beside the wall collide with two relaxation times (TRT). With the
+* At each target LB held 14 to 22 times less GPU memory (0.10-0.56 GiB against
+  1.3-8.6 GiB).
+* The nodes beside a rigid wall collide with two relaxation times (TRT). With the
   single one (BGK) used before, at about the same time per lattice step, the
   errors were 2.79, 1.54, 0.91 and 0.32 mmHg at 2, 1.5, 1 and 0.5 mm; now
   they are 1.90, 1.17, 0.54 and 0.19. The TRT parameter was chosen on this
   aorta (``MAGIC`` in ``warp_flow_lb.py``), so these errors are not an
   independent test of it.
+* The gain does not carry over to every vessel. In a separate test on the
+  tests' synthetic arch (root 9 mm across, peak Reynolds number about 4400,
+  where this aorta has about 2000), the systolic root pressure falls with the
+  spacing for both, and TRT's was the higher one: 143.5, 126.3, 121.5 and
+  118.2 mmHg at 1, 0.5, 0.35 and 0.25 mm, against 142.0, 124.1, 121.4 and
+  117.9 with BGK. Neither had converged, nor had NS (139.6 mmHg with 1 mm
+  elements), so there is no reference there, but TRT was no nearer to the
+  finest results.
 * TRT can be less steady on a coarse lattice. In a separate test, pulsatile
   flow in a straight 4 mm tube with five nodes per radius, the velocity
   changed by 2-8% (relative L2, the largest of four phases) from beat to
@@ -119,6 +127,18 @@ Target (mmHg)   NS run               NS s/beat  LB run               LB s/beat
   nearer to those with 20 nodes per radius (within 10-15%, BGK 12-18%).
   Branches that the lattice resolves as coarsely may show the same; this was
   not tested.
+* TRT also raises the largest speed of a single node on lattices of 1 mm or
+  coarser. More than 10 mm from the outlets it is 0.93, 0.88, 0.79 and 0.81
+  m/s at 2, 1.5, 1.25 and 1 mm, against 0.88, 0.78, 0.73 and 0.72 with BGK
+  and 0.62 in the finest NS runs; at 0.75 and 0.5 mm it is 0.66 and 0.63 (BGK
+  0.67 and 0.65). In Tutorial 22's test run at 1 mm the fastest nodes lie one
+  to three nodes from the wall of the descending aorta. The 99.9th percentile
+  of the speed is nearer to NS with TRT at every spacing (0.55 against 0.57 at
+  1 mm, NS 0.52), so prefer it to the peak on such lattices.
+* TRT is used beside rigid walls only. In the first 260 steps of Tutorial 23
+  it needed 5.1 iterations per step to couple the blood to the moving wall,
+  against 4.1 with BGK, and took 20% longer, so a wall that can move keeps
+  BGK.
 * A faster sound speed at 1 mm moves the result away from the reference
   (errors 0.54, 1.04 and 1.68 mmHg at 20, 40 and 80 m/s) and costs more
   lattice steps. Part of the growth comes from the outlet sponges, whose

@@ -59,7 +59,7 @@ class WarpFlowBase(MONAIPhysioBase):
         """Return the weighted sum in Pa of the pressure at some pressure points.
 
         Args:
-            points: Indices into :meth:`pressure`.
+            points: One-dimensional indices, or a mask, into :meth:`pressure`.
             weights: Weight of each of *points*.
         """
         return float(weights @ self.pressure()[points])
