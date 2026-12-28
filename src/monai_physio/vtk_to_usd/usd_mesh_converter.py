@@ -291,8 +291,8 @@ class UsdMeshConverter:
 
         A field has the name of its array, or of the part of a tensor. Where two
         fields share one, per-point fields keep it before per-face ones, and whole
-        arrays before parts. The other gets the suffix ``_face`` if it is per face,
-        else ``_2``.
+        arrays before parts. The other gets the suffix ``_face`` if it is per face
+        and shares its name with a per-point field, else ``_2``.
         """
         fields = {
             (array.name, array.interpolation, part)
@@ -306,11 +306,13 @@ class UsdMeshConverter:
             name = sanitize_primvar_name(field[2])
             if name not in names.values():
                 names[field] = name
+        interpolations = {name: field[1] for field, name in names.items()}
         for field in ordered:
             if field not in names:
                 name = sanitize_primvar_name(field[2])
+                suffix = "_2" if interpolations[name] == field[1] else "_face"
                 while name in names.values():
-                    name += "_face" if field[1] == "uniform" else "_2"
+                    name += suffix
                 names[field] = name
         return names
 

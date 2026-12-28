@@ -256,6 +256,8 @@ class TestSyntheticConversion:
             mesh.point_data["stress"] = np.full((mesh.n_points, 9), 1.0, np.float32)
             mesh.point_data["stress_c0"] = np.full(mesh.n_points, 2.0, np.float32)
             mesh.cell_data["label"] = np.full(mesh.n_cells, 3.0 + frame, np.float32)
+            mesh.cell_data["strain"] = np.full((mesh.n_cells, 9), 4.0, np.float32)
+            mesh.cell_data["strain_c0"] = np.full(mesh.n_cells, 5.0, np.float32)
             if frame == 1:
                 mesh.point_data["label"] = np.full(mesh.n_points, 9.0, np.float32)
             meshes.append(mesh)
@@ -267,6 +269,8 @@ class TestSyntheticConversion:
             ("stress_c2", 3, (1.0, 1.0, 1.0)),
             ("label", 1, 9.0),
             ("label_face", 3, 3.0),
+            ("strain_c0", 3, 5.0),
+            ("strain_c0_2", 3, (4.0, 4.0, 4.0)),
         ):
             primvar = primvars.GetPrimvar(f"physio:{name}")
             samples = primvar.GetTimeSamples()

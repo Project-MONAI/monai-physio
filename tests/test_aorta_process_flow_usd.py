@@ -226,7 +226,14 @@ def test_a_file_that_cannot_run_says_why(
 @pytest.mark.parametrize(
     ("removed", "missing"),
     [
-        ("/World/aorta", "the blood, the surface of the aorta, the centerline"),
+        (
+            "/World/aorta",
+            "the anatomy, the blood, the surface of the aorta, the centerline",
+        ),
+        (
+            "/World/aorta_flow.physio:simulation:anatomy",
+            "the anatomy, the blood, the surface of the aorta, the centerline",
+        ),
         ("/World/aorta/Centerline", "the centerline"),
         ("/World/aorta/Surface/distal", "the surface of the aorta"),
         ("/World/aorta_flow/Conditions", "the inflow, the outlets"),

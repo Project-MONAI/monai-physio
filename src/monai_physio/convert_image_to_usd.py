@@ -363,19 +363,17 @@ class ConvertImageToUSD(MONAIPhysioBase):
         xform = UsdGeom.Xform.Define(stage, path)
         prim = xform.GetPrim()
         rate = stage.GetTimeCodesPerSecond()
-        # The image is where the patient is, wherever the scene moves its children.
-        to_parent = (
-            UsdGeom.XformCache(Usd.TimeCode.EarliestTime())
-            .GetParentToWorldTransform(prim)
-            .GetInverse()
-        )
         for index, source in enumerate(self.images):
             image = self._read(source)
             voxels = itk.array_view_from_image(image)
             if index == 0:
                 # USD multiplies row vectors, so its matrix is the transpose.
                 grid = self._index_to_usd(image)
-                xform.AddTransformOp().Set(Gf.Matrix4d(grid.T.tolist()) * to_parent)
+                xform.AddTransformOp().Set(Gf.Matrix4d(grid.T.tolist()))
+                # The image stays where the patient is, at all times, in a scene that
+                # moves what is in /World.
+                if UsdGeom.Xformable(world).GetOrderedXformOps():
+                    xform.SetResetXformStack(True)
                 self._write_constant(prim, image, voxels)
             time = None if self.times_s is None else self.times_s[index] * rate
             self._write_phase(prim, index, voxels, time)

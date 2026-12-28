@@ -180,7 +180,10 @@ def test_text_that_is_decoded_already_is_kept() -> None:
     assert details["series_description"] == "SCHÄDEL"
 
 
-def test_an_image_in_a_moved_scene_stays_in_its_place(tmp_path: Path) -> None:
+@pytest.mark.parametrize("animated", [False, True])
+def test_an_image_in_a_moved_scene_stays_in_its_place(
+    animated: bool, tmp_path: Path
+) -> None:
     """The transform of /World is not applied to the image as well."""
     image = _image(_voxels(), _oblique())
     path = tmp_path / "scene.usd"
@@ -188,17 +191,27 @@ def test_an_image_in_a_moved_scene_stays_in_its_place(tmp_path: Path) -> None:
     UsdGeom.SetStageMetersPerUnit(stage, 1.0)
     UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.y)
     world = UsdGeom.Xform.Define(stage, "/World")
-    world.AddTranslateOp().Set(Gf.Vec3d(1.0, 2.0, 3.0))
     world.AddRotateXOp().Set(30.0)
+    translate = world.AddTranslateOp()
+    if animated:
+        translate.Set(Gf.Vec3d(1.0, 2.0, 3.0), 0.0)
+        translate.Set(Gf.Vec3d(4.0, 5.0, 6.0), 2.0)
+    else:
+        translate.Set(Gf.Vec3d(1.0, 2.0, 3.0))
     stage.Save()
     ConvertImageToUSD("ct", [image]).add_to_usd(path)
     alone = ConvertImageToUSD("ct", [image]).add_to_usd(tmp_path / "alone.usd")
-    stages = [Usd.Stage.Open(str(file)) for file in (path, alone)]
-    moved, expected = (
-        np.array(UsdGeom.XformCache().GetLocalToWorldTransform(s.GetPrimAtPath(PRIM)))
-        for s in stages
-    )
-    np.testing.assert_allclose(moved, expected, atol=1e-12)
+    moved, still = (Usd.Stage.Open(str(file)) for file in (path, alone))
+    for time in (Usd.TimeCode.Default(), Usd.TimeCode(0.0), Usd.TimeCode(2.0)):
+        actual, expected = (
+            np.array(
+                UsdGeom.XformCache(time).GetLocalToWorldTransform(
+                    stage.GetPrimAtPath(PRIM)
+                )
+            )
+            for stage in (moved, still)
+        )
+        np.testing.assert_allclose(actual, expected, atol=1e-12)
 
 
 def test_gating_details_are_those_of_each_phase(tmp_path: Path) -> None:

@@ -17,6 +17,7 @@ import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 import itk
@@ -203,15 +204,17 @@ class ParametersChest3DCT(ParametersBase):
         path = directory / "case.usd"
         if not path.exists():
             directory.mkdir(parents=True, exist_ok=True)
-            # A case without its CT, from a run that stopped, is not taken for one.
-            partial = directory / "case.partial.usd"
-            partial.unlink(missing_ok=True)
-            AortaProcessFlowUSD().save_case(
-                result["geometry"], result["flow_parameters"], str(partial)
-            )
-            coronal_mm = result["geometry"]["surface"].bounds[3]
-            self.add_chest_ct(str(partial), coronal_mm, test_mode)
-            partial.replace(path)
+            # Only a case that has its CT gets the name that other runs look for. Of
+            # tutorials that write one at the same time, the first gives it.
+            with TemporaryDirectory(dir=directory, ignore_cleanup_errors=True) as own:
+                partial = Path(own) / "case.usd"
+                AortaProcessFlowUSD().save_case(
+                    result["geometry"], result["flow_parameters"], str(partial)
+                )
+                coronal_mm = result["geometry"]["surface"].bounds[3]
+                self.add_chest_ct(str(partial), coronal_mm, test_mode)
+                if not path.exists():
+                    partial.replace(path)
         return str(path)
 
     # ---- Tutorial 13 output -------------------------------------------------

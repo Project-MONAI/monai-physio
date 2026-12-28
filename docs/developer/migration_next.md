@@ -116,3 +116,33 @@ workflow.set_colormap_primvar("physio:stress_c0")
 **Automated conversion:** `python utils/rename_usd_fields.py FILE.usd OUTPUT.usd`
 writes a copy of a USD file with the new names. Names in your own code and commands
 need the replacement above by hand.
+
+## Aorta branch names - `wall`, `tether` and names that differ only in punctuation are refused
+
+**Change:** `AortaProcessGeometry.prepare`, and so every aorta flow workflow, raises
+`ValueError` for a key of `branch_label_ids` that is `wall` or `tether` in any case, and
+for keys that are the same once every character other than letters, digits and
+underscores is an underscore, such as `LSA 1` and `LSA-1`. It applies whether or not
+the result is written to a USD file. `root`, `distal` and equal names were refused
+already.
+
+**Why:** ports, the wall and its elastic support are named prims of the USD file of a
+run. A port with the name of another one would replace it there, which would only show
+after the simulation.
+
+**Before**
+
+```python
+workflow.set_branch_label_ids({"LSA 1": 123, "LSA-1": 124})
+parameters = AortaFlowParameters(flow_fractions={"lsa 1": 0.1, "lsa-1": 0.1, ...})
+```
+
+**After**
+
+```python
+workflow.set_branch_label_ids({"LSA_1": 123, "LSA_2": 124})
+parameters = AortaFlowParameters(flow_fractions={"lsa_1": 0.1, "lsa_2": 0.1, ...})
+```
+
+**Automated conversion:** None needed. Rename the branch, and its key in
+`flow_fractions`, by hand.

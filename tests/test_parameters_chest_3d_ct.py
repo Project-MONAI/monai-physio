@@ -99,6 +99,15 @@ def test_a_case_without_its_ct_is_written_again(
     for _ in range(2):
         assert chest.flow_case_file(result, True) == str(case)
     assert len(added) == 1
+    # Another tutorial that gives its case the name first keeps it.
+    case.unlink()
+
+    def add_late(*_: Any) -> None:
+        case.write_text("first")
+
+    monkeypatch.setattr(kind, "add_chest_ct", add_late)
+    assert chest.flow_case_file(result, True) == str(case)
+    assert case.read_text() == "first"
     assert [file.name for file in case.parent.iterdir()] == ["case.usd"]
 
 

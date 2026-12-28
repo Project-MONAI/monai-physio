@@ -445,7 +445,8 @@ class AortaProcessFlowUSD(MONAIPhysioBase):
                 f"{usd_file} holds a run of {workflow_name}, which cannot be "
                 f"started from a file; {sorted(self.WORKFLOWS)} can"
             )
-        part = stage.GetPrimAtPath(simulation.get("anatomy", self.PART_PATH))
+        anatomy = simulation.get("anatomy")
+        part = stage.GetPrimAtPath(anatomy) if anatomy else None
         conditions = {
             prim.GetName(): read_attributes(prim, "PhysioConditionAPI")
             for prim in Usd.PrimRange(run)
@@ -477,7 +478,7 @@ class AortaProcessFlowUSD(MONAIPhysioBase):
         return workflow, inputs
 
     @staticmethod
-    def _child(prim: Usd.Prim, kind: Any) -> Any:
+    def _child(prim: Optional[Usd.Prim], kind: Any) -> Any:
         """Return the first child of a prim that is of a schema class, if any."""
         children = prim.GetChildren() if prim else []
         return next((kind(child) for child in children if child.IsA(kind)), None)
@@ -485,7 +486,7 @@ class AortaProcessFlowUSD(MONAIPhysioBase):
     def _missing(
         self,
         run: Usd.Prim,
-        part: Usd.Prim,
+        part: Optional[Usd.Prim],
         simulation: Mapping[str, Any],
         inflow: Mapping[str, Any],
         outlets: Mapping[str, Mapping[str, Any]],
@@ -511,6 +512,7 @@ class AortaProcessFlowUSD(MONAIPhysioBase):
             "initial_pressure_pa",
         }
         complete = {
+            "the anatomy": bool(part),
             "the settings": settings <= set(simulation),
             "the blood": {"density_kg_m3", "viscosity_pa_s"} <= set(blood),
             "the surface of the aorta": {"root", "distal"} <= set(regions),
