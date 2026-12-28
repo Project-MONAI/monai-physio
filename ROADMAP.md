@@ -8,7 +8,7 @@
 
 ## Next
 
-- **MP-015 · GPU-accelerated lattice Boltzmann aortic flow simulation (P0).** Compare patient-specific rigid-aorta flow and coupled vessel-wall motion using Autodesk XLB. [#208](https://github.com/Project-MONAI/monai-physio/issues/208)
+- **MP-015 · GPU-accelerated lattice Boltzmann aortic flow simulation (P0).** Compare patient-specific rigid-aorta flow and coupled vessel-wall motion using a solver built on NVIDIA Warp. [#208](https://github.com/Project-MONAI/monai-physio/issues/208)
 - **MP-016 · Blood-pressure-calibrated cardiac deformation (P1).** Use patient blood pressure to refine estimated cardiac displacement and assess the change against measured motion. [#209](https://github.com/Project-MONAI/monai-physio/issues/209)
 - **MP-010 · AI surrogates for physiological flow.** Estimate flow from patient and solver parameters and quantify prediction error, stability and speed against reference simulations. [#164](https://github.com/Project-MONAI/monai-physio/issues/164)
 
