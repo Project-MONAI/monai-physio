@@ -80,6 +80,11 @@ OPPOSITE = np.array([0] + [i + 1 if i % 2 else i - 1 for i in range(1, 19)])
 
 wp.set_module_options({"max_unroll": 19})
 
+# Compile-time copies of the lattice for :func:`stream_collide`.
+DIRECTION = wp.constant(wp.types.matrix((19, 3), wp.float32)(VELOCITIES.ravel()))
+WEIGHT = wp.constant(wp.types.vector(19, wp.float32)(WEIGHTS))
+BACK = wp.constant(wp.types.vector(19, wp.int32)(OPPOSITE))
+
 # Link kinds of :func:`stream_collide`.
 WALL = wp.constant(0)
 INLET = wp.constant(1)
@@ -410,9 +415,6 @@ def stream_collide(
     inlet_profile: wp.array(dtype=wp.vec3),  # type: ignore[valid-type]
     inlet_flow: wp.array(dtype=wp.float32),  # type: ignore[valid-type]
     outlet_rho: wp.array(dtype=wp.float32),  # type: ignore[valid-type]
-    velocities: wp.array(dtype=wp.vec3),  # type: ignore[valid-type]
-    weights: wp.array(dtype=wp.float32),  # type: ignore[valid-type]
-    opposite: wp.array(dtype=wp.int32),  # type: ignore[valid-type]
     relaxation: wp.array(dtype=wp.float32),  # type: ignore[valid-type]
     smagorinsky: float,
     rho: wp.array(dtype=wp.float32),  # type: ignore[valid-type]
@@ -426,6 +428,9 @@ def stream_collide(
     relax at the Smagorinsky time. Solid nodes are skipped. The wall
     velocity ramps linearly from ``wall_start`` to ``wall_velocity`` over
     the lattice steps, as the inflow does in :func:`update_boundaries`.
+
+    The loops over directions must unroll, so they have no ``continue`` and take
+    the lattice from constants: together this nearly halves the run time.
     """
     node = wp.tid()
     if fluid[node] == 0:
@@ -437,52 +442,55 @@ def stream_collide(
         upstream = neighbor[i, node]
         if upstream >= 0:
             f[i] = source[i, upstream]  # type: ignore[index]
-            continue
-        back = opposite[i]
-        outgoing = source[back, node]
-        slot = face_slot[face[i, node]]
-        kind = WALL
-        if slot >= 0:
-            kind = slot_kind[slot]
-        c = velocities[i]
-        w = weights[i]
-        if kind == WALL:
-            q = fraction[i, node]
-            wall = face[i, node]
-            moving = (
-                6.0
-                * w
-                * wp.dot(
-                    c,
-                    wall_start[wall] + ramp * (wall_velocity[wall] - wall_start[wall]),
-                )
-            )
-            if q < 0.5:
-                further = neighbor[back, node]
-                if further >= 0:
-                    f[i] = (  # type: ignore[index]
-                        2.0 * q * outgoing
-                        + (1.0 - 2.0 * q) * source[back, further]
-                        + moving
-                    )
-                else:
-                    f[i] = outgoing + moving  # type: ignore[index]
-            else:
-                f[i] = (  # type: ignore[index]
-                    outgoing / (2.0 * q)
-                    + (2.0 * q - 1.0) / (2.0 * q) * source[i, node]
-                    + moving / (2.0 * q)
-                )
-            defect += f[i] - outgoing - moving  # type: ignore[index]
-        elif kind == INLET:
-            entering = 6.0 * w * wp.dot(c, inlet_profile[node]) * inlet_flow[0]
-            f[i] = outgoing + entering  # type: ignore[index]
         else:
-            u = velocity[node]
-            projection = wp.dot(c, u)
-            f[i] = -outgoing + 2.0 * w * (  # type: ignore[index]
-                outlet_rho[slot] + 4.5 * projection * projection - 1.5 * wp.dot(u, u)
-            )
+            back = BACK[i]
+            outgoing = source[back, node]
+            slot = face_slot[face[i, node]]
+            kind = WALL
+            if slot >= 0:
+                kind = slot_kind[slot]
+            c = DIRECTION[i]
+            w = WEIGHT[i]
+            if kind == WALL:
+                q = fraction[i, node]
+                wall = face[i, node]
+                moving = (
+                    6.0
+                    * w
+                    * wp.dot(
+                        c,
+                        wall_start[wall]
+                        + ramp * (wall_velocity[wall] - wall_start[wall]),
+                    )
+                )
+                if q < 0.5:
+                    further = neighbor[back, node]
+                    if further >= 0:
+                        f[i] = (  # type: ignore[index]
+                            2.0 * q * outgoing
+                            + (1.0 - 2.0 * q) * source[back, further]
+                            + moving
+                        )
+                    else:
+                        f[i] = outgoing + moving  # type: ignore[index]
+                else:
+                    f[i] = (  # type: ignore[index]
+                        outgoing / (2.0 * q)
+                        + (2.0 * q - 1.0) / (2.0 * q) * source[i, node]
+                        + moving / (2.0 * q)
+                    )
+                defect += f[i] - outgoing - moving  # type: ignore[index]
+            elif kind == INLET:
+                entering = 6.0 * w * wp.dot(c, inlet_profile[node]) * inlet_flow[0]
+                f[i] = outgoing + entering  # type: ignore[index]
+            else:
+                u = velocity[node]
+                projection = wp.dot(c, u)
+                f[i] = -outgoing + 2.0 * w * (  # type: ignore[index]
+                    outlet_rho[slot]
+                    + 4.5 * projection * projection
+                    - 1.5 * wp.dot(u, u)
+                )
 
     # The interpolation gains or loses mass that plain bounce-back would not;
     # the rest population, which carries no momentum, returns it.
@@ -491,7 +499,7 @@ def stream_collide(
     momentum = wp.vec3(0.0)
     for i in range(19):
         density += f[i]  # type: ignore[index]
-        momentum += f[i] * velocities[i]  # type: ignore[index]
+        momentum += f[i] * DIRECTION[i]  # type: ignore[index]
     # Non-equilibrium momentum flux Pi (xx, yy, zz, xy, xz, yz).
     pxx = wp.float32(0.0)
     pyy = wp.float32(0.0)
@@ -500,8 +508,8 @@ def stream_collide(
     pxz = wp.float32(0.0)
     pyz = wp.float32(0.0)
     for i in range(19):
-        c = velocities[i]
-        part = f[i] - equilibrium(weights[i], density, momentum, c)  # type: ignore[index]
+        c = DIRECTION[i]
+        part = f[i] - equilibrium(WEIGHT[i], density, momentum, c)  # type: ignore[index]
         pxx += part * c[0] * c[0]
         pyy += part * c[1] * c[1]
         pzz += part * c[2] * c[2]
@@ -519,7 +527,7 @@ def stream_collide(
     keep = 1.0 - 1.0 / eddy
     trace = (pxx + pyy + pzz) / 3.0
     for i in range(19):
-        c = velocities[i]
+        c = DIRECTION[i]
         projected = (
             c[0] * c[0] * pxx
             + c[1] * c[1] * pyy
@@ -527,11 +535,11 @@ def stream_collide(
             + 2.0 * (c[0] * c[1] * pxy + c[0] * c[2] * pxz + c[1] * c[2] * pyz)
             - trace
         )
-        balance = equilibrium(weights[i], density, momentum, c)
+        balance = equilibrium(WEIGHT[i], density, momentum, c)
         if interpolated[node]:
             target[i, node] = balance + keep * (f[i] - balance)  # type: ignore[index]
         else:
-            target[i, node] = balance + keep * 4.5 * weights[i] * projected
+            target[i, node] = balance + keep * 4.5 * WEIGHT[i] * projected
     rho[node] = density
     velocity[node] = momentum
 
@@ -1096,9 +1104,6 @@ class WarpFlowLB(WarpFlowBase):
                         self.inlet_profile,
                         self.inlet_flow,
                         self.outlet_rho,
-                        self.velocities,
-                        self.weights,
-                        self.opposite,
                         self.relaxation,
                         self.smagorinsky,
                         self.rho,
@@ -1197,6 +1202,15 @@ class WarpFlowLB(WarpFlowBase):
         pressure = self.reference_pressure + lattice * self.pressure_unit
         pressure[~self.fluid_nodes()] = np.nan
         return pressure
+
+    def weighted_pressure(self, points: np.ndarray, weights: np.ndarray) -> float:
+        """Return the weighted sum in Pa of the pressure at some fluid nodes.
+
+        Only those nodes are read from the GPU, not the whole field.
+        """
+        nodes = wp.array(np.asarray(points, dtype=np.int32), dtype=wp.int32)
+        lattice = np.asarray(self.rho[nodes].numpy(), dtype=np.float64) / 3.0
+        return float(weights @ (self.reference_pressure + lattice * self.pressure_unit))
 
     def move(self, surface_points: np.ndarray) -> None:
         """Move the surface to new vertex positions and update the lattice.

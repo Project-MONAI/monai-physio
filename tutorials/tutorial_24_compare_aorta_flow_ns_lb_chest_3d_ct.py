@@ -41,13 +41,13 @@ wall) and 21 (moving wall) against the lattice Boltzmann (LB) of Tutorials
    from 7 to 1 mm with the time step refined with them, LB lattices from 2
    to 0.5 mm; errors in systolic pressure, pulse pressure and the largest
    root-to-distal drop against the NS solution extrapolated to zero element
-   size and time step) found LB faster only for loose targets.  For errors
-   up to 2 mmHg LB took 1.7 s per beat (1.5 mm lattice) and NS 2.4 s (6 mm
-   mesh); at 1 mmHg LB took 5.3 s and NS 4.0 s; at 0.5 mmHg LB took 70.6 s
-   and NS 12.0 s.  The tested lattices did not reach 0.25 mmHg: at its
-   default 20 m/s sound speed the LB solution extrapolates to about
-   0.4 mmHg from the NS limit, and a faster sound brings tau closer to 1/2
-   and raises the error on a given lattice.  At each target LB held 8 to 17
+   size and time step) found LB faster for the looser targets and NS for the
+   tighter ones.  For errors up to 2 mmHg LB took 1.5 s per beat (1.5 mm
+   lattice) and NS 1.9 s (6 mm mesh); at 1 mmHg LB took 2.8 s and NS 4.1 s;
+   at 0.5 mmHg LB took 32.2 s and NS 11.8 s.  The tested lattices did not
+   reach 0.25 mmHg: at its default 20 m/s sound speed the LB solution
+   extrapolates to about 0.4 mmHg from the NS limit, and a faster sound
+   raises the error on a given lattice.  At each target LB held 7 to 17
    times less GPU memory.
 
 Timings are comparable only on one GPU with nothing else running on it:

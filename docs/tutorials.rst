@@ -2489,13 +2489,16 @@ What it does
    percentage points; with moving walls they were within 0.2 mmHg (0.6
    mmHg RMS) and 0.2 percentage points, and the wall displacement at peak
    inflow within 4.7% RMS. Every model's beat volume balance closed within
-   0.14%. Per simulated beat, rigid NS took 12.0 s and LB 5.3 s (2.3 times
-   faster), or 2.5 s on the 1.25 mm lattice that agrees with NS within the
-   tolerances (4.7 times); end to end, with NS meshing, the rigid runs took
-   52 s and 16 s (3.2 times). With moving walls NS took 786 s and LB 706 s
-   per beat (1.1 times; 1.2 times end to end), because the wall solve that
-   both share takes 91% of the LB time. The rigid solvers held 4.3 and
-   0.13 GB of GPU memory, the moving-wall ones 21.1 and 12.0 GB.
+   0.14%. Timed with the same settings in the refinement study below, rigid NS
+   took 11.8 s per simulated beat and LB 2.8 s (4.3 times faster), or 1.8 s
+   on the 1.25 mm lattice that agrees with NS within the tolerances (6.6
+   times); end to end, with lumen preparation and NS meshing, the rigid runs
+   took 66 s and 23 s (2.9 times). With moving walls NS took 786 s and LB
+   706 s per beat (1.1 times; 1.2 times end to end), because the wall solve
+   that both share takes 91% of the LB time; these were timed before the
+   lattice step was made faster, which can save at most the other 9%. The
+   rigid solvers held 4.3 and 0.13 GB of GPU memory, the moving-wall ones
+   21.1 and 12.0 GB.
 
    At matched accuracy the comparison changes. A rigid-wall refinement
    study on this aorta (``experiments/BloodFlow-3D-NS-LB-Refinement``: NS
@@ -2503,11 +2506,11 @@ What it does
    of 2 to 0.5 mm) measured the errors in systolic pressure, pulse pressure
    and the largest root-to-distal drop against the NS solution extrapolated
    to zero element size and time step. For errors up to 2 mmHg, LB took
-   1.7 s per beat on a 1.5 mm lattice and NS 2.4 s on a 6 mm mesh. At
-   1 mmHg, LB took 5.3 s and NS 4.0 s. At 0.5 mmHg, LB took 70.6 s and NS
-   12.0 s. The tested lattices did not reach 0.25 mmHg: at the default
+   1.5 s per beat on a 1.5 mm lattice and NS 1.9 s on a 6 mm mesh. At
+   1 mmHg, LB took 2.8 s and NS 4.1 s. At 0.5 mmHg, LB took 32.2 s and NS
+   11.8 s. The tested lattices did not reach 0.25 mmHg: at the default
    20 m/s sound speed the LB solution extrapolates to about 0.4 mmHg from
-   the NS limit. At each target LB held 8 to 17 times less GPU memory.
+   the NS limit. At each target LB held 7 to 17 times less GPU memory.
 
 Run
    .. code-block:: bash

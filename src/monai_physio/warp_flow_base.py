@@ -55,6 +55,15 @@ class WarpFlowBase(MONAIPhysioBase):
         """Return the current pressure in Pa at the solver's pressure points."""
         raise NotImplementedError
 
+    def weighted_pressure(self, points: np.ndarray, weights: np.ndarray) -> float:
+        """Return the weighted sum in Pa of the pressure at some pressure points.
+
+        Args:
+            points: Indices into :meth:`pressure`.
+            weights: Weight of each of *points*.
+        """
+        return float(weights @ self.pressure()[points])
+
     def close(self) -> None:
         """Release the solver's native and GPU resources."""
         raise NotImplementedError

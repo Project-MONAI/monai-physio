@@ -389,13 +389,13 @@ class AortaWorkflowSimulateFlow3DBase(AortaWorkflowSimulateFlowBase):
             step = stepper.step(float(inlet))
             if not np.isfinite(step["residual"]):
                 raise RuntimeError(f"The solver diverged at step {index}: {step}")
-            pressure = fluid.pressure()
+            root_pressure = fluid.weighted_pressure(root_nodes, root_weights)
             series["step_seconds"][index] = time.perf_counter() - tic
             series["gpu_memory_gb"][index] = (free_bytes - device.free_memory) / 2**30
             for key, (step_key, _) in self.STEP_KEYS.items():
                 series[key][index] = step[step_key]
             series["root_flow_m3_s"][index] = -step["flows_m3_s"][root_region]
-            series["root_pressure_pa"][index] = root_weights @ pressure[root_nodes]
+            series["root_pressure_pa"][index] = root_pressure
             for name in outlets:
                 region = ports[name]["label_id"]
                 series["outlet_flow_m3_s"][name][index] = step["flows_m3_s"][region]
@@ -404,7 +404,7 @@ class AortaWorkflowSimulateFlow3DBase(AortaWorkflowSimulateFlowBase):
                 frame_index.append(index)
                 frame = {
                     "velocity_m_s": fluid.velocity(),
-                    "pressure_pa": pressure,
+                    "pressure_pa": fluid.pressure(),
                     **self._frame_extras(stepper),
                 }
                 for key, values in frame.items():

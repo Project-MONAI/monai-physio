@@ -256,6 +256,30 @@ def test_oblique_tube_carries_the_prescribed_flow() -> None:
     assert np.linalg.norm(speed - expected) / np.linalg.norm(expected) < 0.01
 
 
+@pytest.mark.requires_gpu
+def test_weighted_pressure_matches_the_field() -> None:
+    """The inlet's weighted pressure is the weighted sum of the whole field."""
+    solver = tube_solver(
+        Windkessel(1e9, 0.0, 1.0, 1000.0),
+        spacing=RADIUS / 5,
+        sound_speed=3.0,
+        dt=0.01,
+        viscosity=VISCOSITY,
+    )
+    try:
+        for _ in range(5):
+            solver.step(0.01 * np.pi * RADIUS**2)
+    finally:
+        solver.close()
+    weights = solver.port_weights(1)
+    nodes = np.flatnonzero(weights)
+    pressure = solver.pressure()
+    assert np.ptp(pressure) > 1.0
+    assert solver.weighted_pressure(nodes, weights[nodes]) == pytest.approx(
+        float(weights @ pressure), rel=1e-12
+    )
+
+
 def test_rejects_unknown_regions_and_memory() -> None:
     """Every region must be a port and the lattice must fit the memory limit."""
     points, faces, regions = tube_surface()
