@@ -3,7 +3,7 @@
 ## Now
 
 - **MP-003 · Export inferred deformation vectors and fields.** Reuse predicted motion in downstream analysis. [#157](https://github.com/Project-MONAI/monai-physio/issues/157)
-- **MP-011 · Physiological validation of cardiac and respiratory motion models.** Understand how well the motion models represent real patients. [#165](https://github.com/Project-MONAI/monai-physio/issues/165)
+- **MP-011 · Physiological validation of cardiac and respiratory motion models.** Establish the accuracy of the motion models and quantify the uncertainty of their predictions. [#165](https://github.com/Project-MONAI/monai-physio/issues/165)
 - **MP-017 · Shared visualization framework.** Inspect motion, flow and wall deformation on a common timeline in Python, 3D Slicer and OpenUSD/Omniverse. [#210](https://github.com/Project-MONAI/monai-physio/issues/210)
 - **MP-018 · AI-driven tracing of vessel and airway trees.** Turn the vessels and airways of the lung and other organs into connected trees, with arteries, veins and airways distinguished. [#218](https://github.com/Project-MONAI/monai-physio/issues/218)
 - **MP-019 · Flow simulation in vascular networks.** Approximate the effects of stroke, clot removal, embolization and similar events on pressure and flow. [#219](https://github.com/Project-MONAI/monai-physio/issues/219)
