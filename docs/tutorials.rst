@@ -2490,8 +2490,8 @@ What it does
    percentage points; with moving walls they were within 0.2 mmHg (0.6
    mmHg RMS) and 0.2 percentage points, and the wall displacement at peak
    inflow within 4.7% RMS. Every model's beat volume balance closed within
-   0.14%. These differences and the moving-wall times below predate the
-   solver's present wall collision and faster lattice step. Timed with the
+   0.14%. These differences and the moving-wall times and memory below predate
+   the solver's present wall collision and faster lattice step. Timed with the
    same settings in the refinement study below, rigid NS took 11.8 s per
    simulated beat and LB 2.9 s (4.1 times faster), or 1.6 s on the 1.5 mm
    lattice, the coarsest there whose root pressures and flow shares agree

@@ -925,10 +925,10 @@ class WarpFlowLB(WarpFlowBase):
         (blood on millimetre lattices) the pair grows spurious currents along
         walls. Nodes with interpolated wall links therefore collide with
         TRT, whose second relaxation time makes the wall's position depend
-        less on the viscosity than BGK's. TRT also damps less: in a pulsatile
-        tube with five nodes per radius the velocity changes by 2-8 % from
-        beat to beat, where BGK's repeats, though it is closer to a fine
-        lattice's; with ten nodes per radius both repeat. All other nodes stay
+        less on the viscosity than BGK's. In a pulsatile tube with five nodes
+        per radius TRT's velocity changes by 2-8 % from beat to beat, where
+        BGK's repeats, though it is closer to a fine lattice's; with ten nodes
+        per radius both repeat. All other nodes stay
         regularized, because TRT everywhere gave unsteady flow with ten nodes
         per radius too. Nodes beside a port also bounce back from walls
         halfway (``q = 1/2``).
@@ -1233,7 +1233,8 @@ class WarpFlowLB(WarpFlowBase):
         Only those nodes are read from the GPU, not the whole field.
         """
         # Indexing as NumPy does: Warp does not check indices on the GPU.
-        nodes = wp.array(np.arange(self.n, dtype=np.int32)[points], dtype=wp.int32)
+        index = np.arange(self.n, dtype=np.int32)[points]
+        nodes = wp.array(index, dtype=wp.int32, device=self.rho.device)
         if not self.fluid_flag[nodes].numpy().all():
             return float("nan")
         lattice = np.asarray(self.rho[nodes].numpy(), dtype=np.float64) / 3.0

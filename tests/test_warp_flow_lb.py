@@ -5,6 +5,7 @@ from typing import Any
 import numpy as np
 import pytest
 import pyvista as pv
+import warp as wp
 from scipy.spatial.transform import Rotation
 from scipy.special import jv
 
@@ -368,7 +369,8 @@ def test_weighted_pressure_is_nan_at_solid_nodes() -> None:
 
 @pytest.mark.requires_gpu
 def test_weighted_pressure_indexes_as_numpy_does() -> None:
-    """Negative indices and masks select the same nodes as in the field."""
+    """Negative indices, masks and no indices select the same nodes as in the
+    field, whatever Warp's current device."""
     solver = tube_solver(
         Windkessel(1e9, 0.0, 1.0, 1000.0),
         spacing=RADIUS / 5,
@@ -386,6 +388,9 @@ def test_weighted_pressure_indexes_as_numpy_does() -> None:
     assert solver.weighted_pressure(np.array([-1]), one) == pytest.approx(pressure[-1])
     mask = np.arange(solver.n) == 7
     assert solver.weighted_pressure(mask, one) == pytest.approx(pressure[7])
+    assert solver.weighted_pressure(np.array([], dtype=int), np.array([])) == 0.0
+    with wp.ScopedDevice("cpu"):
+        assert solver.weighted_pressure(mask, one) == pytest.approx(pressure[7])
     with pytest.raises(IndexError):
         solver.weighted_pressure(np.array([solver.n]), one)
 

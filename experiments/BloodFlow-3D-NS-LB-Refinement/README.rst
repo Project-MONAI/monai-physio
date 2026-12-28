@@ -66,13 +66,13 @@ The numbers in this section come from development runs of this code
 outputs are not in the repository. The pressures are reproducible, though a
 change in the solver's order of rounding has moved an LB pressure by up to
 0.06 mmHg. The timings are machine- and load-specific: seven runs of the
-3 mm NS case gave the same pressures and took 4.0-4.3 s per beat, except one
+3 mm NS case gave the same pressures to 0.001 mmHg and took 4.0-4.3 s per beat, except one
 of 6.8 s. The times of the first three targets are therefore medians of three
 to seven runs; the last two rows ran once. Ratios are of the unrounded times.
 ``analyze.py`` reports single runs.
 
 NS reference root pressures: systolic 113.50, diastolic 78.40, mean 92.01,
-pulse 35.12 mmHg, root-to-distal drop 8.97 mmHg, each within 0.05 mmHg.
+pulse 35.12 mmHg, root-to-distal drop 8.97 mmHg, each within about 0.05 mmHg.
 
 ==============  ===================  =========  ===================  =========
 Target (mmHg)   NS run               NS s/beat  LB run               LB s/beat
@@ -87,7 +87,7 @@ Target (mmHg)   NS run               NS s/beat  LB run               LB s/beat
 * For a 2 mmHg target LB is 1.4 times faster per beat and 1.9 times faster
   end to end (18 s against 34 s). The coarse NS meshes save less than their
   element size suggests: each branch opening stays refined to eight elements
-  across, so below 3 mm the mesh stops shrinking (about 16,500 tetrahedra
+  across, so elements above 3 mm hardly shrink the mesh (about 16,500 tetrahedra
   at 6 and 7 mm against 27,300 at 3 mm), and the end-to-end time, mostly
   lumen preparation and meshing, stays at 34-44 s. At 4 mm (error 1.12) NS
   just misses 1 mmHg.
@@ -106,18 +106,19 @@ Target (mmHg)   NS run               NS s/beat  LB run               LB s/beat
 * At each target LB held 14 to 22 times less GPU memory (0.10-0.56 GB against
   1.3-8.6 GB).
 * The nodes beside the wall collide with two relaxation times (TRT). With the
-  single one (BGK) used before, at the same speed per lattice step, the
+  single one (BGK) used before, at about the same time per lattice step, the
   errors were 2.79, 1.54, 0.91 and 0.32 mmHg at 2, 1.5, 1 and 0.5 mm; now
   they are 1.90, 1.17, 0.54 and 0.19. The TRT parameter was chosen on this
   aorta (``MAGIC`` in ``warp_flow_lb.py``), so these errors are not an
   independent test of it.
-* TRT also damps less. In a separate test, pulsatile flow in a straight 4 mm
-  tube on a lattice with five nodes per radius, the velocity changed by 2-8%
-  (relative L2) from beat to beat, where BGK's repeated, and the outlet
-  pressure by about 0.01%; with ten or more nodes per radius both repeated.
-  The TRT velocities were still nearer to those with 20 nodes per radius
-  (within 10-15%, BGK 12-18%). Expect such unsteadiness in branches that
-  the lattice resolves as coarsely.
+* TRT can be less steady on a coarse lattice. In a separate test, pulsatile
+  flow in a straight 4 mm tube with five nodes per radius, the velocity
+  changed by 2-8% (relative L2, the largest of four phases) from beat to
+  beat, where BGK's repeated, and the outlet pressure by about 0.01%; with
+  ten or more nodes per radius both repeated. The TRT velocities were still
+  nearer to those with 20 nodes per radius (within 10-15%, BGK 12-18%).
+  Branches that the lattice resolves as coarsely may show the same; this was
+  not tested.
 * A faster sound speed at 1 mm moves the result away from the reference
   (errors 0.54, 1.04 and 1.68 mmHg at 20, 40 and 80 m/s) and costs more
   lattice steps. Part of the growth comes from the outlet sponges, whose
@@ -140,7 +141,8 @@ Limitations
   extrapolated LB difference and the effect of the sound speed therefore
   compare whole workflows, not the flow solvers alone.
 * The NS time step is refined with the mesh, so space and time errors are
-  not separated. Every run's mean pressure still drifts about 0.5 mmHg per
+  not separated. The LB sound speeds are nominal: the solver rounds its
+  lattice steps up, to 20.2-20.8 m/s in the 20 m/s ladder. Every run's mean pressure still drifts about 0.5 mmHg per
   beat after three beats, about the same in all runs, so it largely cancels
   in the comparison but is not a periodic state.
 * The reference is an extrapolation from four meshes; the coarsest mesh's

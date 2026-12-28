@@ -47,7 +47,7 @@ wall) and 21 (moving wall) against the lattice Boltzmann (LB) of Tutorials
    11.8 s; at 0.25 mmHg 33.5 s and 29.8 s.  The tested lattices did not
    reach 0.15 mmHg: at its default 20 m/s sound speed the LB solution
    extrapolates to about 0.5 mmHg from the NS limit, and a faster sound
-   raises the error on a given lattice.  A parameter of the LB wall collision
+   raised the error on the 1 mm lattice.  A parameter of the LB wall collision
    was chosen on this aorta, and each run fits its own outlets, so other
    aortas may compare differently.  At each target LB held 14 to 22 times
    less GPU memory.
