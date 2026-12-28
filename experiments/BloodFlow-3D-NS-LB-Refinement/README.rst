@@ -63,11 +63,13 @@ What it shows
 
 The numbers in this section come from development runs of this code
 (Windows, RTX PRO 6000 Blackwell Max-Q, Warp 1.20, float32 NS); their
-outputs are not in the repository. The pressures are reproducible, but the
-timings are machine- and load-specific: seven runs of the 3 mm NS case gave
-the same pressures and took 4.0-4.3 s per beat, except one of 6.8 s. The
-times of the first three targets are therefore medians of three to seven
-runs; the last two rows ran once. ``analyze.py`` reports single runs.
+outputs are not in the repository. The pressures are reproducible, though a
+change in the solver's order of rounding has moved an LB pressure by up to
+0.06 mmHg. The timings are machine- and load-specific: seven runs of the
+3 mm NS case gave the same pressures and took 4.0-4.3 s per beat, except one
+of 6.8 s. The times of the first three targets are therefore medians of three
+to seven runs; the last two rows ran once. Ratios are of the unrounded times.
+``analyze.py`` reports single runs.
 
 NS reference root pressures: systolic 113.50, diastolic 78.40, mean 92.01,
 pulse 35.12 mmHg, root-to-distal drop 8.97 mmHg, each within 0.05 mmHg.
@@ -75,52 +77,68 @@ pulse 35.12 mmHg, root-to-distal drop 8.97 mmHg, each within 0.05 mmHg.
 ==============  ===================  =========  ===================  =========
 Target (mmHg)   NS run               NS s/beat  LB run               LB s/beat
 ==============  ===================  =========  ===================  =========
-2               6 mm (error 1.88)    1.9        2 mm (1.92)          1.3
-1               3 mm (0.58)          4.1        1.25 mm (0.71)       1.8
-0.5             2 mm (0.33)          11.8       0.75 mm (0.37)       5.9
-0.25            1.5 mm (0.18)        29.8       0.5 mm (0.19)        32.6
+2               6 mm (error 1.88)    1.9        2 mm (1.90)          1.3
+1               3 mm (0.58)          4.1        1.25 mm (0.74)       1.9
+0.5             2 mm (0.33)          11.8       0.75 mm (0.37)       6.1
+0.25            1.5 mm (0.18)        29.8       0.5 mm (0.19)        33.5
 0.15            1 mm (0.10)          150.0      not reached          -
 ==============  ===================  =========  ===================  =========
 
-* For a 2 mmHg target LB is 1.5 times faster per beat and 1.9 times faster
+* For a 2 mmHg target LB is 1.4 times faster per beat and 1.9 times faster
   end to end (18 s against 34 s). The coarse NS meshes save less than their
   element size suggests: each branch opening stays refined to eight elements
   across, so below 3 mm the mesh stops shrinking (about 16,500 tetrahedra
   at 6 and 7 mm against 27,300 at 3 mm), and the end-to-end time, mostly
   lumen preparation and meshing, stays at 34-44 s. At 4 mm (error 1.12) NS
   just misses 1 mmHg.
-* For 1 mmHg LB is 2.3 times faster per beat and 1.9 times faster end to end
-  (20 s against 38 s), and for 0.5 mmHg 2.0 times faster both ways (33 s
-  against 66 s end to end). For 0.25 mmHg the two take about as long.
+* For 1 mmHg LB is 2.2 times faster per beat and 1.9 times faster end to end
+  (20 s against 38 s), and for 0.5 mmHg 1.9 times faster both ways (34 s
+  against 66 s end to end). For 0.25 mmHg NS is 1.1 times faster per beat
+  and LB 1.1 times faster end to end.
 * The tested LB ladder did not reach 0.15 mmHg; its finest lattice, 0.5 mm,
   has an error of 0.19 mmHg. Extrapolated to a zero spacing, the 20 m/s
-  ladder converges 0.44 mmHg from the NS reference (pulse pressure 34.68
-  mmHg): an estimate of the bias of the converged LB solution, not a bound
+  ladder converges 0.48 mmHg from the NS reference (pulse pressure 34.64
+  mmHg): an estimate of the difference between the converged LB and NS
+  workflows, each with its own outlet fit (see Limitations), not a bound
   on the error of a finite lattice, which can be smaller where errors of
   opposite sign cancel. The systolic error changes sign between 0.75 and
   0.5 mm, so a lattice finer than 0.5 mm need not be more accurate.
-* At each target LB held 13 to 21 times less GPU memory (0.10-0.56 GB against
+* At each target LB held 14 to 22 times less GPU memory (0.10-0.56 GB against
   1.3-8.6 GB).
 * The nodes beside the wall collide with two relaxation times (TRT). With the
   single one (BGK) used before, at the same speed per lattice step, the
   errors were 2.79, 1.54, 0.91 and 0.32 mmHg at 2, 1.5, 1 and 0.5 mm; now
-  they are 1.92, 1.20, 0.54 and 0.19. The TRT parameter was chosen on this
-  aorta (``MAGIC`` in ``warp_flow_lb.py``).
+  they are 1.90, 1.17, 0.54 and 0.19. The TRT parameter was chosen on this
+  aorta (``MAGIC`` in ``warp_flow_lb.py``), so these errors are not an
+  independent test of it.
+* TRT also damps less. In a separate test, pulsatile flow in a straight 4 mm
+  tube on a lattice with five nodes per radius, the velocity changed by 2-8%
+  (relative L2) from beat to beat, where BGK's repeated, and the outlet
+  pressure by about 0.01%; with ten or more nodes per radius both repeated.
+  The TRT velocities were still nearer to those with 20 nodes per radius
+  (within 10-15%, BGK 12-18%). Expect such unsteadiness in branches that
+  the lattice resolves as coarsely.
 * A faster sound speed at 1 mm moves the result away from the reference
-  (errors 0.54, 1.06 and 1.66 mmHg at 20, 40 and 80 m/s) and costs more
+  (errors 0.54, 1.04 and 1.68 mmHg at 20, 40 and 80 m/s) and costs more
   lattice steps. Part of the growth comes from the outlet sponges, whose
   viscosity rises with the sound speed: in a separate test (not part of
   ``run.py``, and with BGK beside the wall) holding it at its 20 m/s value
   cut the errors from 1.27 to 1.16 mmHg at 40 m/s and from 1.94 to 1.45 mmHg
   at 80 m/s. The rest is unexplained.
-* Outlet flow shares agree with the 1 mm NS run within 0.21 percentage
+* Outlet flow shares agree with the 1 mm NS run within 0.2 percentage
   points in every run, and diastolic pressure within 0.09 mmHg.
 
 Limitations
 -----------
 
 * Rigid wall only; the FSI couplings of Tutorials 21 and 23 are not studied.
-* One geometry, one inflow and one set of outlet totals.
+* One geometry, one inflow and one set of target pressures.
+* The outlets are not identical between runs. Each run fits their total
+  resistance and compliance to the target pressures on its own domain, and LB
+  leaves out the compliance that its lattice supplies: the resistances span
+  3.71-3.75e8 Pa s/m^3 and the compliances 7.2-8.6e-9 m^3/Pa. The errors, the
+  extrapolated LB difference and the effect of the sound speed therefore
+  compare whole workflows, not the flow solvers alone.
 * The NS time step is refined with the mesh, so space and time errors are
   not separated. Every run's mean pressure still drifts about 0.5 mmHg per
   beat after three beats, about the same in all runs, so it largely cancels

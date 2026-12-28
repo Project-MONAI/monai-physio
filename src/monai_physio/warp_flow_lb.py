@@ -435,8 +435,8 @@ def stream_collide(
     velocity ramps linearly from ``wall_start`` to ``wall_velocity`` over
     the lattice steps, as the inflow does in :func:`update_boundaries`.
 
-    The loops over directions must unroll, so they have no ``continue`` and take
-    the lattice from constants: together this nearly halves the run time.
+    Taking the lattice from compile-time constants instead of array inputs
+    nearly halves the run time.
     """
     node = wp.tid()
     if fluid[node] == 0:
@@ -515,7 +515,8 @@ def stream_collide(
     pyz = wp.float32(0.0)
     for i in range(19):
         c = DIRECTION[i]
-        part = f[i] - equilibrium(WEIGHT[i], density, momentum, c)  # type: ignore[index]
+        balance = equilibrium(WEIGHT[i], density, momentum, c)
+        part = f[i] - balance  # type: ignore[index]
         pxx += part * c[0] * c[0]
         pyy += part * c[1] * c[1]
         pzz += part * c[2] * c[2]
@@ -531,7 +532,8 @@ def stream_collide(
         tau + wp.sqrt(tau * tau + 18.0 * 1.41421356 * smagorinsky**2.0 * norm)
     )
     keep = 1.0 - 1.0 / eddy
-    keep_odd = 1.0 - 1.0 / (0.5 + MAGIC / (eddy - 0.5))
+    # 1 - 1 / tau_odd, with (tau_even - 1/2)(tau_odd - 1/2) = MAGIC.
+    keep_odd = 1.0 - (eddy - 0.5) / (MAGIC + 0.5 * (eddy - 0.5))
     trace = (pxx + pyy + pzz) / 3.0
     for i in range(19):
         c = DIRECTION[i]
@@ -547,7 +549,8 @@ def stream_collide(
             # Relax the parts even and odd in the direction separately.
             back = BACK[i]
             part = f[i] - balance  # type: ignore[index]
-            mirror = f[back] - equilibrium(WEIGHT[i], density, momentum, -c)  # type: ignore[index]
+            opposite = equilibrium(WEIGHT[i], density, momentum, -c)
+            mirror = f[back] - opposite  # type: ignore[index]
             target[i, node] = (
                 balance
                 + 0.5 * keep * (part + mirror)
@@ -921,11 +924,14 @@ class WarpFlowLB(WarpFlowBase):
         Bouzidi's interpolation does not preserve: with ``tau`` near 1/2
         (blood on millimetre lattices) the pair grows spurious currents along
         walls. Nodes with interpolated wall links therefore collide with
-        TRT, whose second relaxation time keeps the wall's position nearly
-        independent of the viscosity, unlike BGK's. All other nodes stay
-        regularized: TRT everywhere gave unsteady flow in a tube whose flow
-        is steady from beat to beat. Nodes beside a port also bounce back from
-        walls halfway (``q = 1/2``).
+        TRT, whose second relaxation time makes the wall's position depend
+        less on the viscosity than BGK's. TRT also damps less: in a pulsatile
+        tube with five nodes per radius the velocity changes by 2-8 % from
+        beat to beat, where BGK's repeats, though it is closer to a fine
+        lattice's; with ten nodes per radius both repeat. All other nodes stay
+        regularized, because TRT everywhere gave unsteady flow with ten nodes
+        per radius too. Nodes beside a port also bounce back from walls
+        halfway (``q = 1/2``).
         """
         wp.launch(
             link_nodes,
@@ -1221,11 +1227,15 @@ class WarpFlowLB(WarpFlowBase):
         return pressure
 
     def weighted_pressure(self, points: np.ndarray, weights: np.ndarray) -> float:
-        """Return the weighted sum in Pa of the pressure at some fluid nodes.
+        """Return the weighted sum in Pa of the pressure at some nodes (NaN if
+        any is solid).
 
         Only those nodes are read from the GPU, not the whole field.
         """
-        nodes = wp.array(np.asarray(points, dtype=np.int32), dtype=wp.int32)
+        # Indexing as NumPy does: Warp does not check indices on the GPU.
+        nodes = wp.array(np.arange(self.n, dtype=np.int32)[points], dtype=wp.int32)
+        if not self.fluid_flag[nodes].numpy().all():
+            return float("nan")
         lattice = np.asarray(self.rho[nodes].numpy(), dtype=np.float64) / 3.0
         return float(weights @ (self.reference_pressure + lattice * self.pressure_unit))
 

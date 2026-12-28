@@ -43,12 +43,14 @@ wall) and 21 (moving wall) against the lattice Boltzmann (LB) of Tutorials
    root-to-distal drop against the NS solution extrapolated to zero element
    size and time step) found LB faster down to a 0.5 mmHg target.  For
    errors up to 2 mmHg LB took 1.3 s per beat (2 mm lattice) and NS 1.9 s
-   (6 mm mesh); at 1 mmHg LB took 1.8 s and NS 4.1 s; at 0.5 mmHg 5.9 s and
-   11.8 s; at 0.25 mmHg 32.6 s and 29.8 s.  The tested lattices did not
+   (6 mm mesh); at 1 mmHg LB took 1.9 s and NS 4.1 s; at 0.5 mmHg 6.1 s and
+   11.8 s; at 0.25 mmHg 33.5 s and 29.8 s.  The tested lattices did not
    reach 0.15 mmHg: at its default 20 m/s sound speed the LB solution
-   extrapolates to about 0.4 mmHg from the NS limit, and a faster sound
-   raises the error on a given lattice.  At each target LB held 13 to 21
-   times less GPU memory.
+   extrapolates to about 0.5 mmHg from the NS limit, and a faster sound
+   raises the error on a given lattice.  A parameter of the LB wall collision
+   was chosen on this aorta, and each run fits its own outlets, so other
+   aortas may compare differently.  At each target LB held 14 to 22 times
+   less GPU memory.
 
 Timings are comparable only on one GPU with nothing else running on it:
 run Tutorials 20-23 and this one on the same machine.  The summary records

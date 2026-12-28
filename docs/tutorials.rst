@@ -2493,14 +2493,14 @@ What it does
    0.14%. These differences and the moving-wall times below predate the
    solver's present wall collision and faster lattice step. Timed with the
    same settings in the refinement study below, rigid NS took 11.8 s per
-   simulated beat and LB 2.8 s (4.3 times faster), or 1.6 s on the 1.5 mm
+   simulated beat and LB 2.9 s (4.1 times faster), or 1.6 s on the 1.5 mm
    lattice, the coarsest there whose root pressures and flow shares agree
-   with NS within the tolerances (7.3 times); end to end, with lumen
-   preparation and NS meshing, the rigid runs took 66 s and 23 s (2.9
+   with NS within the tolerances (7.4 times); end to end, with lumen
+   preparation and NS meshing, the rigid runs took 66 s and 24 s (2.8
    times). With moving walls NS took 786 s and LB 706 s per beat (1.1 times;
    1.2 times end to end), because the wall solve that both share takes 91% of
    the LB time; the faster lattice step can save at most the other 9%. The
-   rigid solvers held 4.3 and 0.13 GB of GPU memory, the moving-wall ones
+   rigid solvers held 4.2 and 0.13 GB of GPU memory, the moving-wall ones
    21.1 and 12.0 GB.
 
    At matched accuracy the comparison changes. A rigid-wall refinement
@@ -2510,11 +2510,13 @@ What it does
    and the largest root-to-distal drop against the NS solution extrapolated
    to zero element size and time step. For errors up to 2 mmHg, LB took
    1.3 s per beat on a 2 mm lattice and NS 1.9 s on a 6 mm mesh. At
-   1 mmHg, LB took 1.8 s and NS 4.1 s; at 0.5 mmHg, 5.9 s and 11.8 s; at
-   0.25 mmHg, 32.6 s and 29.8 s. The tested lattices did not reach
+   1 mmHg, LB took 1.9 s and NS 4.1 s; at 0.5 mmHg, 6.1 s and 11.8 s; at
+   0.25 mmHg, 33.5 s and 29.8 s. The tested lattices did not reach
    0.15 mmHg: at the default 20 m/s sound speed the LB solution extrapolates
-   to about 0.4 mmHg from the NS limit, so finer lattices need not be more
-   accurate. At each target LB held 13 to 21 times less GPU memory.
+   to about 0.5 mmHg from the NS limit, so finer lattices need not be more
+   accurate. A parameter of the LB wall collision was chosen on this aorta,
+   and each run fits its own outlets, so other aortas may compare
+   differently. At each target LB held 14 to 22 times less GPU memory.
 
 Run
    .. code-block:: bash
