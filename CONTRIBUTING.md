@@ -223,7 +223,7 @@ The pre-commit hooks will automatically:
 ## Pull Request Guidelines
 
 - **Clear description**: Explain what and why
-- **Reference issues**: Link related [issues](https://github.com/Project-MONAI/monai-physio/issues) with #123
+- **Reference issues**: Link related [issues](https://github.com/Project-MONAI/monai-physio/issues/views/MDQ6VmlldzQ2MDQ2) with #123
 - **Pass all tests**: CI must pass
 - **Update documentation**: Document new features
 - **Add release note**: Document user-facing changes in the pull request
@@ -378,7 +378,7 @@ All contributions go through code review:
 ## Reporting Issues
 
 Report bugs and request features via
-[GitHub Issues](https://github.com/Project-MONAI/monai-physio/issues).
+[GitHub Issues](https://github.com/Project-MONAI/monai-physio/issues/views/MDQ6VmlldzQ2MDQ2).
 
 ### Bug Reports
 
@@ -456,7 +456,7 @@ further edits.
 
 ## Getting Help
 
-- **[GitHub Issues](https://github.com/Project-MONAI/monai-physio/issues)**: Report bugs and request features
+- **[GitHub Issues](https://github.com/Project-MONAI/monai-physio/issues/views/MDQ6VmlldzQ2MDQ2)**: Report bugs and request features
 - **[GitHub Discussions](https://github.com/Project-MONAI/monai-physio/discussions)**: Ask questions and share ideas
 - **Documentation**: Check the [docs](https://project-monai.github.io/monai-physio/) first
 - **Conduct**: Follow the Community Guidelines above

@@ -72,7 +72,10 @@ class ViewerPanels:
         ("Documentation", "https://project-monai.github.io/monai-physio/"),
         (
             "Report a bug (issues)",
-            "https://github.com/Project-MONAI/monai-physio/issues",
+            (
+                "https://github.com/Project-MONAI/monai-physio/issues"
+                "/views/MDQ6VmlldzQ2MDQ2"
+            ),
         ),
         (
             "Request a feature (discussions)",

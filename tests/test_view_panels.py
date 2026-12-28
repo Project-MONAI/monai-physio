@@ -639,7 +639,7 @@ def test_the_about_panel_names_the_viewer_its_developer_and_links_to_the_project
     assert (ViewerPanels.APP_NAME, ViewerPanels.CREDIT) == tuple(imgui.texts)
     assert imgui.links == list(ViewerPanels.LINKS)
     urls = [url for _, url in ViewerPanels.LINKS]
-    assert any(url.endswith("/issues") for url in urls)
+    assert any("/issues/views/" in url for url in urls)
     assert any(url.endswith("/discussions") for url in urls)
     assert "https://project-monai.github.io/monai-physio/" in urls
 

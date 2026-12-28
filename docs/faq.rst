@@ -159,5 +159,5 @@ More Questions?
 
 * Check the :doc:`cli_scripts/heart_gated_ct`
 * Browse :doc:`tutorials`
-* Open an issue on `GitHub <https://github.com/Project-MONAI/monai-physio/issues>`_
+* Open an issue on `GitHub <https://github.com/Project-MONAI/monai-physio/issues/views/MDQ6VmlldzQ2MDQ2>`_
 

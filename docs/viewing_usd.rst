@@ -47,7 +47,8 @@ surface, *Flow* and *Color* for a flow field):
 - *View*: *Reset Camera*, which returns to the camera of the file (one button
   per camera when it has several), and the mouse and key controls;
 - *About*: the name of the viewer, its developer, and links to the source, the documentation, the
-  issue tracker for bugs and the discussions for feature requests.
+  `issues <https://github.com/Project-MONAI/monai-physio/issues/views/MDQ6VmlldzQ2MDQ2>`_
+  for bugs and the discussions for feature requests.
 
 The panel replaces the sidebar of the Newton viewer, whose sections (pause
 rendering, example and rendering options) control a physics simulation and

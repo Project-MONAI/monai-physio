@@ -33,7 +33,7 @@ for users and contributors. Key sections:
 - [Contributing](CONTRIBUTING.md) and [Testing](https://project-monai.github.io/monai-physio/testing.html)
 - [Roadmap](ROADMAP.md) - proposed priorities and bounded ways to contribute
 - [FAQ](https://project-monai.github.io/monai-physio/faq.html) and [Troubleshooting](https://project-monai.github.io/monai-physio/troubleshooting.html)
-- [Issues](https://github.com/Project-MONAI/monai-physio/issues) and [Discussions](https://github.com/Project-MONAI/monai-physio/discussions)
+- [Issues](https://github.com/Project-MONAI/monai-physio/issues/views/MDQ6VmlldzQ2MDQ2) and [Discussions](https://github.com/Project-MONAI/monai-physio/discussions)
 
 ## Highlights
 

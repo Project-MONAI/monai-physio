@@ -21,7 +21,7 @@
 ## Proposing work
 
 Use the existing [issue forms][new-issue] and [contributor guide][contributing].
-Search existing issues/PRs first; cite an `MP-` identifier when applicable.
+Search [existing issues][issues] and PRs first; cite an `MP-` identifier when applicable.
 Describe the problem/feature and expected benefit and provide specific examples
 or details regarding expected inputs, primary and secondary parameters, and
 expected outputs.
@@ -32,5 +32,6 @@ Do not include private patient data in public reports.
 this file; edit this source rather than maintaining parallel priority lists.
 
 [contributing]: https://github.com/Project-MONAI/monai-physio/blob/main/CONTRIBUTING.md
+[issues]: https://github.com/Project-MONAI/monai-physio/issues/views/MDQ6VmlldzQ2MDQ2
 [new-issue]: https://github.com/Project-MONAI/monai-physio/issues/new/choose
 [discussions]: https://github.com/Project-MONAI/monai-physio/discussions
