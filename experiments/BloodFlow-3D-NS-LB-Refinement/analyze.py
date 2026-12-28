@@ -230,7 +230,7 @@ def tables(result: dict[str, Any]) -> tuple[str, str]:
     lines = [
         (
             "| Target (mmHg) | NS configuration | NS error | NS s/beat | NS total (s) "
-            "| NS GB | LB configuration | LB error | LB s/beat | LB total (s) | LB GB "
+            "| NS GiB | LB configuration | LB error | LB s/beat | LB total (s) | LB GiB "
             "| LB speedup per beat | LB speedup total |"
         ),
         "|---" * 13 + "|",
@@ -257,7 +257,7 @@ def tables(result: dict[str, Any]) -> tuple[str, str]:
         (
             "| Run | Configuration | Steps per beat | Systolic error | Pulse error "
             "| Drop error | Mean error | Flow-share difference (points) | s/beat "
-            "| Total (s) | GB |"
+            "| Total (s) | GiB |"
         ),
         "|---" * 11 + "|",
     ]

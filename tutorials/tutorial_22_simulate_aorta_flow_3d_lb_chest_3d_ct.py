@@ -25,8 +25,9 @@ step is a fixed number of local GPU updates.
    in front of the outlets.
 4. **Flow.** :class:`monai_physio.aorta.AortaWorkflowSimulateFlow3DLB` steps
    :class:`monai_physio.WarpFlowLB` (D3Q19, regularized BGK with a
-   Smagorinsky eddy viscosity, NVIDIA Warp) for three beats, recording every
-   1 ms, and keeps the fields of the last beat.
+   Smagorinsky eddy viscosity and two relaxation times beside the wall,
+   NVIDIA Warp) for three beats, recording every 1 ms, and keeps the fields
+   of the last beat.
 
 The model is educational: a rigid wall, a Newtonian fluid and outlet
 parameters assumed rather than measured; lattice convergence is not

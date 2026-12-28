@@ -5,6 +5,7 @@ from typing import Any
 import numpy as np
 import pytest
 import pyvista as pv
+import warp as wp
 from scipy.spatial.transform import Rotation
 from scipy.special import jv
 
@@ -218,6 +219,38 @@ def test_windkessel_outlet_matches_lumped_model() -> None:
 
 
 @pytest.mark.requires_gpu
+def test_pulsatile_velocity_repeats_from_beat_to_beat() -> None:
+    """With ten nodes per radius the whole velocity field is periodic.
+
+    The third 0.5 s cycle is within 0.1 % (relative L2) of the second at
+    four phases. Two relaxation times at every node, instead of only beside
+    the wall, gave changes of about 40 %.
+    """
+    period, steps = 0.5, 100
+    points, faces, regions = tube_surface()
+    solver = WarpFlowLB(
+        Rotation.from_rotvec([0.4, 0.3, 0.1]).apply(points),
+        faces,
+        regions,
+        inlet_region=1,
+        outlets={2: Windkessel(1e9, 2e9, 1e-10, 1e4)},
+        dt=period / steps,
+        spacing=RADIUS / 10,
+        sound_speed=10.0,
+    )
+    fields = []
+    try:
+        for k in range(3 * steps):
+            solver.step(5e-6 * (1 + 0.5 * np.sin(2 * np.pi * (k + 1) / steps)))
+            if k >= steps and k % 25 == 24:
+                fields.append(solver.velocity())
+    finally:
+        solver.close()
+    for before, after in zip(fields[:4], fields[4:]):
+        assert np.linalg.norm(after - before) < 1e-3 * np.linalg.norm(after)
+
+
+@pytest.mark.requires_gpu
 def test_oblique_tube_carries_the_prescribed_flow() -> None:
     """A tilted inlet delivers its flow and the profile is Poiseuille's.
 
@@ -254,6 +287,119 @@ def test_oblique_tube_carries_the_prescribed_flow() -> None:
     assert step["flows_m3_s"][2] == pytest.approx(flow, rel=1e-3)
     assert through == pytest.approx(flow, rel=1e-3)
     assert np.linalg.norm(speed - expected) / np.linalg.norm(expected) < 0.01
+
+
+@pytest.mark.requires_gpu
+@pytest.mark.parametrize(("margin", "expected_error"), [(0.0, 0.03), (1e-3, 0.074)])
+def test_coarse_oblique_tube_at_blood_viscosity(
+    margin: float, expected_error: float
+) -> None:
+    """Five nodes per radius resolve blood's profile within 4 % in the L2 norm.
+
+    With ``tau`` at 1/2 + 8e-4, BGK at the wall nodes misplaces the wall and
+    gives 7.4 %. A lattice with a ``margin``, whose wall can move, uses it to
+    keep the coupling to the wall fast.
+    """
+    rotation = Rotation.from_rotvec([0.4, 0.3, 0.1])
+    points, faces, regions = tube_surface()
+    flow = 0.05 * np.pi * RADIUS**2
+    solver = WarpFlowLB(
+        rotation.apply(points),
+        faces,
+        regions,
+        inlet_region=1,
+        outlets={2: Windkessel(1e8, 0.0, 1.0, 0.0)},
+        dt=0.01,
+        spacing=RADIUS / 5,
+        sound_speed=20.0,
+        smagorinsky=0.0,
+        margin=margin,
+    )
+    try:
+        for _ in range(120):
+            solver.step(flow)
+    finally:
+        solver.close()
+    axis = rotation.apply([0.0, 0.0, 1.0])
+    along = solver.node_points @ axis
+    middle = (along > 0.5 * LENGTH) & (along < 0.8 * LENGTH)
+    middle &= solver.fluid_nodes()
+    speed = solver.velocity()[middle] @ axis
+    radial = np.sum((solver.node_points - np.outer(along, axis))[middle] ** 2, axis=1)
+    expected = 2 * flow / (np.pi * RADIUS**2) * (1 - radial / RADIUS**2)
+    error = np.linalg.norm(speed - expected) / np.linalg.norm(expected)
+    assert error == pytest.approx(expected_error, abs=0.01)
+
+
+@pytest.mark.requires_gpu
+def test_weighted_pressure_matches_the_field() -> None:
+    """The inlet's weighted pressure is the weighted sum of the whole field."""
+    solver = tube_solver(
+        Windkessel(1e9, 0.0, 1.0, 1000.0),
+        spacing=RADIUS / 5,
+        sound_speed=3.0,
+        dt=0.01,
+        viscosity=VISCOSITY,
+    )
+    try:
+        for _ in range(5):
+            solver.step(0.01 * np.pi * RADIUS**2)
+    finally:
+        solver.close()
+    weights = solver.port_weights(1)
+    nodes = np.flatnonzero(weights)
+    pressure = solver.pressure()
+    assert np.ptp(pressure) > 1.0
+    assert solver.weighted_pressure(nodes, weights[nodes]) == pytest.approx(
+        float(weights @ pressure), rel=1e-12
+    )
+
+
+@pytest.mark.requires_gpu
+def test_weighted_pressure_is_nan_at_solid_nodes() -> None:
+    """A solid node has no pressure, so a sum that includes one is NaN."""
+    solver = tube_solver(
+        Windkessel(1e9, 0.0, 1.0, 1000.0),
+        spacing=RADIUS / 5,
+        sound_speed=3.0,
+        dt=0.01,
+        margin=RADIUS / 5,
+    )
+    solver.close()
+    fluid = solver.fluid_nodes()
+    nodes = np.array([np.flatnonzero(fluid)[0], np.flatnonzero(~fluid)[0]])
+    weights = np.array([0.5, 0.5])
+    assert np.isnan(weights @ solver.pressure()[nodes])
+    assert np.isnan(solver.weighted_pressure(nodes, weights))
+    assert solver.weighted_pressure(nodes[:1], weights[:1]) == pytest.approx(500.0)
+
+
+@pytest.mark.requires_gpu
+def test_weighted_pressure_indexes_as_numpy_does() -> None:
+    """Negative indices, masks and no indices select the same nodes as in the
+    field, whatever Warp's current device."""
+    solver = tube_solver(
+        Windkessel(1e9, 0.0, 1.0, 1000.0),
+        spacing=RADIUS / 5,
+        sound_speed=3.0,
+        dt=0.01,
+        viscosity=VISCOSITY,
+    )
+    try:
+        for _ in range(5):
+            solver.step(0.01 * np.pi * RADIUS**2)
+    finally:
+        solver.close()
+    pressure = solver.pressure()
+    one = np.ones(1)
+    assert solver.weighted_pressure(np.array([-1]), one) == pytest.approx(pressure[-1])
+    mask = np.arange(solver.n) == 7
+    assert solver.weighted_pressure(mask, one) == pytest.approx(pressure[7])
+    assert solver.weighted_pressure(np.array([], dtype=int), np.array([])) == 0.0
+    with wp.ScopedDevice("cpu"):
+        assert solver.weighted_pressure(mask, one) == pytest.approx(pressure[7])
+    with pytest.raises(IndexError):
+        solver.weighted_pressure(np.array([solver.n]), one)
 
 
 def test_rejects_unknown_regions_and_memory() -> None:

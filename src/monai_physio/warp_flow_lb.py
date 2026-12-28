@@ -7,8 +7,10 @@ and Luo (1997), so the density sum is a pressure and the momentum sum is the
 velocity. They are float32 and stored as their deviation ``f_i - w_i`` from
 rest, whose sums round without the bias that summing ``f_i`` near ``w_i``
 accumulates into a mass drift. Collision is regularized BGK (Latt and
-Chopard 2006) with a Smagorinsky eddy viscosity, except BGK at nodes with
-interpolated wall links (see :meth:`WarpFlowLB._classify_links`).
+Chopard 2006) with a Smagorinsky eddy viscosity, except at nodes with
+interpolated wall links: two relaxation times (TRT; Ginzburg, Verhaeghe and
+d'Humieres 2008) beside a rigid wall and BGK beside one that can move (see
+:meth:`WarpFlowLB._link`).
 
 Every boundary condition is applied per lattice link that crosses the
 surface, so walls and ports can be oblique. A GPU ray cast against the
@@ -79,6 +81,16 @@ WEIGHTS = np.array([1 / 3] + [1 / 18] * 6 + [1 / 36] * 12)
 OPPOSITE = np.array([0] + [i + 1 if i % 2 else i - 1 for i in range(1, 19)])
 
 wp.set_module_options({"max_unroll": 19})
+
+# Compile-time copies of the lattice for :func:`stream_collide`.
+DIRECTION = wp.constant(wp.types.matrix((19, 3), wp.float32)(VELOCITIES.ravel()))
+WEIGHT = wp.constant(wp.types.vector(19, wp.float32)(WEIGHTS))
+BACK = wp.constant(wp.types.vector(19, wp.int32)(OPPOSITE))
+
+# TRT's (tau - 1/2)(tau_odd - 1/2) at nodes with interpolated wall links. On the
+# rigid Tutorial 13 aorta 0.01 gave smaller pressure errors than 0.001, 0.05 and the
+# 3/16 that places halfway walls exactly.
+MAGIC = wp.constant(0.01)
 
 # Link kinds of :func:`stream_collide`.
 WALL = wp.constant(0)
@@ -410,11 +422,9 @@ def stream_collide(
     inlet_profile: wp.array(dtype=wp.vec3),  # type: ignore[valid-type]
     inlet_flow: wp.array(dtype=wp.float32),  # type: ignore[valid-type]
     outlet_rho: wp.array(dtype=wp.float32),  # type: ignore[valid-type]
-    velocities: wp.array(dtype=wp.vec3),  # type: ignore[valid-type]
-    weights: wp.array(dtype=wp.float32),  # type: ignore[valid-type]
-    opposite: wp.array(dtype=wp.int32),  # type: ignore[valid-type]
     relaxation: wp.array(dtype=wp.float32),  # type: ignore[valid-type]
     smagorinsky: float,
+    wall_trt: int,
     rho: wp.array(dtype=wp.float32),  # type: ignore[valid-type]
     velocity: wp.array(dtype=wp.vec3),  # type: ignore[valid-type]
 ) -> None:
@@ -422,10 +432,14 @@ def stream_collide(
 
     ``source`` holds post-collision populations at their nodes; ``target``
     receives the next post-collision populations. Nodes flagged
-    ``interpolated`` collide with BGK, all others with regularized BGK; both
-    relax at the Smagorinsky time. Solid nodes are skipped. The wall
-    velocity ramps linearly from ``wall_start`` to ``wall_velocity`` over
-    the lattice steps, as the inflow does in :func:`update_boundaries`.
+    ``interpolated`` collide with TRT (``wall_trt`` 1) or BGK (0), all others
+    with regularized BGK; all relax the stress at the Smagorinsky time. Solid
+    nodes are skipped. The wall velocity ramps linearly from ``wall_start``
+    to ``wall_velocity`` over the lattice steps, as the inflow does in
+    :func:`update_boundaries`.
+
+    Taking the lattice from compile-time constants instead of array inputs
+    nearly halves the run time.
     """
     node = wp.tid()
     if fluid[node] == 0:
@@ -437,52 +451,55 @@ def stream_collide(
         upstream = neighbor[i, node]
         if upstream >= 0:
             f[i] = source[i, upstream]  # type: ignore[index]
-            continue
-        back = opposite[i]
-        outgoing = source[back, node]
-        slot = face_slot[face[i, node]]
-        kind = WALL
-        if slot >= 0:
-            kind = slot_kind[slot]
-        c = velocities[i]
-        w = weights[i]
-        if kind == WALL:
-            q = fraction[i, node]
-            wall = face[i, node]
-            moving = (
-                6.0
-                * w
-                * wp.dot(
-                    c,
-                    wall_start[wall] + ramp * (wall_velocity[wall] - wall_start[wall]),
-                )
-            )
-            if q < 0.5:
-                further = neighbor[back, node]
-                if further >= 0:
-                    f[i] = (  # type: ignore[index]
-                        2.0 * q * outgoing
-                        + (1.0 - 2.0 * q) * source[back, further]
-                        + moving
-                    )
-                else:
-                    f[i] = outgoing + moving  # type: ignore[index]
-            else:
-                f[i] = (  # type: ignore[index]
-                    outgoing / (2.0 * q)
-                    + (2.0 * q - 1.0) / (2.0 * q) * source[i, node]
-                    + moving / (2.0 * q)
-                )
-            defect += f[i] - outgoing - moving  # type: ignore[index]
-        elif kind == INLET:
-            entering = 6.0 * w * wp.dot(c, inlet_profile[node]) * inlet_flow[0]
-            f[i] = outgoing + entering  # type: ignore[index]
         else:
-            u = velocity[node]
-            projection = wp.dot(c, u)
-            f[i] = -outgoing + 2.0 * w * (  # type: ignore[index]
-                outlet_rho[slot] + 4.5 * projection * projection - 1.5 * wp.dot(u, u)
-            )
+            back = BACK[i]
+            outgoing = source[back, node]
+            slot = face_slot[face[i, node]]
+            kind = WALL
+            if slot >= 0:
+                kind = slot_kind[slot]
+            c = DIRECTION[i]
+            w = WEIGHT[i]
+            if kind == WALL:
+                q = fraction[i, node]
+                wall = face[i, node]
+                moving = (
+                    6.0
+                    * w
+                    * wp.dot(
+                        c,
+                        wall_start[wall]
+                        + ramp * (wall_velocity[wall] - wall_start[wall]),
+                    )
+                )
+                if q < 0.5:
+                    further = neighbor[back, node]
+                    if further >= 0:
+                        f[i] = (  # type: ignore[index]
+                            2.0 * q * outgoing
+                            + (1.0 - 2.0 * q) * source[back, further]
+                            + moving
+                        )
+                    else:
+                        f[i] = outgoing + moving  # type: ignore[index]
+                else:
+                    f[i] = (  # type: ignore[index]
+                        outgoing / (2.0 * q)
+                        + (2.0 * q - 1.0) / (2.0 * q) * source[i, node]
+                        + moving / (2.0 * q)
+                    )
+                defect += f[i] - outgoing - moving  # type: ignore[index]
+            elif kind == INLET:
+                entering = 6.0 * w * wp.dot(c, inlet_profile[node]) * inlet_flow[0]
+                f[i] = outgoing + entering  # type: ignore[index]
+            else:
+                u = velocity[node]
+                projection = wp.dot(c, u)
+                f[i] = -outgoing + 2.0 * w * (  # type: ignore[index]
+                    outlet_rho[slot]
+                    + 4.5 * projection * projection
+                    - 1.5 * wp.dot(u, u)
+                )
 
     # The interpolation gains or loses mass that plain bounce-back would not;
     # the rest population, which carries no momentum, returns it.
@@ -491,7 +508,7 @@ def stream_collide(
     momentum = wp.vec3(0.0)
     for i in range(19):
         density += f[i]  # type: ignore[index]
-        momentum += f[i] * velocities[i]  # type: ignore[index]
+        momentum += f[i] * DIRECTION[i]  # type: ignore[index]
     # Non-equilibrium momentum flux Pi (xx, yy, zz, xy, xz, yz).
     pxx = wp.float32(0.0)
     pyy = wp.float32(0.0)
@@ -500,8 +517,9 @@ def stream_collide(
     pxz = wp.float32(0.0)
     pyz = wp.float32(0.0)
     for i in range(19):
-        c = velocities[i]
-        part = f[i] - equilibrium(weights[i], density, momentum, c)  # type: ignore[index]
+        c = DIRECTION[i]
+        balance = equilibrium(WEIGHT[i], density, momentum, c)
+        part = f[i] - balance  # type: ignore[index]
         pxx += part * c[0] * c[0]
         pyy += part * c[1] * c[1]
         pzz += part * c[2] * c[2]
@@ -517,9 +535,14 @@ def stream_collide(
         tau + wp.sqrt(tau * tau + 18.0 * 1.41421356 * smagorinsky**2.0 * norm)
     )
     keep = 1.0 - 1.0 / eddy
+    # TRT: 1 - 1 / tau_odd, with (tau_even - 1/2)(tau_odd - 1/2) = MAGIC.
+    # BGK relaxes both parts alike.
+    keep_odd = wp.where(
+        wall_trt != 0, 1.0 - (eddy - 0.5) / (MAGIC + 0.5 * (eddy - 0.5)), keep
+    )
     trace = (pxx + pyy + pzz) / 3.0
     for i in range(19):
-        c = velocities[i]
+        c = DIRECTION[i]
         projected = (
             c[0] * c[0] * pxx
             + c[1] * c[1] * pyy
@@ -527,11 +550,20 @@ def stream_collide(
             + 2.0 * (c[0] * c[1] * pxy + c[0] * c[2] * pxz + c[1] * c[2] * pyz)
             - trace
         )
-        balance = equilibrium(weights[i], density, momentum, c)
+        balance = equilibrium(WEIGHT[i], density, momentum, c)
         if interpolated[node]:
-            target[i, node] = balance + keep * (f[i] - balance)  # type: ignore[index]
+            # Relax the parts even and odd in the direction separately.
+            back = BACK[i]
+            part = f[i] - balance  # type: ignore[index]
+            opposite = equilibrium(WEIGHT[i], density, momentum, -c)
+            mirror = f[back] - opposite  # type: ignore[index]
+            target[i, node] = (
+                balance
+                + 0.5 * keep * (part + mirror)
+                + 0.5 * keep_odd * (part - mirror)
+            )
         else:
-            target[i, node] = balance + keep * 4.5 * weights[i] * projected
+            target[i, node] = balance + keep * 4.5 * WEIGHT[i] * projected
     rho[node] = density
     velocity[node] = momentum
 
@@ -661,7 +693,8 @@ class WarpFlowLB(WarpFlowBase):
             margin: Farthest distance in m that :meth:`move` may move the
                 wall: lattice nodes outside the surface within this distance
                 of its wall triangles are kept as solid nodes, which become
-                fluid when the wall moves past them.
+                fluid when the wall moves past them. It also selects the
+                collision beside the wall (see :meth:`_link`).
             memory_limit_gb: Largest GPU memory the lattice may take, as
                 estimated from its grid and node tables (the wall band, the
                 collision flags and the outlet link lists, under 2% more,
@@ -703,6 +736,7 @@ class WarpFlowLB(WarpFlowBase):
         faces = np.asarray(surface_faces, dtype=np.int32)
         self.surface_points, self.surface_faces = points, faces
         self.margin = float(margin)
+        self.wall_trt = int(self.margin == 0)
         self.mesh = wp.Mesh(
             points=wp.array(points, dtype=wp.vec3),
             indices=wp.array(faces.ravel(), dtype=wp.int32),
@@ -897,10 +931,16 @@ class WarpFlowLB(WarpFlowBase):
         Regularized BGK keeps only the second-order non-equilibrium, which
         Bouzidi's interpolation does not preserve: with ``tau`` near 1/2
         (blood on millimetre lattices) the pair grows spurious currents along
-        walls. Nodes with interpolated wall links therefore collide with
-        BGK. Nodes beside a port keep the regularized collision, which the
-        anti-bounce-back needs, and bounce back from walls halfway
-        (``q = 1/2``).
+        walls. Nodes with interpolated wall links therefore collide with BGK
+        if the wall can move (``margin``), and otherwise with TRT, whose
+        second relaxation time makes the wall's position depend less on the
+        viscosity. Beside a moving wall TRT made :class:`WarpFluidStructureLB`
+        iterate more. In a pulsatile tube with five nodes per radius TRT's
+        velocity changes by 2-8 % from beat to beat, where BGK's repeats,
+        though it is closer to a fine lattice's; with ten nodes per radius
+        both repeat. All other nodes stay regularized, because TRT everywhere
+        gave unsteady flow with ten nodes per radius too. Nodes beside a port
+        also bounce back from walls halfway (``q = 1/2``).
         """
         wp.launch(
             link_nodes,
@@ -1096,11 +1136,9 @@ class WarpFlowLB(WarpFlowBase):
                         self.inlet_profile,
                         self.inlet_flow,
                         self.outlet_rho,
-                        self.velocities,
-                        self.weights,
-                        self.opposite,
                         self.relaxation,
                         self.smagorinsky,
+                        self.wall_trt,
                         self.rho,
                         self.u,
                     ],
@@ -1197,6 +1235,20 @@ class WarpFlowLB(WarpFlowBase):
         pressure = self.reference_pressure + lattice * self.pressure_unit
         pressure[~self.fluid_nodes()] = np.nan
         return pressure
+
+    def weighted_pressure(self, points: np.ndarray, weights: np.ndarray) -> float:
+        """Return the weighted sum in Pa of the pressure at some nodes (NaN if
+        any is solid).
+
+        Only those nodes are read from the GPU, not the whole field.
+        """
+        # Indexing as NumPy does: Warp does not check indices on the GPU.
+        index = np.arange(self.n, dtype=np.int32)[points]
+        nodes = wp.array(index, dtype=wp.int32, device=self.rho.device)
+        if not self.fluid_flag[nodes].numpy().all():
+            return float("nan")
+        lattice = np.asarray(self.rho[nodes].numpy(), dtype=np.float64) / 3.0
+        return float(weights @ (self.reference_pressure + lattice * self.pressure_unit))
 
     def move(self, surface_points: np.ndarray) -> None:
         """Move the surface to new vertex positions and update the lattice.
