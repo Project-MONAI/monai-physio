@@ -14,7 +14,7 @@
 ## Next
 
 - **MP-010 · AI surrogates for physiological flow.** Estimate flow from patient and solver parameters and quantify prediction error, stability and speed against reference simulations. [#164](https://github.com/Project-MONAI/monai-physio/issues/164)
-- **MP-023 · USDMedical schema.** Describe patient-specific physiological simulations and store their results in one exchangeable USD format. [#223](https://github.com/Project-MONAI/monai-physio/issues/223)
+- **MP-023 · USDMedical schema.** Review with the community the schema proposed in [#217](https://github.com/Project-MONAI/monai-physio/pull/217), which describes patient-specific physiological simulations and stores their results in USD, then publish a stable version. [#223](https://github.com/Project-MONAI/monai-physio/issues/223)
 - **MP-024 · Brain perfusion as advection and diffusion.** Estimate physical transport quantities from CT perfusion, including the vascular network that supplies the tissue. [#224](https://github.com/Project-MONAI/monai-physio/issues/224)
 - **MP-025 · Multi-system cardiac and respiratory motion.** Predict one combined deformation informed by image-derived structures, such as vessel trees, and by health record data. [#225](https://github.com/Project-MONAI/monai-physio/issues/225)
 
