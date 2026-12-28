@@ -26,7 +26,9 @@ from pxr import Sdf, Usd, UsdGeom
 
 from .monai_physio_base import MONAIPhysioBase
 from .segment_anatomy_base import SegmentAnatomyBase
-from .vtk_to_usd import (
+
+# Other modules import these from here, since ``vtk_to_usd`` is internal.
+from .vtk_to_usd import (  # noqa: F401
     ConversionSettings,
     DataType,
     GenericArray,
@@ -36,6 +38,8 @@ from .vtk_to_usd import (
     UsdMeshConverter,
     add_framing_camera,
     cell_type_name_for_vertex_count,
+    create_primvar,
+    lps_points_to_usd,
     read_vtk_file,
     sanitize_primvar_name,
     split_mesh_data_by_cell_type,
@@ -536,8 +540,7 @@ class ConvertVTKToUSD(MONAIPhysioBase):
         writes the result back to the same data dict under ``output_name``.
 
         Call this between ``from_files()`` and ``convert()``. The new array
-        becomes a USD primvar at convert time (``vtk_cell_<output_name>`` or
-        ``vtk_point_<output_name>``) and can be selected as the
+        becomes the USD primvar ``physio:<output_name>`` at convert time and can be selected as the
         ``color_by_array`` for set_colormap or as the target primvar for
         ``ProcessUSD.apply_colormap_from_primvar``.
 

@@ -14,6 +14,7 @@ USD generation tools for creating animated 3D models from medical images:
 * **USD Tools**: Core USD file operations
 * **Anatomy Tools**: Anatomical structure handling
 * **VTK Conversion**: Convert VTK meshes to USD with :class:`ConvertVTKToUSD`
+* **Images**: Store 3D and 4D medical images in USD with :class:`ConvertImageToUSD`
 
 Quick Links
 ===========
@@ -22,6 +23,7 @@ Quick Links
    * :doc:`process_usd` - Core USD utilities
    * :doc:`process_usd_anatomy` - Anatomical structure tools
    * :doc:`vtk_conversion` - VTK to USD conversion (preferred high-level API)
+   * :doc:`image_conversion` - 3D and 4D medical images, and the ``physio:`` attributes
    * :doc:`vtk_to_usd_lib` - Low-level ``vtk_to_usd`` subpackage (advanced)
 
 Module Documentation
@@ -33,6 +35,7 @@ Module Documentation
    process_usd
    process_usd_anatomy
    vtk_conversion
+   image_conversion
    vtk_to_usd_lib
 
 Quick Start

@@ -8,8 +8,9 @@ waveform and outlet totals with the 1D experiment in
 Tutorial 13 lumen for both and whose ``prepare.py`` writes the LV inflow
 ``waveform.npz`` (named by ``waveform`` in ``config.json``). The solver, the
 outlet model, the inlet waveform smoothing and the viewer are reusable library
-code: ``WarpFlowNS``, ``Windkessel``, ``ProcessFlowBoundaries.inlet_flow``
-and ``VisualizeFlowFieldsNS`` in ``src/monai_physio`` (``monai_physio.view``).
+code: ``WarpFlowNS``, ``Windkessel``, ``ProcessFlowBoundaries.inlet_flow``,
+``AortaVisualizeFlowNS`` (USD file) and ``RecordUSD`` (pictures and movies) in
+``src/monai_physio``.
 
 What it computes
 ----------------
@@ -59,11 +60,14 @@ The first line writes the inlet waveform::
 Without ``--source`` the Tutorial 13 output named in ``config.json`` is used.
 Results go to ``output/prepared`` and ``output/flow`` in this folder;
 ``run.py --dt``, ``--precision`` and ``--output`` run other cases, and
-``run.py`` refuses an output folder that is not empty. The viewer opens a Newton window (``pip install
-monai-physio[view]``) to play or scrub time and turn the view; ``--field`` and
-``--index`` choose what it shows first. ``--screenshot PATH`` saves one frame
-with a scalar bar, and this records the last beat off screen (MP4 output needs ``imageio-ffmpeg``,
-part of the ``dev`` extra)::
+``run.py`` refuses an output folder that is not empty. It saves the arrays of the
+whole run and writes the last beat as ``aorta_flow.usd``, which ``view.py`` and
+``monai-physio-view`` show with the rest of the source anatomy translucent. The viewer opens a window (``pip install monai-physio[view]``) to
+play or scrub the last beat, turn the view and choose what is shown; ``--field``
+and ``--time`` choose what it shows first. ``--screenshot PATH``
+saves one frame with a scalar bar, and this records the last beat off screen,
+with the field on a cross-section 10 mm above the root and velocity arrows there
+(MP4 output needs ``imageio-ffmpeg``, part of the ``dev`` extra)::
 
   python experiments/BloodFlow-3D-Rigid-Warp/view.py --movie experiments/BloodFlow-3D-Rigid-Warp/output/movies/rigid-aorta-pressure.mp4
 
@@ -107,9 +111,8 @@ share because the Windkessel resistances dominate the lumen. The fastest
 flow is at the small branch caps: 3.2, 2.8 and 2.1 m/s at the LCCA, BCT and
 LSA caps. These cap speeds depend on the mesh there: refined meshes of
 nearly the same surface gave 2.2-3.2 m/s at the LCCA. The movie command
-above records the last beat: pressure on the lumen and on a slice 10 mm
-above the root, with velocity arrows, and color limits fixed over the beat
-(76.5-113.8 mmHg).
+above records the last beat: pressure on the lumen and on the cross-section,
+colored over the range of the shown moment.
 
 **Port refinement.** The LCCA stump's source cap is 7.2 mm2. Without the
 refinement, the uniform 2 mm mesh tiled it with two triangles (4.5 mm2) or,

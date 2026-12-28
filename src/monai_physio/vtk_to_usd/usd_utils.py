@@ -13,6 +13,7 @@ import numpy as np
 from numpy.typing import NDArray
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdLux, Vt
 
+from ..usd_schema import FIELD_PREFIX
 from .data_structures import DataType, GenericArray
 
 logger = logging.getLogger(__name__)
@@ -252,15 +253,13 @@ def sanitize_primvar_name(name: str) -> str:
 def create_primvar(
     geom: UsdGeom.Gprim,
     array: GenericArray,
-    array_name_prefix: str = "",
     time_code: float | None = None,
 ) -> UsdGeom.Primvar | None:
-    """Create a USD primvar from a GenericArray.
+    """Create the USD primvar ``physio:<name>`` from a GenericArray.
 
     Args:
         geom: USD geometry prim (Mesh, Points, etc.)
         array: GenericArray containing data
-        array_name_prefix: Prefix for primvar name (e.g., ``"vtk_point_"``)
         time_code: Optional time code for time-varying data
 
     Returns:
@@ -268,7 +267,7 @@ def create_primvar(
     """
     # Sanitize the array name to be USD-compliant
     sanitized_name = sanitize_primvar_name(array.name)
-    primvar_name = f"{array_name_prefix}{sanitized_name}"
+    primvar_name = f"{FIELD_PREFIX}{sanitized_name}"
 
     # Log if name was changed
     if sanitized_name != array.name:

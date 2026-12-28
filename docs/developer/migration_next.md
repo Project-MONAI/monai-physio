@@ -38,55 +38,111 @@ new_call(argument, required_option="value")
 **Automated conversion:** `<path to script or CLI>`, or `None needed`.
 ````
 
-## VisualizeFlowFieldsBase, VisualizeFlowFieldsNS, VisualizeFlowFieldsLB, VisualizeFlowFields1DNS - Newton viewer, Trame interface removed
+## VisualizeFlowFieldsBase, VisualizeFlowFieldsNS, AortaVisualizeFlowNS.save_results_1d and save_results_3d - one USD file per flow result
 
-**Change:** the four classes moved from `monai_physio` to `monai_physio.view`
-(`import monai_physio` no longer loads them) and are rendered by Newton instead
-of PyVista and Trame. They are `VisualizeBase` visualizers: a `ViewerNewton`
-plays them alone or with other visualizers on a shared clock (the
-`monai-physio-view` command opens exported USD files, not these result
-folders). `create_app`, the `off_screen` constructor argument, the `plotter`
-attribute, `rotate_camera`, `zoom_camera`, `update` as a render call and the
-`trame-pyvista` dependency are gone. `screenshot` and `record_movie` keep their
-signatures but render offscreen with Newton (a GPU is required) and composite
-the scalar bar, time caption and, in 1D, the inflow curve with Pillow.
-`set_time`, `set_field`, `set_color_mode`, `set_slice`, `set_vectors` and
-`set_opacity` only change the state; it is drawn by the viewer or by
-`screenshot`. Arrows are line segments without heads, the 1D centerline is
-drawn as wide lines, and the default camera is the anterior view turned 30
-degrees and tilted 25 (`reset_camera(azimuth, elevation)`, camera name
-`"front"`), replacing the top-down default of the 3D class. New:
-`set_streamlines` and `set_particles`, off by default.
+**Change:** `AortaVisualizeFlowNS` writes the fields of a flow result as one
+OpenUSD file, with `save_flow_usd` (3D and moving wall) or `save_flow_usd_1d`,
+instead of a folder of NumPy and VTK files with `save_results_3d` and
+`save_results_1d`, which are gone. The viewer classes that read such a folder,
+`VisualizeFlowFieldsBase` and `VisualizeFlowFieldsNS`, are gone too, with
+`create_app` and the `trame-pyvista` dependency: `monai-physio-view` shows the
+file, and `monai_physio.view.RecordUSD` makes screenshots and movies of it. Both
+need `pip install monai-physio[view]` and a GPU. `save_series` still writes
+`steps.npz`, `run.json` and `summary.json`.
 
-**Why:** one GPU renderer for every visualizer, with playback of saved USD
-motion and flow on one clock, particles and streamlines, no web server, and
-no extra Trame dependency. `import monai_physio` stays light.
+The USD file holds the velocity at the vertices of the mesh, not at the mid-edge
+nodes of the quadratic elements, and single-precision values. A 1D file holds the
+last beat at 0.03 s intervals; `steps.npz` keeps every time step. The areas of the
+1D sections are the widths of the centerline in the file; their share of the
+inflow is no longer saved.
+
+**Why:** one file holds the fields, their units, the blood and wall properties, the
+medical images and how all of it is first shown, and any OpenUSD program can open
+it. One viewer shows every result.
 
 **Before**
 
 ```python
 from monai_physio import VisualizeFlowFieldsNS
 
-viewer = VisualizeFlowFieldsNS(results, off_screen=False)
-viewer.create_app("Flow", []).start(port=8702)
-viewer.rotate_camera(30, 25)
-viewer.plotter.close()
+visualize.save_results_3d(result, folder)
+viewer = VisualizeFlowFieldsNS(folder, off_screen=True)
+viewer.set_field("pressure")
+viewer.screenshot(folder / "pressure.png")
 ```
 
 **After**
 
 ```python
-from monai_physio.view import VisualizeFlowFieldsNS
-from monai_physio.view.viewer_newton import ViewerNewton
+from monai_physio.view import RecordUSD
 
-visualize = VisualizeFlowFieldsNS(results)
-visualize.set_streamlines(True)
-ViewerNewton([visualize]).run()  # needs `pip install monai-physio[view]`
-visualize.reset_camera(30, 25)
-visualize.screenshot(results / "view.png")
+visualize.save_series(result, folder)
+visualize.save_flow_usd(result, folder / "aorta_flow.usd")
+with RecordUSD(folder / "aorta_flow.usd") as record:
+    record.show_field("pressure_pa")
+    record.screenshot(folder / "pressure.png")
 ```
 
-**Automated conversion:** `utils/migrate_view_flow.py PATH --apply` moves the
-imports and dotted names to `monai_physio.view` and warns where code uses
-`create_app`, `.plotter`, `rotate_camera`, `zoom_camera` or `off_screen`,
-which need the replacements above by hand.
+**Automated conversion:** `python utils/convert_flow_results_to_usd.py FOLDER`
+writes the USD file of a saved folder and leaves the folder as it is. Calls of the
+removed methods and classes need the replacements above by hand.
+
+## Primvars of converted VTK arrays - named `physio:<name>`
+
+**Change:** `ConvertVTKToUSD`, `WorkflowConvertVTKToUSD` and
+`monai-physio-convert-vtk-to-usd` name the primvar of a VTK array `physio:<name>`
+instead of `vtk_point_<name>` or `vtk_cell_<name>`. Its interpolation says whether it
+holds values per point or per face. A per-face array that shares its name with a
+per-point array is named `physio:<name>_face`. `ConversionSettings` has no
+`point_array_prefix` and `cell_array_prefix` any more, and `create_primvar` no
+`array_name_prefix`. `monai-physio-view` lists a primvar with an old name under its
+whole name, and does not find a velocity field in it.
+
+**Why:** one name for a field in every file that MONAI Physio writes, whatever it was
+made from.
+
+**Before**
+
+```python
+workflow.set_colormap_primvar("vtk_point_stress_c0")
+```
+
+**After**
+
+```python
+workflow.set_colormap_primvar("physio:stress_c0")
+```
+
+**Automated conversion:** `python utils/rename_usd_fields.py FILE.usd OUTPUT.usd`
+writes a copy of a USD file with the new names. Names in your own code and commands
+need the replacement above by hand.
+
+## Aorta branch names - `wall`, `tether` and names that differ only in punctuation are refused
+
+**Change:** `AortaProcessGeometry.prepare`, and so every aorta flow workflow, raises
+`ValueError` for a key of `branch_label_ids` that is `wall` or `tether` in any case, and
+for keys that are the same once every character other than letters, digits and
+underscores is an underscore, such as `LSA 1` and `LSA-1`. It applies whether or not
+the result is written to a USD file. `root`, `distal` and equal names were refused
+already.
+
+**Why:** ports, the wall and its elastic support are named prims of the USD file of a
+run. A port with the name of another one would replace it there, which would only show
+after the simulation.
+
+**Before**
+
+```python
+workflow.set_branch_label_ids({"LSA 1": 123, "LSA-1": 124})
+parameters = AortaFlowParameters(flow_fractions={"lsa 1": 0.1, "lsa-1": 0.1, ...})
+```
+
+**After**
+
+```python
+workflow.set_branch_label_ids({"LSA_1": 123, "LSA_2": 124})
+parameters = AortaFlowParameters(flow_fractions={"lsa_1": 0.1, "lsa_2": 0.1, ...})
+```
+
+**Automated conversion:** None needed. Rename the branch, and its key in
+`flow_fractions`, by hand.

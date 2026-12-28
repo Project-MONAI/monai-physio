@@ -5,7 +5,6 @@ Requires the ``[aorta]`` extra (``monai-physio[aorta]``).
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
@@ -24,12 +23,14 @@ from monai_physio.aorta import (
 )
 from monai_physio.process_flow_boundaries import ProcessFlowBoundaries
 from monai_physio.process_volumetric_mesh import ProcessVolumetricMesh
-from monai_physio.view import VisualizeFlowFieldsNS
 from monai_physio.warp_flow_ns import WarpFlowNS
 
 from .test_aorta_process_flow import STROKE_ML, lv_volume_curve
 from .test_aorta_process_geometry import AORTA, BRANCH, NETGEN, arch_labelmap
-from .test_aorta_workflow_simulate_flow_3d_ns import compare_images
+from .test_aorta_workflow_simulate_flow_3d_ns import (
+    check_picture,
+    check_saved_files,
+)
 from .test_warp_flow_ns import require_cudss
 
 DT_S = 0.01
@@ -315,46 +316,20 @@ def test_stiff_wall_matches_rigid_flow() -> None:
 
 @NETGEN
 @pytest.mark.requires_gpu
-def test_save_results_open_in_the_viewer(
+def test_saved_files_hold_the_result(
     fsi_result: dict[str, Any], tmp_path: Path
 ) -> None:
-    """The saved folder opens in VisualizeFlowFieldsNS with the displacement.
-
-    The displacement view matches its baseline.
-    """
-    visualize = AortaVisualizeFlowNS()
-    paths = visualize.save_results_3d(fsi_result, str(tmp_path))
-    assert set(paths) == {
-        "mesh",
-        "time",
-        "velocity_m_s",
-        "pressure_pa",
+    """The series, run record, summary and flow are saved; the view matches."""
+    check_saved_files(AortaVisualizeFlowNS(), fsi_result, tmp_path)
+    # The last blood solve's GMRES iterations, and their sum over the step.
+    series = fsi_result["series"]
+    assert np.all(series["total_gmres_iterations"] >= series["gmres_iterations"])
+    check_picture(
+        tmp_path,
+        "aorta_workflow_simulate_flow_fsi_ns",
+        "view_displacement.png",
         "displacement_m",
-        "steps",
-        "run",
-        "summary",
-    }
-    with open(paths["summary"], encoding="utf-8") as file:
-        assert json.load(file) == fsi_result["summary"]
-    with np.load(paths["steps"]) as steps:
-        np.testing.assert_array_equal(
-            steps["coupling_iterations"], fsi_result["series"]["coupling_iterations"]
-        )
-        # The last blood solve's GMRES iterations, and their sum over the step.
-        assert np.all(steps["total_gmres_iterations"] >= steps["gmres_iterations"])
-    viewer = VisualizeFlowFieldsNS(tmp_path)
-    assert "displacement" in viewer.fields
-    assert viewer.grid.n_points == fsi_result["frames"]["velocity_m_s"].shape[1]
-    viewer.set_field("displacement")
-    low, high = viewer.field_limits("displacement", np.arange(len(viewer.times)))
-    assert low == 0 and high > 0
-    viewer.screenshot(tmp_path / "view_displacement.png")
-    compare_images(
-        "aorta_workflow_simulate_flow_fsi_ns", tmp_path, ["view_displacement.png"]
     )
-    # The plot is compared in test_aorta_visualize_flow on a synthetic result.
-    plot = Path(visualize.save_plots(fsi_result, str(tmp_path)))
-    assert plot.is_file() and plot.stat().st_size > 0
 
 
 @NETGEN

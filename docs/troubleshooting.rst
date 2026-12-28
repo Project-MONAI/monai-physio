@@ -247,7 +247,7 @@ Getting Help
 If you still have issues:
 
 1. Check :doc:`faq`
-2. Search `GitHub Issues <https://github.com/Project-MONAI/monai-physio/issues>`_
+2. Search `GitHub Issues <https://github.com/Project-MONAI/monai-physio/issues/views/MDQ6VmlldzQ2MDQ2>`_
 3. Open a new issue with:
 
    * Python version

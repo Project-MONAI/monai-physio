@@ -291,7 +291,7 @@ This integration code follows the MONAI Physio license. Simpleware Medical and A
 ## Support
 
 For issues with:
-- **MONAI Physio integration**: Submit issue to MONAI Physio repository
+- **MONAI Physio integration**: Submit an issue in the [MONAI Physio issues](https://github.com/Project-MONAI/monai-physio/issues/views/MDQ6VmlldzQ2MDQ2)
 - **Simpleware Medical/ASCardio**: Contact Synopsys support
 - **This experiment**: Check troubleshooting section above
 

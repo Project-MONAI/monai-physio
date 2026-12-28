@@ -7,7 +7,12 @@ labelmap carries.  Requires the ``[aorta]`` extra (``monai-physio[aorta]``).
 
 from __future__ import annotations
 
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
 import pytest
+import pyvista as pv
 
 pytest.importorskip("skimage")
 
@@ -66,6 +71,44 @@ def test_retimed_interval_matches_experiments() -> None:
     volumes = CHEST_3D_CT.reference_lv_volumes_ml()
     assert AortaProcessFlow.lv_inflow(volumes, 60.0)[1] == pytest.approx(0.03)
     assert AortaProcessFlow.lv_inflow(volumes, 75.0)[1] == pytest.approx(0.024)
+
+
+def test_a_case_without_its_ct_is_written_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A run that stops before the CT is added leaves no case for the next one."""
+    chest = replace(CHEST_3D_CT, share_case=True)
+    kind = type(chest)
+    monkeypatch.setattr(kind, "output_directory", lambda *_: tmp_path)
+    result = {
+        "geometry": {"surface": pv.Sphere()},
+        "flow_parameters": chest.flow_parameters(),
+    }
+
+    def fail(*_: Any) -> None:
+        raise OSError("no CT")
+
+    case = tmp_path / "aorta_flow_case_chest_3d_ct" / "case.usd"
+    with monkeypatch.context() as patch:
+        patch.setattr(kind, "add_chest_ct", fail)
+        with pytest.raises(OSError, match="no CT"):
+            chest.flow_case_file(result, True)
+    assert not case.exists()
+    added = []
+    monkeypatch.setattr(kind, "add_chest_ct", lambda _, file, *__: added.append(file))
+    for _ in range(2):
+        assert chest.flow_case_file(result, True) == str(case)
+    assert len(added) == 1
+    # Another tutorial that gives its case the name first keeps it.
+    case.unlink()
+
+    def add_late(*_: Any) -> None:
+        case.write_text("first")
+
+    monkeypatch.setattr(kind, "add_chest_ct", add_late)
+    assert chest.flow_case_file(result, True) == str(case)
+    assert case.read_text() == "first"
+    assert [file.name for file in case.parent.iterdir()] == ["case.usd"]
 
 
 def test_test_mode_lv_volumes_are_the_reference_curve() -> None:

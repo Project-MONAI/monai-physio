@@ -5,6 +5,8 @@ Plays the meshes of a USD file written by the MONAI Physio exporters in a
 Newton window, with a time slider, play and loop controls, and the file's
 cameras. The velocity of a tetrahedral mesh can be shown as streamlines,
 arrows or particles; particles seeded over the whole lumen are the default.
+Slices of the 3D and 4D medical images of the file are shown among them. The
+file says how it is first shown, and the options below take precedence.
 The file is only read. The default OpenGL renderer needs
 ``pip install monai-physio[view]``; ``--rtx`` uses the ray-traced renderer,
 which needs ``monai-physio[view-rtx]``. Run as a separate process, for
@@ -43,7 +45,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--camera", help="Name of a camera in the file to look through")
     parser.add_argument(
-        "--time", type=float, default=None, help="Start time in seconds"
+        "--time",
+        type=float,
+        default=None,
+        help="Start time in seconds (default: that of the file)",
     )
     parser.add_argument(
         "--no-loop", action="store_true", help="Stop at the end when playing"
@@ -100,9 +105,10 @@ def _layers(source: ProcessUSDSource, args: argparse.Namespace) -> list[Visualiz
     from monai_physio.view.visualize_usd import VisualizeUSD
 
     layers = source.layers(loop=not args.no_loop)
-    layer = layers[0]
-    assert isinstance(layer, VisualizeUSD)
     if args.color_by is not None:
+        layer = layers[0]
+        if not isinstance(layer, VisualizeUSD):
+            raise ValueError(f"--color-by needs surfaces; {args.usd} has none")
         if args.color_by not in layer.fields:
             raise ValueError(
                 f"Unknown field {args.color_by}; the file has: "
@@ -113,12 +119,12 @@ def _layers(source: ProcessUSDSource, args: argparse.Namespace) -> list[Visualiz
         if args.range is not None:
             layer.set_range("manual", *args.range)
     if args.flow is not None:
-        if len(layers) == 1 and args.flow != "none":
+        flows = [layer for layer in layers if isinstance(layer, VisualizeFlowUSD)]
+        if not flows and args.flow != "none":
             raise ValueError(
                 f"--flow needs a tetrahedral mesh with a velocity; {args.usd} has none"
             )
-        for flow in layers[1:]:
-            assert isinstance(flow, VisualizeFlowUSD)
+        for flow in flows:
             flow.set_mode(args.flow)
     return layers
 
@@ -153,6 +159,8 @@ def main() -> int:
                 io.FileIO(sys.stdin.fileno(), closefd=False)
             )
         try:
+            if source is not None:
+                viewer.show_first_view(source.first_view)
             if args.camera is not None:
                 viewer.pick_camera(args.camera)
             if args.time is not None:
@@ -160,8 +168,11 @@ def main() -> int:
             if args.cut is not None:
                 viewer.cutting_plane.set_axis(args.cut)
                 viewer.cutting_plane.enabled = True
-            viewer.set_playing(args.play)
+            if args.play:
+                viewer.set_playing(True)
             if screenshot is not None:
+                # The picture is of the requested time, whatever the file asks for.
+                viewer.set_playing(args.play)
                 if viewer.control is not None:
                     viewer.control.wait()
                 # Particles need steps to spread from their seeds.

@@ -86,6 +86,42 @@ running it:
    print(tax.group_for_label("myocardium"))       # 'heart'
    print(tax.all_labels())                        # full id -> name dict
 
+Tissue Properties
+-----------------
+
+``monai_physio.TISSUES`` holds the physical properties of tissues: density,
+viscosity, Young's modulus, Poisson ratio, wall thickness and the stiffness of
+the external support. The end of a property name is its unit. Each property has
+a default, a published range, a source and a note on its test conditions, and
+:meth:`AnatomyTaxonomy.tissues_for_label` gives the tissues of an organ:
+
+.. code-block:: python
+
+   taxonomy = SegmentChestTotalSegmentator().taxonomy
+   for tissue in taxonomy.tissues_for_label("aorta"):  # blood, aortic_wall
+       for name, item in tissue.properties.items():
+           print(tissue.name, name, item.value, item.low, item.high, item.source)
+
+The defaults of :class:`~monai_physio.aorta.AortaFlowParameters` come from here.
+They are values for an adult, not for a patient: set the fields of
+``AortaFlowParameters`` where a measurement exists.
+
+A property is absent where no published value was found that fits a linear
+elastic model: the Young's modulus of the myocardium, lung, trabecular bone and
+vessels other than the aorta, and the Poisson ratio of all tissues but the
+aortic wall and the lung. Elastography of the myocardium and lung measures shear
+stiffness, and the stiffness of trabecular bone spans four orders of magnitude
+with its density. One default has no published source, only a range: the external
+support of the aorta, ``tether_stiffness_pa_m`` (``source`` is ``None``).
+
+.. autoclass:: Tissue
+   :no-members:
+
+   .. automethod:: value
+
+.. autoclass:: TissueProperty
+   :no-members:
+
 Extending Segmentation
 ======================
 

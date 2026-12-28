@@ -53,7 +53,8 @@ Typical usage::
         inflow_interval_s=interval_s,
     )
     visualize = AortaVisualizeFlowNS()
-    visualize.save_results_3d(result, "./out")
+    visualize.save_series(result, "./out")
+    visualize.save_flow_usd(result, "./out/aorta_flow.usd")
     visualize.save_plots(result, "./out")
 """
 
@@ -77,13 +78,20 @@ class AortaWorkflowSimulateFlow3DNS(AortaWorkflowSimulateFlow3DBase):
     The inputs, outlet calibration, beats, outlets, steppers and I/O
     contract are those of :class:`AortaWorkflowSimulateFlow3DBase`; the
     solver is :class:`WarpFlowNS` on a tetrahedral lumen mesh, kept in the
-    result as ``'mesh'``.  :meth:`AortaVisualizeFlowNS.save_results_3d`
-    writes the result for :class:`monai_physio.view.VisualizeFlowFieldsNS`.
+    result as ``'mesh'``.  :meth:`AortaVisualizeFlowNS.save_flow_usd`
+    writes the result as an OpenUSD file.
     """
 
     _DEFAULT_DT_S = 0.005
 
     DOMAIN_KEY: ClassVar[str] = "mesh"
+    SETTINGS: ClassVar[tuple[str, ...]] = (
+        "beats",
+        "dt_s",
+        "frame_interval_s",
+        "element_size_mm",
+        "precision",
+    )
     #: Backflow stabilization coefficient of the outlets.
     BACKFLOW_BETA = 1.0
     #: The inlet speed rises from the wall over this fraction of the root's

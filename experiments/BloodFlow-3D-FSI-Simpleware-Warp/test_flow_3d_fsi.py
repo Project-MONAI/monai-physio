@@ -1,4 +1,4 @@
-"""Checks of the compliant-aorta FSI outputs and their viewer.
+"""Checks of the compliant-aorta FSI outputs and of their USD file.
 
 Output checks use ``output/prepared`` and ``output/fsi`` (or the folders in
 AORTA_FSI_PREPARED and AORTA_FSI_RESULTS) and skip when they are missing. The
@@ -11,16 +11,21 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 
 import numpy as np
 import pytest
+from pxr import Usd, UsdGeom
 from scipy.spatial import cKDTree
 
 from monai_physio.process_flow_boundaries import Windkessel
-from monai_physio.view import VisualizeFlowFieldsNS
+from monai_physio.view import RecordUSD
 
 ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT.parent / "BloodFlow-1D-Rigid-Warp"))
+from flow_usd import save_flow_usd_3d
+
 PREPARED = Path(os.environ.get("AORTA_FSI_PREPARED", ROOT / "output" / "prepared"))
 RESULTS = Path(os.environ.get("AORTA_FSI_RESULTS", ROOT / "output" / "fsi"))
 
@@ -120,23 +125,29 @@ def test_saved_fsi() -> None:
         assert summary["max_volume_imbalance_relative"] <= 0.01
 
 
-def test_viewer_shows_wall_displacement(tmp_path: Path) -> None:
-    """The viewer moves the lumen and colors it by the wall displacement from 0."""
+@pytest.mark.requires_gpu
+def test_usd_file(tmp_path: Path) -> None:
+    """The lumen of the USD file moves with the wall and shows its displacement."""
     require(RESULTS / "displacement_m.npy")
-    viewer = VisualizeFlowFieldsNS(RESULTS)
-    index = len(viewer.times) - 1
-    viewer.set_time(index)
-    viewer.set_field("displacement")
-    viewer.update()
-    moved = np.asarray(viewer.displacement[index])  # type: ignore[index]
-    count = len(moved)
-    np.testing.assert_allclose(viewer.grid.points[:count], viewer.nodes[:count] + moved)
-    np.testing.assert_allclose(
-        viewer.grid["display"][:count], 1e3 * np.linalg.norm(moved, axis=1)
-    )
-    shown = viewer.screenshot(tmp_path / "displacement.png")
-    movie = viewer.record_movie(tmp_path / "movie.mp4", float(viewer.times[-2]))
-    beat = np.linalg.norm(viewer.displacement[-2:], axis=2)  # type: ignore[index]
-    assert movie["color_limits"] == (0.0, pytest.approx(1e3 * beat.max()))
-    viewer.set_field("pressure")
-    assert not np.array_equal(shown, viewer.screenshot(tmp_path / "pressure.png"))
+    usd_file = tmp_path / "aorta_flow.usd"
+    save_flow_usd_3d(PREPARED, RESULTS, usd_file)
+    stage = Usd.Stage.Open(str(usd_file))
+    lumen = UsdGeom.Mesh(stage.GetPrimAtPath("/World/aorta_flow/Lumen"))
+    mesh = np.load(RESULTS / "mesh.npz")
+    surface = np.unique(mesh["boundary_faces"])
+    moved = np.load(RESULTS / "displacement_m.npy", mmap_mode="r")[-1][surface]
+    primvar = UsdGeom.PrimvarsAPI(lumen).GetPrimvar("physio:displacement_m")
+    last = primvar.GetAttr().GetTimeSamples()[-1]
+    np.testing.assert_allclose(primvar.Get(last), moved, atol=1e-9)
+    # The experiment and the USD file are both in metres with Y up.
+    expected = mesh["points_m"][surface] + moved
+    np.testing.assert_allclose(lumen.GetPointsAttr().Get(last), expected, atol=1e-7)
+    with RecordUSD(usd_file, size=(640, 480)) as record:
+        record.show_field("displacement_m")
+        displacement = record.screenshot(tmp_path / "displacement.png")
+        record.show_cut("displacement_m")
+        cut = record.screenshot(tmp_path / "cut.png")
+        assert not np.array_equal(cut, displacement)
+        record.show_field("pressure_pa")
+        pressure = record.screenshot(tmp_path / "pressure.png")
+    assert not np.array_equal(displacement, pressure)

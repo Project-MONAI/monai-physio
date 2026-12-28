@@ -190,7 +190,7 @@ class WorkflowConvertVTKToUSD(MONAIPhysioBase):
         """Choose the primvar the "colormap" appearance colors by.
 
         Args:
-            colormap_primvar: Primvar name (e.g. vtk_point_stress_c0). None
+            colormap_primvar: Primvar name (e.g. physio:stress_c0). None
                 (default) picks a candidate automatically when possible.
         """
         self.colormap_primvar = colormap_primvar

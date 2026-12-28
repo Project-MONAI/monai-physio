@@ -637,6 +637,11 @@ Outputs
    The animated USD named after ``usd_project_name``, the per-phase registered
    volumes, the reference phase's labelmap, and screenshots - all under
    ``tutorials/output/tutorial_01_convert_to_usd_{slicer_heart,tcia_lung}_4d_ct/``.
+   The Slicer-Heart-CT variant also writes ``cardiac_model_with_ct.usd``, a copy of
+   the model that holds the CT phases themselves
+   (:class:`~monai_physio.ConvertImageToUSD`), for ``monai-physio-view``. It plays
+   the phases evenly over one beat of 1 s; the dataset does not give the heart
+   rate.
    The tetmesh variant instead writes, for each mesher ``<mesher>`` (``vtk``,
    ``netgen``, and ``simpleware`` when available), one
    ``heart_tetmesh_<mesher>_<phase>.vtu`` per cardiac phase and the phases as
@@ -2065,10 +2070,11 @@ Dataset
    scan and a briefly trained network) barely moves, so the reference curve
    ``CHEST_3D_CT.reference_lv_volumes_ml`` of
    ``tutorials/parameters_chest_3d_ct.py`` (72 to 40.5 mL, three beats)
-   replaces its LV volume; the aorta is still the test-mode one.
+   replaces its LV volume; the aorta is still the test-mode one. The chest CT that
+   Tutorial 13 segments goes into the USD file.
 
 Requirements
-   ``monai-physio[aorta]`` and a CUDA GPU. About half a minute, most of it
+   ``monai-physio[aorta,view]`` and a CUDA GPU. About half a minute, most of it
    reading the frames and preparing the aorta.
 
 What it does
@@ -2104,12 +2110,14 @@ Run
 
 Outputs
    Under ``tutorials/output/tutorial_19_simulate_aorta_flow_1d_ns_chest_3d_ct/``:
-   ``centerline.vtp`` (last-beat pressure and velocity per section),
-   ``lumen_surface.vtp``, ``fields.npz`` (every time x section field),
+   ``aorta_flow.usd``, the last beat's pressure, velocity and flow along the
+   centerline and on the lumen surface as OpenUSD, for
+   ``monai-physio-view aorta_flow.usd`` (:doc:`viewing_usd`); ``steps.npz``,
    ``summary.json``, ``inflow.json``, ``pressure_flow.png`` and
-   ``velocity_last_beat.mp4`` (the section-mean velocity along the centerline
-   with the inflow curve, rendered by
-   :class:`~monai_physio.view.VisualizeFlowFields1DNS`).
+   ``velocity_last_beat.mp4``, the section-mean velocity along the centerline
+   with the inflow curve, rendered from the USD file by
+   :class:`~monai_physio.view.RecordUSD`.
+   The chest CT is in the file too, shown as a coronal slice behind the aorta.
 
 Adapt to your data
    Pass any labelmap with an aorta label to
@@ -2124,6 +2132,12 @@ Adapt to your data
    ``heart_rate_bpm`` of :class:`~monai_physio.aorta.AortaFlowParameters` to
    your patient's measurements.
 
+   :meth:`~monai_physio.aorta.AortaProcessFlowUSD.load_run` starts the simulation
+   again from ``aorta_flow.usd`` alone, also that of Tutorials 20 and 22. The files of
+   Tutorials 19-23 hold the aorta and the chest CT each; set ``share_case`` in
+   ``tutorials/parameters_chest_3d_ct.py`` to let them refer to one file,
+   ``aorta_flow_case_chest_3d_ct/case.usd`` (:doc:`developer/usd_medical_schema`).
+
 
 Tutorial 20: 3D Rigid-Wall Blood Flow in the Tutorial 13 Aorta
 ===============================================================
@@ -2137,12 +2151,13 @@ Workflow
    and
    solves the flow with :class:`~monai_physio.WarpFlowNS`, with
    parameters from :class:`~monai_physio.aorta.AortaFlowParameters`;
-   :class:`~monai_physio.view.VisualizeFlowFieldsNS` renders the result.
+   :meth:`~monai_physio.aorta.AortaVisualizeFlow.save_flow_usd` writes the
+   result and :class:`~monai_physio.view.RecordUSD` renders it.
 
 Dataset
    Tutorial 13 output, as Tutorial 19: ``chest_ct_merged_labelmap.mha`` and
    the hundred ``combined_labelmap_<iii>.mha`` frames, with Tutorial 19's
-   reference LV volume curve when run as a test. Tutorial 19's
+   reference LV volume curve when run as a test, and the chest CT. Tutorial 19's
    ``summary.json`` is compared when present.
 
 Requirements
@@ -2157,8 +2172,8 @@ What it does
    velocity and linear pressure on the GPU for three beats, with a blunt
    root profile and a Windkessel at every outlet. The flow split is
    computed rather than imposed. It saves the last beat's fields, renders
-   pressure and speed at peak inflow with an axial slice 10 mm above the
-   root and velocity arrows, records the beat's pressure and speed as movies,
+   the pressure of the lumen surface and streamlines of the velocity at peak
+   inflow, records both over the beat as movies,
    and prints the input and
    simulated root pressures and the differences from Tutorial 19's root
    pressures and flow shares. Expect them within a few mmHg and a fraction
@@ -2173,15 +2188,14 @@ Run
 
 Outputs
    Under ``tutorials/output/tutorial_20_simulate_aorta_flow_3d_ns_chest_3d_ct/``:
-   a :class:`~monai_physio.view.VisualizeFlowFieldsNS` results folder (``mesh.npz``,
-   ``time.npz``, ``velocity_m_s.npy``, ``pressure_pa.npy``), ``steps.npz``,
-   ``run.json``, ``summary.json``, ``inflow.json``, ``comparison_1d.json``,
-   ``pressure_flow.png``, ``peak_systole_pressure.png``,
-   ``peak_systole_speed.png``, ``pressure_last_beat.mp4`` and
-   ``velocity_last_beat.mp4``; and ``aorta_flow.usd``, the velocity and
-   pressure at the mesh points as OpenUSD. View it with
+   ``aorta_flow.usd``, the last beat's velocity and pressure at the mesh points
+   and the lumen surface as OpenUSD, for
    ``monai-physio-view aorta_flow.usd --flow streamlines``
-   (:doc:`viewing_usd`).
+   (:doc:`viewing_usd`); ``steps.npz``, ``run.json``, ``summary.json``,
+   ``inflow.json``, ``comparison_1d.json``, ``pressure_flow.png``,
+   ``peak_systole_pressure.png``, ``peak_systole_speed.png``,
+   ``pressure_last_beat.mp4`` and ``velocity_last_beat.mp4``.
+   The chest CT is in the file too, shown as a coronal slice behind the aorta.
 
 Adapt to your data
    As for Tutorial 19: any labelmap with an aorta label, optional branch
@@ -2205,11 +2219,12 @@ Workflow
    :class:`~monai_physio.WarpHyperelasticWall` with
    :class:`~monai_physio.WarpFluidStructureNS`, with parameters from
    :class:`~monai_physio.aorta.AortaFlowParameters`;
-   :class:`~monai_physio.view.VisualizeFlowFieldsNS` renders the result.
+   :meth:`~monai_physio.aorta.AortaVisualizeFlow.save_flow_usd` writes the
+   result and :class:`~monai_physio.view.RecordUSD` renders it.
 
 Dataset
    Tutorial 13 output, as Tutorial 19, with its reference LV volume curve
-   when run as a test. Tutorial 19's and 20's
+   when run as a test, and the chest CT. Tutorial 19's and 20's
    ``summary.json`` are compared when present.
 
 Requirements
@@ -2272,16 +2287,15 @@ Run
 
 Outputs
    Under ``tutorials/output/tutorial_21_simulate_aorta_flow_fsi_ns_chest_3d_ct/``:
-   a :class:`~monai_physio.view.VisualizeFlowFieldsNS` results folder (``mesh.npz``,
-   ``time.npz``, ``velocity_m_s.npy``, ``pressure_pa.npy``,
-   ``displacement_m.npy``), ``steps.npz``, ``run.json``, ``summary.json``,
-   ``inflow.json``, ``comparison.json``, ``pressure_flow.png``,
-   ``peak_systole_pressure.png``, ``peak_systole_speed.png``,
-   ``peak_systole_displacement.png``, ``pressure_last_beat.mp4``,
-   ``velocity_last_beat.mp4`` and ``displacement_last_beat.mp4``; and
-   ``aorta_flow.usd``, the velocity and pressure at the points of the moving
-   mesh as OpenUSD, for ``monai-physio-view aorta_flow.usd --flow particles``
-   (:doc:`viewing_usd`).
+   ``aorta_flow.usd``, the last beat's velocity and pressure at the points of the
+   moving mesh, and the lumen surface with the wall displacement, as OpenUSD, for
+   ``monai-physio-view aorta_flow.usd`` (:doc:`viewing_usd`); ``steps.npz``,
+   ``run.json``, ``summary.json``, ``inflow.json``, ``comparison.json``,
+   ``pressure_flow.png``, ``peak_systole_pressure.png``,
+   ``peak_systole_speed.png``, ``peak_systole_displacement.png``,
+   ``pressure_last_beat.mp4``, ``velocity_last_beat.mp4`` and
+   ``displacement_last_beat.mp4``.
+   The chest CT is in the file too, shown as a coronal slice behind the aorta.
 
 Adapt to your data
    As for Tutorial 19, plus the wall fields of
@@ -2301,12 +2315,13 @@ Workflow
    the aorta with :class:`~monai_physio.aorta.AortaProcessGeometry` and
    solves the flow with :class:`~monai_physio.WarpFlowLB`, with parameters
    from :class:`~monai_physio.aorta.AortaFlowParameters`;
-   :class:`~monai_physio.view.VisualizeFlowFieldsLB` renders the result.
+   :meth:`~monai_physio.aorta.AortaVisualizeFlow.save_flow_usd` writes the
+   result and :class:`~monai_physio.view.RecordUSD` renders it.
 
 Dataset
    Tutorial 13 output, as Tutorial 19, with its reference LV volume curve
-   when run as a test. Tutorial 20's ``summary.json`` is compared when
-   present.
+   when run as a test, and the chest CT. Tutorial 20's ``summary.json`` is compared
+   when present.
 
 Requirements
    ``monai-physio[aorta,view]`` and a CUDA GPU. About a minute.
@@ -2336,12 +2351,14 @@ Run
 
 Outputs
    Under ``tutorials/output/tutorial_22_simulate_aorta_flow_3d_lb_chest_3d_ct/``:
-   a :class:`~monai_physio.view.VisualizeFlowFieldsLB` results folder
-   (``lattice.npz``, ``time.npz``, ``velocity_m_s.npy``,
-   ``pressure_pa.npy``), ``steps.npz``, ``run.json``, ``summary.json``,
+   ``aorta_flow.usd``, the last beat's velocity and pressure at the lattice nodes
+   inside the lumen and the lumen surface as OpenUSD, for
+   ``monai-physio-view aorta_flow.usd --flow streamlines``
+   (:doc:`viewing_usd`); ``steps.npz``, ``run.json``, ``summary.json``,
    ``inflow.json``, ``comparison_ns.json``, ``pressure_flow.png``,
    ``peak_systole_pressure.png``, ``peak_systole_speed.png``,
    ``pressure_last_beat.mp4`` and ``velocity_last_beat.mp4``.
+   The chest CT is in the file too, shown as a coronal slice behind the aorta.
 
 Adapt to your data
    As for Tutorial 19. ``lattice_spacing_mm`` sets the lattice and so the
@@ -2363,12 +2380,13 @@ Workflow
    :class:`~monai_physio.WarpHyperelasticWall` with
    :class:`~monai_physio.WarpFluidStructureLB`, with parameters from
    :class:`~monai_physio.aorta.AortaFlowParameters`;
-   :class:`~monai_physio.view.VisualizeFlowFieldsLB` renders the result.
+   :meth:`~monai_physio.aorta.AortaVisualizeFlow.save_flow_usd` writes the
+   result and :class:`~monai_physio.view.RecordUSD` renders it.
 
 Dataset
    Tutorial 13 output, as Tutorial 19, with its reference LV volume curve
-   when run as a test. Tutorial 21's and 22's ``summary.json`` are compared
-   when present.
+   when run as a test, and the chest CT. Tutorial 21's and 22's ``summary.json``
+   are compared when present.
 
 Requirements
    ``monai-physio[aorta,view]``, a CUDA GPU and NVIDIA cuDSS (for the wall), as
@@ -2416,13 +2434,15 @@ Run
 
 Outputs
    Under ``tutorials/output/tutorial_23_simulate_aorta_flow_fsi_lb_chest_3d_ct/``:
-   a :class:`~monai_physio.view.VisualizeFlowFieldsLB` results folder
-   (``lattice.npz``, ``time.npz``, ``velocity_m_s.npy``, ``pressure_pa.npy``,
-   ``fluid_nodes.npy``, ``wall_displacement_m.npy``), ``steps.npz``,
-   ``run.json``, ``summary.json``, ``inflow.json``, ``comparison.json``,
-   ``pressure_flow.png``, ``peak_systole_pressure.png``,
-   ``peak_systole_speed.png``, ``peak_systole_displacement.png``,
-   ``pressure_last_beat.mp4`` and ``velocity_last_beat.mp4``.
+   ``aorta_flow.usd``, the last beat's velocity and pressure at the lattice nodes
+   that stay fluid all beat, and the moving lumen surface with the wall
+   displacement, as OpenUSD, for ``monai-physio-view aorta_flow.usd``
+   (:doc:`viewing_usd`); ``steps.npz``, ``run.json``, ``summary.json``,
+   ``inflow.json``, ``comparison.json``, ``pressure_flow.png``,
+   ``peak_systole_pressure.png``, ``peak_systole_speed.png``,
+   ``peak_systole_displacement.png``, ``pressure_last_beat.mp4``,
+   ``velocity_last_beat.mp4`` and ``displacement_last_beat.mp4``.
+   The chest CT is in the file too, shown as a coronal slice behind the aorta.
 
 Adapt to your data
    As for Tutorials 21 and 22. ``set_margin_mm`` must exceed the largest
@@ -2437,7 +2457,7 @@ Script
    ``tutorials/tutorial_24_compare_aorta_flow_ns_lb_chest_3d_ct.py``
 
 Workflow
-   Reads the outputs of Tutorials 20-23 and runs
+   Reads the USD files and records of Tutorials 20-23 and runs
    :class:`~monai_physio.aorta.AortaWorkflowSimulateFlow3DLB` on coarser
    lattices; :meth:`~monai_physio.aorta.AortaVisualizeFlow.save_overlay_plot`
    overlays the pressures and flows.

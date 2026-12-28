@@ -46,6 +46,9 @@ Requires the ``[aorta]`` and ``[view]`` extras (``monai-physio[aorta,view]``;
 the viewer renders the screenshots and the movie).  The label ids,
 patient inputs and run settings come from ``parameters_chest_3d_ct.py``.
 
+  * ``data/Chest-CT/Chest-CT.mha`` - the chest CT of Tutorial 13, which the USD
+    file shows behind the aorta
+
 Under ``output/tutorial_13_combine_heart_and_lung_motion_chest_3d_ct/``:
 
   * ``chest_ct_merged_labelmap.mha`` - the aorta and its branches
@@ -58,31 +61,27 @@ replaces theirs, as in Tutorial 20.
 
 Outputs
 -------
-Under ``output/tutorial_22_simulate_aorta_flow_3d_lb_chest_3d_ct/``, a
-:class:`monai_physio.view.VisualizeFlowFieldsLB` results folder:
+Under ``output/tutorial_22_simulate_aorta_flow_3d_lb_chest_3d_ct/``:
 
-  * ``lattice.npz``, ``time.npz``, ``velocity_m_s.npy``, ``pressure_pa.npy``
-    - the lattice and the last beat's fields at its nodes
+  * ``aorta_flow.usd``     - the last beat's velocity and pressure at the lattice
+    nodes inside the lumen, with the chest CT, for ``monai-physio-view``
   * ``steps.npz``          - root, outlet and solver series of every step
   * ``run.json``           - lattice settings and timings
   * ``summary.json``       - last-beat pressures, flows and speeds
   * ``inflow.json``        - LV volume per frame and the derived inflow
   * ``comparison_ns.json`` - differences from Tutorial 20, when present
   * ``pressure_flow.png``  - root and distal pressure and the outlet flows
-  * ``peak_systole_pressure.png`` / ``peak_systole_speed.png`` - the fields
-    at peak inflow, with a slice and velocity arrows
+  * ``peak_systole_pressure.png`` / ``peak_systole_speed.png`` - the
+    pressure on the lumen, colored over its values at that time, and the
+    streamlines of the flow at peak inflow
   * ``pressure_last_beat.mp4`` / ``velocity_last_beat.mp4`` - the last beat's
     pressure and speed (``save_movie``; skipped with a warning when
     imageio-ffmpeg is not installed)
 
-To explore the fields interactively::
+To explore the fields interactively, open the USD file; the panels of the
+window choose the field, its range and how the flow is shown::
 
-  from pathlib import Path
-  from monai_physio.view import VisualizeFlowFieldsLB
-  from monai_physio.view.viewer_newton import ViewerNewton
-  visualize = VisualizeFlowFieldsLB(Path(OUTPUT_DIR))
-  visualize.set_streamlines(True)
-  ViewerNewton([visualize]).run()
+  monai-physio-view OUTPUT_DIR/aorta_flow.usd
 
 This needs ``pip install monai-physio[view]``.
 """
@@ -104,7 +103,7 @@ from monai_physio.aorta import (
     AortaVisualizeFlowLB,
     AortaWorkflowSimulateFlow3DLB,
 )
-from monai_physio.view import VisualizeFlowFieldsLB
+from monai_physio.view import RecordUSD
 
 # Summary values compared with Tutorial 20's Navier-Stokes model.
 COMPARED_KEYS = (
@@ -158,6 +157,11 @@ if __name__ == "__main__":
         logger.log_warning("imageio-ffmpeg is not installed; the movie is skipped")
         save_movie = False
 
+    if not CHEST_3D_CT.chest_ct_file(test_mode).exists():
+        raise FileNotFoundError(
+            f"Chest CT not found: {CHEST_3D_CT.chest_ct_file(test_mode)}\n"
+            "Run: monai-physio-download-data Chest-CT --directory data/Chest-CT"
+        )
     if not labelmap_file.exists() or not frame_files:
         raise FileNotFoundError(
             f"Tutorial 13 output not found in {tutorial_13_dir}\n"
@@ -208,7 +212,18 @@ if __name__ == "__main__":
     )
     # The workflow writes no files; the visualize class writes its result.
     visualize = AortaVisualizeFlowLB(log_level=log_level)
-    saved = visualize.save_results_3d(result, str(output_dir))
+    saved = visualize.save_series(result, str(output_dir))
+    # The aorta and the CT are in the file, or in a case that the flow tutorials
+    # share when CHEST_3D_CT.share_case says so.
+    case_file = CHEST_3D_CT.flow_case_file(result, test_mode)
+    saved["flow_usd"] = visualize.save_flow_usd(
+        result, str(output_dir / "aorta_flow.usd"), case_usd_file=case_file
+    )
+    if case_file is None:
+        # The coronal slice of the CT just behind the lumen.
+        CHEST_3D_CT.add_chest_ct(
+            saved["flow_usd"], result["geometry"]["surface"].bounds[3], test_mode
+        )
     plot_file = visualize.save_plots(result, str(output_dir))
     with open(output_dir / "inflow.json", "w", encoding="utf-8") as file:
         json.dump(
@@ -286,36 +301,31 @@ if __name__ == "__main__":
         (output_dir / "comparison_ns.json").unlink(missing_ok=True)
 
     # ---- Peak-systole views ------------------------------------------------
-    # The views of Tutorial 20: the saved frame of peak inflow, the axial
-    # slice 10 mm above the root center and the same camera.
-    viewer = VisualizeFlowFieldsLB(
-        output_dir,
+    # The views of Tutorial 20, from the USD file: the frame of peak inflow and
+    # the same camera.
+    views = (
+        ("pressure_pa", "pressure", "pressure"),
+        ("velocity_m_s", "speed", "velocity"),
+    )
+    view_files = []
+    with RecordUSD(
+        saved["flow_usd"],
         caption=(
             "Rigid wall; D3Q19 lattice Boltzmann (Warp); RCR outlets\n"
             "Demonstration: time and lattice convergence not established"
         ),
-    )
-    root_z_m = result["geometry"]["ports"]["root"]["center_mm"][2] * 1e-3
-    low_m, high_m = viewer.grid.bounds[4:6]
-    viewer.set_slice("z", (root_z_m + 0.010 - low_m) / (high_m - low_m))
-    viewer.set_vectors(True)
-    view_files = []
-    for field, filename in (
-        ("pressure", "peak_systole_pressure.png"),
-        ("velocity", "peak_systole_speed.png"),
-    ):
-        viewer.set_field(field)
-        viewer.screenshot(output_dir / filename)
-        view_files.append(output_dir / filename)
-    logger.log_info("Peak-systole view: %s", viewer.snapshot())
-    if save_movie:
-        for field, filename in (
-            ("pressure", "pressure_last_beat.mp4"),
-            ("velocity", "velocity_last_beat.mp4"),
-        ):
-            viewer.set_field(field)
-            movie = viewer.record_movie(output_dir / filename)
-            logger.log_info("Movie: %s", movie)
+    ) as record:
+        record.set_camera(azimuth=30, elevation=25)
+        for field, picture, movie_name in views:
+            if field == "velocity_m_s":
+                record.show_flow("streamlines")
+            else:
+                record.show_field(field)
+            view_files.append(output_dir / f"peak_systole_{picture}.png")
+            record.screenshot(view_files[-1])
+            if save_movie:
+                movie = record.record_movie(output_dir / f"{movie_name}_last_beat.mp4")
+                logger.log_info("Movie: %s", movie)
     logger.log_info("Tutorial 22 took %.1f s", time.perf_counter() - started)
 
     # Testing: the pressure and flow curves and the peak-systole views.

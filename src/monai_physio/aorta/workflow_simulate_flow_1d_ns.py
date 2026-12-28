@@ -62,7 +62,8 @@ Typical usage::
         inflow_interval_s=interval_s,
     )
     visualize = AortaVisualizeFlowNS()
-    visualize.save_results_1d(result, "./out")
+    visualize.save_series(result, "./out")
+    visualize.save_flow_usd_1d(result, "./out/aorta_flow.usd")
     visualize.save_plots(result, "./out")
 """
 
@@ -115,7 +116,7 @@ class AortaWorkflowSimulateFlow1DNS(AortaWorkflowSimulateFlowBase):
     outlet takes its renormalized :attr:`AortaFlowParameters.flow_fractions`
     share of the inflow, and every outlet, branch or distal, carries the
     distal outlet's Windkessel pressure (see the module docstring).
-    :meth:`AortaVisualizeFlowNS.save_results_1d` writes the result.
+    :meth:`AortaVisualizeFlowNS.save_flow_usd_1d` writes the result.
     """
 
     # ─────────────────────────── Internal helpers ──────────────────────────
@@ -171,7 +172,7 @@ class AortaWorkflowSimulateFlow1DNS(AortaWorkflowSimulateFlowBase):
                 ``"centerline"`` (point data ``arc_length_mm`` and
                 ``area_mm2``), its ``"ports"`` (``role`` and
                 ``arc_length_mm``) and, for
-                :meth:`AortaVisualizeFlowNS.save_results_1d`, its
+                :meth:`AortaVisualizeFlowNS.save_flow_usd_1d`, its
                 ``"surface"`` are read.
 
         Returns:
@@ -249,8 +250,9 @@ class AortaWorkflowSimulateFlow1DNS(AortaWorkflowSimulateFlowBase):
 
         beat_s = 60.0 / flow_parameters.heart_rate_bpm
         times = (np.arange(round(beats * beat_s / dt_s)) + 0.5) * dt_s
+        start_s = AortaProcessFlow.beat_start_s(inflow, inflow_interval_s)
         flow, derivative = ProcessFlowBoundaries.inlet_flow(
-            times + AortaProcessFlow.beat_start_s(inflow, inflow_interval_s),
+            times + start_s,
             inflow,
             inflow_interval_s,
             flow_parameters.inflow_smoothing_s,
@@ -268,6 +270,8 @@ class AortaWorkflowSimulateFlow1DNS(AortaWorkflowSimulateFlowBase):
         result: dict[str, Any] = {
             "geometry": geometry,
             "flow_parameters": flow_parameters,
+            "beat_start_s": start_s,
+            **self._provenance(inflow, inflow_interval_s, flow_parameters, outlets),
             "sections": {
                 "arc_length_m": arc_m,
                 "area_m2": area_m2,

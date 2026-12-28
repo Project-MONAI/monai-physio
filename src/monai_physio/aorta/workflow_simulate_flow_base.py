@@ -6,7 +6,11 @@ labelmap or a prepared geometry, the calibration of the outlets to the input
 pressures, the selection of the last beat and the root-pressure summary.
 
 Every workflow result holds ``"geometry"``, ``"flow_parameters"``,
-``"series"`` and ``"summary"``.  ``"series"`` holds one value per simulated
+``"beat_start_s"`` (the time of the inflow series at which the simulated time
+is 0), ``"inflow"`` (the given series, ``"interval_flow_m3_s"`` and
+``"interval_s"``), ``"outlets"`` (name -> the model the outlet starts from),
+``"workflow"`` (the class) and ``"settings"`` (its settings by
+name), ``"series"`` and ``"summary"``.  ``"series"`` holds one value per simulated
 sample: ``"times_s"``, ``"inlet_flow_m3_s"``, ``"root_pressure_pa"`` and the
 outlet name -> array dicts ``"outlet_flow_m3_s"`` and
 ``"outlet_pressure_pa"``, plus each model's own series.
@@ -101,6 +105,8 @@ class AortaWorkflowSimulateFlowBase(MONAIPhysioBase):
         self.dt_s = self._DEFAULT_DT_S
         self.calibrate_outlets = True
 
+    #: Attributes that, with the inputs, determine the result.
+    SETTINGS: ClassVar[tuple[str, ...]] = ("beats", "dt_s")
     #: Solver time step each workflow starts with; set_dt_s overrides it.
     _DEFAULT_DT_S: float = 0.003
 
@@ -279,6 +285,21 @@ class AortaWorkflowSimulateFlowBase(MONAIPhysioBase):
                 flow_parameters.total_compliance_m3_pa,
             )
         return flow_parameters
+
+    def _provenance(
+        self,
+        inflow_m3_s: np.ndarray,
+        interval_s: float,
+        flow_parameters: AortaFlowParameters,
+        outlets: Sequence[str],
+    ) -> dict[str, Any]:
+        """Return the result entries that say what was simulated and how."""
+        return {
+            "inflow": {"interval_flow_m3_s": inflow_m3_s, "interval_s": interval_s},
+            "outlets": self.flow_tools.windkessels(flow_parameters, outlets),
+            "workflow": type(self).__name__,
+            "settings": {name: getattr(self, name) for name in self.SETTINGS},
+        }
 
     @staticmethod
     def _last_beat(times_s: np.ndarray, beat_s: float) -> np.ndarray:

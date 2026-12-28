@@ -4,14 +4,16 @@ The smoothed LV-derived flow enters through a blunt root profile. Every
 outlet carries a three-element Windkessel whose share of the whole-body
 resistance and compliance follows the configured flow fractions. The run
 starts from rest at the initial outlet pressure and saves full fields every
-``frame_interval_s``; ``run.json`` summarizes the last beat. ``precision``
-selects float64 or float32 operators and linear solves.
+``frame_interval_s``; ``run.json`` summarizes the last beat, which is also written
+as ``aorta_flow.usd``. ``precision`` selects float64 or float32 operators and
+linear solves.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -24,6 +26,9 @@ from monai_physio.process_flow_boundaries import ProcessFlowBoundaries, Windkess
 from monai_physio.warp_flow_ns import WarpFlowNS
 
 ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT.parent / "BloodFlow-1D-Rigid-Warp"))
+from flow_usd import USD_FILE, save_flow_usd_3d
+
 REPOSITORY = ROOT.parents[1]
 MMHG = 133.322
 
@@ -246,13 +251,15 @@ def main() -> None:
     args = parser.parse_args()
     config = json.loads(args.config.read_text(encoding="utf-8"))
     wp.init()
+    output = args.output.resolve()
     report = run(
         args.preparation.resolve(),
-        args.output.resolve(),
+        output,
         config,
         args.dt or config["dt_s"],
         args.precision or config["precision"],
     )
+    save_flow_usd_3d(args.preparation.resolve(), output, output / USD_FILE)
     print(json.dumps(report["last_beat"], indent=2))
 
 

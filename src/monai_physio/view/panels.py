@@ -23,10 +23,11 @@ from .process_cutting_plane import ProcessCuttingPlane
 from .viewer_base import ViewerBase
 from .visualize_arrays import VisualizeArrays
 from .visualize_flow_usd import VisualizeFlowUSD
+from .visualize_image import VisualizeImage
 from .visualize_usd import VisualizeUSD
 
 #: A layer that the scene panel lists.
-Listed = Union[VisualizeUSD, VisualizeFlowUSD, VisualizeArrays]
+Listed = Union[VisualizeUSD, VisualizeFlowUSD, VisualizeArrays, VisualizeImage]
 
 
 class ViewerPanels:
@@ -71,7 +72,10 @@ class ViewerPanels:
         ("Documentation", "https://project-monai.github.io/monai-physio/"),
         (
             "Report a bug (issues)",
-            "https://github.com/Project-MONAI/monai-physio/issues",
+            (
+                "https://github.com/Project-MONAI/monai-physio/issues"
+                "/views/MDQ6VmlldzQ2MDQ2"
+            ),
         ),
         (
             "Request a feature (discussions)",
@@ -183,11 +187,11 @@ class ViewerPanels:
     ) -> tuple[int, Optional[str]]:
         """List the objects of the layers as a tree and edit the selected one.
 
-        The tree, in a box, lists each file and, under it, its surfaces and its
-        flow fields; a flow field of a file that has no USD layer is listed
-        beside the files. Surfaces and point clouds held in memory are listed
-        under a "Sent data" row. A checkbox shows or hides each. One row is
-        selected at a time, and its controls are below the box.
+        The tree, in a box, lists each file and, under it, its surfaces, its flow
+        fields and its images; a flow field or an image of a file that has no USD
+        layer is listed beside the files. Surfaces and point clouds held in memory
+        are listed under a "Sent data" row. A checkbox shows or hides each. One row
+        is selected at a time, and its controls are below the box.
 
         For a surface, or for every surface of the selected file: the value that
         colors it (its USD color first) with the colormap and the range mode,
@@ -200,15 +204,19 @@ class ViewerPanels:
         chosen one its seeding and parameters, the speed colormap and the speed
         at the upper end of the colormap.
 
+        For an image: which of its axial, coronal and sagittal slices are shown,
+        the position of each and the intensity window.
+
         For a surface or point cloud held in memory: the opacity of a surface
         and, when it has a value per point, the colormap, the values at its ends
         and the value over time at the probed point.
 
         Args:
-            layers: The USD, flow and in-memory layers of the viewer.
+            layers: The USD, flow, image and in-memory layers of the viewer.
             selection: Index of the selected layer, and the prim path of the
                 selected surface or the name of the selected in-memory item;
-                ``None`` for a whole file, a flow field or the "Sent data" row.
+                ``None`` for a whole file, a flow field, an image or the "Sent
+                data" row.
             title: Header of the panel.
 
         Returns:
@@ -244,6 +252,9 @@ class ViewerPanels:
             layer, surface = layers[selection[0]], selection[1]
             if isinstance(layer, VisualizeFlowUSD):
                 self._flow_controls(layer)
+                return selection
+            if isinstance(layer, VisualizeImage):
+                self._image_controls(layer)
                 return selection
             if isinstance(layer, VisualizeArrays):
                 # The selected item may have been removed since the last frame.
@@ -311,13 +322,23 @@ class ViewerPanels:
         self.imgui.tree_node_ex(f"{label} (flow)##flow", flags)
         return bool(self.imgui.is_item_clicked())
 
+    def _image_row(self, layer: VisualizeImage, flags: int) -> bool:
+        """Draw the checkbox and the tree row of an image; return whether the
+        row was clicked."""
+        changed, visible = self.imgui.checkbox("##visible", layer.visible)
+        if changed:
+            layer.set_visible(visible)
+        self.imgui.same_line()
+        self.imgui.tree_node_ex(f"{layer.name} (image)##image", flags)
+        return bool(self.imgui.is_item_clicked())
+
     def _scene_tree(
         self,
         layers: Sequence[Listed],
         selection: tuple[int, Optional[str]],
     ) -> tuple[int, Optional[str]]:
-        """Draw a row per file, with a row per surface and per flow field of the
-        file under it, a row per flow field of any other file, and the row of
+        """Draw a row per file, with a row per surface, flow field and image of the
+        file under it, a row per flow field and image without one, and the row of
         the in-memory items with a row per item under it; return the clicked
         row."""
         flags = self.imgui.TreeNodeFlags_
@@ -329,15 +350,21 @@ class ViewerPanels:
         def chosen(index: int, surface: Optional[str] = None) -> int:
             return int(flags.selected.value) if selection == (index, surface) else 0
 
-        def flow_rows(path: Optional[Path]) -> None:
-            """Rows of the flow fields of a file, or of those without a file row."""
+        def field_rows(path: Optional[Path]) -> None:
+            """Rows of the flow fields and images of a file, or of those without
+            a file row."""
             nonlocal picked
-            for index, flow in enumerate(layers):
-                if isinstance(flow, VisualizeFlowUSD) and (
-                    flow.path == path if path else flow.path not in files
+            for index, field in enumerate(layers):
+                if isinstance(field, (VisualizeFlowUSD, VisualizeImage)) and (
+                    field.path == path if path else field.path not in files
                 ):
                     self.imgui.push_id(str(index))
-                    if self._flow_row(flow, leaf | chosen(index)):
+                    flagged = leaf | chosen(index)
+                    if (
+                        self._image_row(field, flagged)
+                        if isinstance(field, VisualizeImage)
+                        else self._flow_row(field, flagged)
+                    ):
                         picked = (index, None)
                     self.imgui.pop_id()
 
@@ -357,10 +384,10 @@ class ViewerPanels:
                     flagged = leaf | chosen(index, surface)
                     if self._tree_row(layer, surface, label, flagged)[1]:
                         picked = (index, surface)
-                flow_rows(layer.path)
+                field_rows(layer.path)
                 self.imgui.tree_pop()
             self.imgui.pop_id()
-        flow_rows(None)
+        field_rows(None)
         for index, layer in enumerate(layers):
             if not isinstance(layer, VisualizeArrays):
                 continue
@@ -377,6 +404,34 @@ class ViewerPanels:
                 self.imgui.tree_pop()
             self.imgui.pop_id()
         return picked
+
+    def _image_controls(self, layer: VisualizeImage) -> None:
+        """The slices of the selected image and its intensity window."""
+        with self._box("Slices"):
+            for plane, state in layer.planes.items():
+                changed, visible = self.imgui.checkbox(plane, state.visible)
+                if changed:
+                    layer.set_plane_visible(plane, visible)
+                if not state.visible:
+                    continue
+                changed, position = self.imgui.slider_float(
+                    f"{plane} (mm)", state.position_mm, *layer.position_range(plane)
+                )
+                if changed:
+                    layer.set_position(plane, position)
+        with self._box("Window"):
+            low, high = layer.value_range
+            center, width = layer.window_center, layer.window_width
+            center_changed, center = self.imgui.slider_float(
+                "center", center, low, high
+            )
+            width_changed, width = self.imgui.slider_float(
+                "width", width, 0.0, high - low
+            )
+            if (center_changed or width_changed) and width > 0.0:
+                layer.set_window(center, width)
+            if self.imgui.button("reset window"):
+                layer.set_window(*layer.default_window)
 
     def _sent_controls(self, layer: VisualizeArrays, name: Optional[str]) -> None:
         """How the selected surface or point cloud held in memory is shown."""
@@ -531,11 +586,18 @@ class ViewerPanels:
             layer.clear_probe()
 
     def _flow_controls(self, layer: VisualizeFlowUSD) -> None:
-        """How the velocity field of a flow layer is shown and, while it is
-        shown, how it is colored."""
+        """How the velocity field of a flow layer is shown, its cut face and,
+        while a speed is shown, how it is colored."""
         with self._box("Flow"):
             self._flow_drawing(layer)
-        if layer.mode != "none":
+        with self._box("Cut face"):
+            fields = ["none", *layer.cut_fields]
+            changed, picked = self.imgui.combo(
+                "colored by", fields.index(layer.cut_face or "none"), fields
+            )
+            if changed:
+                layer.set_cut_face(fields[picked] if picked else "")
+        if layer.shows_speed:
             with self._box("Color"):
                 self._flow_color(layer)
 
@@ -665,7 +727,7 @@ class ViewerPanels:
         of the rectangle that marks it (0 hides the rectangle).
 
         Every control is offered whether or not the plane is enabled: a plane that
-        cuts nothing still places the seeds of a flow field.
+        cuts nothing still places the seeds and the cut face of a flow field.
         """
         if not self._header(title, False):
             return

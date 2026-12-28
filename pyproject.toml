@@ -57,25 +57,25 @@ keywords = [
 ]
 dependencies = [
   # Core medical imaging
-  "itk>=5.3.0,<6.0.0",
-  "nibabel>=4.0.0",
-  "numpy>=1.21.0",
+  "itk>=5.4.0,<6.0.0",
+  "nibabel>=5.5.0",
+  # numpy, vtk, scipy, pydicom and typing-extensions are no newer than those of
+  # 3D Slicer 5.10, whose copies a Slicer install of this package must keep.
+  "numpy>=2.0.0",
   "pydicom>=2.4.0",
-  "pynrrd>=1.0.0",
-  "vtk>=9.2.0",
+  "pynrrd>=1.1.0",
+  "vtk>=9.5.0",
 
   # AI/ML and segmentation
-  # monai>=1.4 is required for monai.networks.nets.vista3d132 and
-  # monai.apps.vista3d, used by the NV-Segment-CTMR bundle.
-  "monai>=1.4.0",
+  "monai>=1.6.0",
   # Below 2.16 until torch-geometric supports it: torch 2.16 removed
   # torch.jit.script, which torch-geometric 2.8.1 calls on import (2.9 drops
   # it).
-  "torch>=2.0.0,<2.16",
-  "transformers>=4.21.0",
-  "totalsegmentator>=2.12.0",
-  "huggingface_hub>=0.24.0",
-  "einops>=0.6.1",
+  "torch>=2.10.0,<2.16",
+  "transformers>=5.24.0",
+  "totalsegmentator>=2.18.0",
+  "huggingface_hub>=2.5.0",
+  "einops>=0.8.0",
 
   # AI surrogates (PhysicsNeMo MeshGraphNet workflows, Tutorial 9).
   #
@@ -89,8 +89,8 @@ dependencies = [
   # an older user-installed torch (e.g. 2.11) pip would replace that torch with
   # a PyPI build - CPU-only on Windows - instead of choosing 2.2. 2.2 accepts
   # torch>=2.10.
-  "nvidia-physicsnemo>=2.0.0,<2.3",
-  "torch-geometric>=2.5.0",
+  "nvidia-physicsnemo>=2.2.0,<2.3",
+  "torch-geometric>=2.8.0",
   # 1.20 is the oldest release whose type hints pass mypy without ignores
   # (from_torch, mesh_query_point_no_sign, identity, fem.grad).
   "warp-lang>=1.20.0",
@@ -101,22 +101,23 @@ dependencies = [
   # 3.13 that means building ANTs and ITK from source -- which fails.
   "antspyx>=0.6.1",
   "icon-registration>=1.1.9",
-  "picsl-greedy>=0.0.12",
-  "scipy>=1.10.0",
+  "picsl-greedy>=1.4.0",
+  "scipy>=1.13.0",
   # 1.0.6 includes the finetuning module used by
   # WorkflowFinetuneICONRegistration and Tutorial 2.
   "unigradicon>=1.0.6",
 
   # Visualization and USD
-  "pyvista[all]>=0.47.0",
-  "usd-core>=24.5",
-  "trimesh>=4.0.0",
-  "pyacvd>=0.4.0",
+  # 0.49.0 fails mypy: its to_tetrahedra is typed as needing "self".
+  "pyvista[all]>=0.49.3",
+  "usd-core>=26.11",
+  "trimesh>=5.2.0",
+  "pyacvd>=0.5.0",
 
   # Utilities
-  "ipykernel>=6.0.0",
-  "matplotlib>=3.5.0",
-  "typing-extensions>=4.0.0",
+  "ipykernel>=7.0.0",
+  "matplotlib>=3.11.0",
+  "typing-extensions>=4.14.0",
 
 ]
 
@@ -148,7 +149,7 @@ netgen = [
 # (skimage.graph.MCP_Geometric in AortaProcessGeometry); the netgen extra is
 # included because the aorta's lumen and wall are meshed with netgen.
 aorta = [
-  "scikit-image>=0.19.0",
+  "scikit-image>=0.26.0",
   "monai-physio[netgen]",
 ]
 # Interactive Newton viewer (monai_physio.view.ViewerNewton, the monai-physio-view
@@ -158,9 +159,7 @@ aorta = [
 view = [
   "newton>=1.9.0,<1.10",
   "pyglet>=2.1.6,<3",
-  "imgui-bundle>=1.92.0",
-  # UsdUtils.LocalizeAsset truncates the files it copies before 25.5.
-  "usd-core>=25.5",
+  "imgui-bundle>=1.93.0",
 ]
 view-rtx = [
   "monai-physio[view]",
@@ -172,44 +171,41 @@ view-rtx = [
 dev = [
   "monai-physio[aorta]",
   "monai-physio[view]",
-  "bumpver>=2023.0.0",
-  "jupytext>=1.16.0",
-  "pre-commit>=3.0.0",
-  "pytest>=7.0.0",
-  "pytest-cov>=4.0.0",
-  "pytest-xdist>=3.0.0",
-  # conftest.py's pytest_runtest_makereport uses pytest.hookimpl(wrapper=True),
-  # a new-style hook wrapper that pluggy only grew in 1.2.0. pytest>=7.0 alone
-  # permits an older pluggy, where that keyword raises at collection time.
-  "pluggy>=1.2.0",
-  "pytest-timeout>=2.0.0",
-  "coverage[toml]>=7.0.0",
-  "mypy>=2.1.0",
-  "ruff>=0.1.0",
-  "scipy-stubs>=1.14.0.0,<1.16.0.0",
-  "types-requests>=2.32.0.0",
+  "bumpver>=2026.1132",
+  "jupytext>=1.19.0",
+  "pre-commit>=4.7.0",
+  "pytest>=9.2.0",
+  "pytest-cov>=7.1.0",
+  "pytest-xdist>=3.9.0",
+  "pytest-timeout>=2.4.0",
+  # The tests check the anatomy codes against the SNOMED CT table of pydicom 3.
+  "pydicom>=3.0.0",
+  "coverage[toml]>=7.18.0",
+  "mypy>=2.5.0",
+  "ruff>=0.16.6",
+  "scipy-stubs>=1.15.3.0,<1.16.0.0",
+  "types-requests>=2.33.0.0",
   # Sphinx core, theme, and extensions
-  "sphinx>=8.0.0",
-  "sphinx-rtd-theme>=3.0.0",
-  "sphinx-autodoc-typehints>=3.0.0",
+  "sphinx>=9.0.0",
+  "sphinx-rtd-theme>=3.1.0",
+  "sphinx-autodoc-typehints>=3.6.0",
   "sphinx-copybutton>=0.5.2",
-  "sphinx-tabs>=3.4.7",
-  "myst-parser>=4.0.0",
-  # Docutils 0.22 removed some node attributes (e.g. "backrefs") that
-  # sphinx-tabs expects, causing a KeyError during builds.
-  "docutils<0.22",
-  "linkify-it-py>=2.0.0",
-  "uc-micro-py>=1.0.1",
-  "markdown-it-py>=3.0.0",
+  "sphinx-tabs>=3.5.0",
+  "myst-parser>=5.2.0",
+  # 0.22 is the newest release that sphinx-tabs 3.5 was tested with.
+  "docutils<0.23",
+  "linkify-it-py>=2.2.0",
+  "uc-micro-py>=2.0.0",
+  "markdown-it-py>=4.4.0",
   # Bundled ffmpeg binary used by utils/mp4_to_gif.py
-  "imageio-ffmpeg>=0.5.0",
+  "imageio-ffmpeg>=0.8.0",
 ]
 
 [project.urls]
 Homepage = "https://github.com/Project-MONAI/monai-physio"
 Documentation = "https://project-monai.github.io/monai-physio/"
 Repository = "https://github.com/Project-MONAI/monai-physio.git"
-"Bug Tracker" = "https://github.com/Project-MONAI/monai-physio/issues"
+"Bug Tracker" = "https://github.com/Project-MONAI/monai-physio/issues/views/MDQ6VmlldzQ2MDQ2"
 "Author LinkedIn" = "https://www.linkedin.com/in/stephenaylward"
 "Author Google Scholar" = "https://scholar.google.com/citations?user=u1UdL4oAAAAJ&hl"
 
@@ -398,7 +394,7 @@ ignore_errors = true
 reportMissingImports = false
 
 [tool.pytest.ini_options]
-minversion = "7.0"
+minversion = "9.2"
 # Coverage is opt-in (--cov=monai_physio, as CI passes it) so that running a
 # single test does not also rewrite htmlcov/ and coverage.xml.
 addopts = [

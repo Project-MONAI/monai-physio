@@ -11,8 +11,7 @@ from __future__ import annotations
 
 import time
 from collections import OrderedDict
-from collections.abc import Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import Mapping, Sequence
 from importlib.util import find_spec
 from pathlib import Path
 from typing import Any, Optional, Union
@@ -21,6 +20,7 @@ import numpy as np
 import warp as wp
 from numpy.typing import NDArray
 
+from .image_slice_gl import ImageSliceGL
 from .interactor import TrackballInteractor, view_ray
 from .panels import Listed, ViewerPanels
 from .process_control import ProcessControl
@@ -30,6 +30,8 @@ from .viewer_base import ViewerBase
 from .visualize_arrays import VisualizeArrays
 from .visualize_base import LayerTarget, VisualizeBase
 from .visualize_flow_usd import VisualizeFlowUSD
+from .visualize_image import VisualizeImage
+from .visualize_image_usd import VisualizeImageUSD
 from .visualize_usd import VisualizeUSD
 
 if find_spec("newton") is None:
@@ -65,6 +67,18 @@ class _NewtonTarget:
     _RTX_ROUGHNESS = 1.0
     #: Color of a ViewerRTX mesh that is given none.
     _RTX_DEFAULT_COLOR = (0.7, 0.7, 0.7)
+    #: Texture levels of an emissive ViewerRTX mesh whose texture is scaled by
+    #: ``_RTX_EMISSION``, and the gray [0-255] that its tone mapping makes of each
+    #: (measured with ovrtx 0.7; the lights and the other objects do not change it).
+    _RTX_EMISSION = 4.0
+    _RTX_LEVELS = (
+        *(0, 2, 4, 8, 12, 16, 24, 32, 40, 48),
+        *(56, 64, 80, 96, 112, 128, 160, 192, 224, 255),
+    )
+    _RTX_GRAYS = (
+        *(0.0, 2.3, 5.7, 12.0, 20.3, 27.0, 46.0, 68.4, 91.0, 112.3),
+        *(133.1, 149.6, 180.3, 202.9, 217.0, 227.7, 239.0, 246.0, 250.0, 252.0),
+    )
     #: Color of ViewerRTX arrows whose own colors are shown as spheres.
     _RTX_ARROW_COLOR = (0.9, 0.9, 0.9)
 
@@ -146,17 +160,19 @@ class _NewtonTarget:
         points: Any,
         indices: Any,
         uvs: Any,
-        colormap: str,
-        scalars: Any,
+        texture: NDArray[np.uint8],
+        coloring: Any,
         opacity: Optional[float],
         backface_culling: bool,
+        emissive: bool = False,
     ) -> None:
-        """Draw a mesh colored by scalars with ViewerRTX, from kept colorings.
+        """Draw a textured mesh with ViewerRTX, from kept colorings.
 
         ViewerRTX applies new texture coordinates to a known mesh only with
         a new texture object, and then rebuilds its scene, which takes a few
-        tenths of a second. So each coloring (points, triangles, scalars,
-        colormap and opacity) is sent once, as an object of its own, and kept;
+        tenths of a second. So each coloring (points, triangles, opacity and
+        ``coloring``, which tells texture and texture coordinates apart from
+        others) is sent once, as an object of its own, and kept;
         drawing it again only shows that object and hides the one shown
         before. Playing a cycle is slow the first time through and fast
         after. The least recently drawn coloring is replaced when the limit
@@ -164,12 +180,11 @@ class _NewtonTarget:
         """
         key = hash(
             (
-                colormap,
+                coloring,
                 opacity,
                 backface_culling,
                 points.numpy().tobytes(),
                 indices.numpy().tobytes(),
-                scalars.numpy().tobytes(),
             )
         )
         kept = self._rtx_kept.setdefault(name, OrderedDict())
@@ -191,7 +206,7 @@ class _NewtonTarget:
             else:
                 entry = [f"colors{len(kept)}{name}", None, not self.built]
             # A new texture object makes ViewerRTX apply the coloring.
-            entry[1] = self._texture(colormap).copy()
+            entry[1] = texture.copy()
             kept[key] = entry
         elif entry[2] and self.built:
             # ViewerRTX draws a translucent mesh black with the material of
@@ -217,7 +232,34 @@ class _NewtonTarget:
             dynamic=send,
             backface_culling=backface_culling,
         )
+        if emissive:
+            self._rtx_emit(entry[0])
         self._rtx_shown[name] = (entry[0], points, indices, entry[1])
+
+    def _rtx_emit(self, name: str) -> None:
+        """Let a textured ViewerRTX mesh emit its texture and reflect no light."""
+        from pxr import Gf, Sdf, UsdShade
+
+        prim = self.viewer._meshes[self.viewer._qualify(name)].GetPrim()
+        material = UsdShade.MaterialBindingAPI(prim).GetDirectBinding().GetMaterial()
+        surface = material.ComputeSurfaceSource()[0]
+        if surface.GetInput("emissiveColor"):
+            return
+        color = Sdf.ValueTypeNames.Color3f
+        diffuse = surface.GetInput("diffuseColor")
+        source, output, _ = diffuse.GetConnectedSource()
+        diffuse.DisconnectSource()
+        diffuse.Set(Gf.Vec3f(0.0))
+        surface.CreateInput("emissiveColor", color).ConnectToSource(source, output)
+        surface.CreateInput("useSpecularWorkflow", Sdf.ValueTypeNames.Int).Set(1)
+        surface.CreateInput("specularColor", color).Set(Gf.Vec3f(0.0))
+        texture = UsdShade.Shader(source.GetPrim())
+        texture.CreateInput("scale", Sdf.ValueTypeNames.Float4).Set(
+            Gf.Vec4f(*[self._RTX_EMISSION] * 3, 1.0)
+        )
+        for wrap in ("wrapS", "wrapT"):
+            texture.GetInput(wrap).Set("clamp")
+        texture.GetInput("sourceColorSpace").Set("sRGB")
 
     def _give_up(self, name: str) -> None:
         """Replace a drawn object by one hidden triangle, so it holds no mesh."""
@@ -311,7 +353,14 @@ class _NewtonTarget:
             if name not in self._rtx_shown:
                 self._log_flat(name, points, indices, color, opacity, dynamic, True)
             self._rtx_log_colored(
-                name, points, indices, uvs, colormap, scalars, opacity, backface_culling
+                name,
+                points,
+                indices,
+                uvs,
+                self._texture(colormap),
+                (colormap, scalars.numpy().tobytes()),
+                opacity,
+                backface_culling,
             )
             return
         self.viewer.log_mesh(
@@ -441,6 +490,53 @@ class _NewtonTarget:
             colors = self._RTX_ARROW_COLOR
         self.viewer.log_arrows(name, starts, ends, colors, width=width, hidden=hidden)
 
+    def log_image(
+        self,
+        name: str,
+        corners: NDArray[np.float32],
+        pixels: Any,
+        hidden: bool = False,
+    ) -> None:
+        """Draw the grays of an image without lighting.
+
+        ViewerGL shows them exactly. ViewerRTX tone-maps all it draws, so it gets
+        the levels that become those grays, to within a few of 255, and shows
+        black where there is no image. A changed image takes it a few tenths of
+        a second, so it keeps those it has shown.
+        """
+        if not self._rtx:
+            objects, key = self.viewer.objects, self.viewer._qualify(name)
+            if key not in objects:
+                objects[key] = ImageSliceGL(self.viewer.renderer)
+            objects[key].update(corners, pixels)
+            objects[key].hidden = hidden
+            return
+        uvs = self._uvs.get(name)
+        if uvs is None:
+            # The first row of a texture is at its top, where v is 1.
+            uvs = self._uvs[name] = wp.array(
+                [[0.0, 1.0], [1.0, 1.0], [0.0, 0.0], [1.0, 0.0]], dtype=wp.vec2
+            )
+        if hidden:
+            if name in self._rtx_shown:
+                self._rtx_hide_colored(name, uvs)
+            return
+        levels = np.interp(np.arange(256), self._RTX_GRAYS, self._RTX_LEVELS)
+        image = pixels.numpy()
+        gray = np.where(image[..., 1] > 0, image[..., 0], 0)
+        texture = np.repeat(np.rint(levels).astype(np.uint8)[gray][..., None], 3, 2)
+        self._rtx_log_colored(
+            name,
+            wp.array(corners, dtype=wp.vec3),
+            wp.array([0, 1, 2, 2, 1, 3], dtype=wp.int32),
+            uvs,
+            texture,
+            texture.tobytes(),
+            None,
+            False,
+            emissive=True,
+        )
+
 
 class ViewerNewton(ViewerBase):
     """Draw visualizer layers in a Newton window, or offscreen."""
@@ -467,7 +563,6 @@ class ViewerNewton(ViewerBase):
         width: int = 1280,
         height: int = 720,
         loop: bool = True,
-        line_width: Optional[float] = None,
     ) -> None:
         """Open the viewer.
 
@@ -478,8 +573,6 @@ class ViewerNewton(ViewerBase):
             width: Window width [pixels].
             height: Window height [pixels].
             loop: Wrap around at the end of the clock while playing.
-            line_width: Width [pixels] of every drawn line with ``"gl"``;
-                Newton's default when omitted.
         """
         super().__init__(layers, loop=loop)
         if renderer not in self.RENDERERS:
@@ -506,8 +599,6 @@ class ViewerNewton(ViewerBase):
         self.renderer = renderer
         # Nothing here is a Newton simulation, so its wind panel would do nothing.
         self.viewer.wind = None
-        if line_width is not None and renderer == "gl":
-            self.viewer.renderer.line_width = float(line_width)
         self.camera_name: Optional[str] = None
         self._headless = headless
         #: The interactor, ``None`` before it is installed, ``False`` if unsupported.
@@ -524,7 +615,9 @@ class ViewerNewton(ViewerBase):
         self.control: Optional[ProcessControl] = None
         self._closed = False
         #: Replaced layers, which hide what they drew at the next frame.
-        self._retired: list[Union[VisualizeUSD, VisualizeFlowUSD]] = []
+        self._retired: list[
+            Union[VisualizeUSD, VisualizeFlowUSD, VisualizeImageUSD]
+        ] = []
         #: Replaced files, closed once the layers that have them open are gone.
         self._replaced: list[ProcessUSDSource] = []
         #: Why the USD file could not be reloaded at the last try.
@@ -556,14 +649,15 @@ class ViewerNewton(ViewerBase):
         flowing = self._flowing()
         for layer in self.layers:
             if isinstance(layer, VisualizeUSD):
-                layer.set_opacity(self._FLOW_WALL_OPACITY if flowing else None)
+                if flowing:
+                    layer.see_through(self._FLOW_WALL_OPACITY)
+                else:
+                    layer.set_opacity(None)
 
     def _flowing(self) -> bool:
-        """Whether a flow field of the shown file shows its flow."""
+        """Whether a flow field of the shown file shows its flow or a cut face."""
         return any(
-            layer.mode != "none"
-            for layer in self.layers
-            if isinstance(layer, VisualizeFlowUSD)
+            layer.shown for layer in self.layers if isinstance(layer, VisualizeFlowUSD)
         )
 
     def open_usd(self, source: ProcessUSDSource) -> None:
@@ -571,48 +665,82 @@ class ViewerNewton(ViewerBase):
 
         The surfaces and flow fields of the new file are drawn as those of
         the same names were; the clock, the camera and the cutting plane are
-        kept. The file is shown again whenever it is rewritten. Nothing
-        changes if the file cannot be read.
+        kept, except that the first file is shown as it asks to be. The file is
+        shown again whenever it is rewritten. Nothing changes if the file cannot
+        be read.
 
         Args:
             source: The file; this viewer closes it.
         """
         self._show_usd(source.layers(loop=self.loop))
-        if self.source is not None and self.source is not source:
+        if self.source is None:
+            self.show_first_view(source.first_view)
+        elif self.source is not source:
             self._replaced.append(self.source)
         self.source = source
 
+    def show_first_view(self, view: Mapping[str, Any]) -> None:
+        """Set the clock, camera and cutting plane as a USD file asks.
+
+        Args:
+            view: Values by the names of ``PhysioViewAPI``, such as
+                :attr:`ProcessUSDSource.first_view`; what is absent is kept.
+        """
+        camera = view.get("camera", "").rsplit("/", 1)[-1]
+        if camera in self.cameras:
+            self.pick_camera(camera)
+        if view.get("rate", 0.0) > 0:
+            self.set_rate(view["rate"])
+        self.set_loop(self.loop and view.get("loop", True))
+        if "start_time_s" in view:
+            self.set_time(view["start_time_s"])
+        if "play" in view:
+            self.set_playing(view["play"])
+        plane = self.cutting_plane
+        if "cut_origin_mm" in view and "cut_normal" in view:
+            plane.set_plane(
+                1e-3 * np.array(view["cut_origin_mm"]), np.array(view["cut_normal"])
+            )
+        plane.opacity = view.get("cut_opacity", plane.opacity)
+        plane.enabled = view.get("cut_enabled", plane.enabled)
+
     def _show_usd(self, layers: list[VisualizeBase]) -> None:
-        """Replace the USD and flow layers by those of a file just opened."""
+        """Replace the layers of the shown USD file by those of one just opened."""
         old = [
             layer
             for layer in self.layers
-            if isinstance(layer, (VisualizeUSD, VisualizeFlowUSD))
+            if isinstance(layer, (VisualizeUSD, VisualizeFlowUSD, VisualizeImageUSD))
         ]
+        images = {
+            layer.name: layer for layer in old if isinstance(layer, VisualizeImageUSD)
+        }
         surfaces = [layer for layer in old if isinstance(layer, VisualizeUSD)]
         flows = {
             layer.name: layer for layer in old if isinstance(layer, VisualizeFlowUSD)
         }
-        flowed = any(flow.mode != "none" for flow in flows.values())
+        flowed = any(flow.shown for flow in flows.values())
         for layer in layers:
             if isinstance(layer, VisualizeFlowUSD) and layer.name in flows:
                 layer.adopt(flows[layer.name])
+            elif isinstance(layer, VisualizeImageUSD) and layer.name in images:
+                layer.adopt(images[layer.name])
         flowing = any(
-            layer.mode != "none"
-            for layer in layers
-            if isinstance(layer, VisualizeFlowUSD)
+            layer.shown for layer in layers if isinstance(layer, VisualizeFlowUSD)
         )
         for layer in layers:
             if isinstance(layer, VisualizeUSD) and surfaces:
                 if flowing:
                     # For the surfaces that were not shown before.
-                    layer.set_opacity(self._FLOW_WALL_OPACITY)
+                    layer.see_through(self._FLOW_WALL_OPACITY)
                 layer.adopt(surfaces[0])
         for before in old:
             if isinstance(before, VisualizeUSD):
                 before.retire()
+            elif isinstance(before, VisualizeImageUSD):
+                before.set_visible(False)
             else:
                 before.set_mode("none")
+                before.set_cut_face("")
         self._retired += old
         kept = [layer for layer in self.layers if layer not in old]
         self.set_layers([*layers, *kept])
@@ -763,6 +891,17 @@ class ViewerNewton(ViewerBase):
         else:
             self.viewer.camera.sync_pivot_to_view()
 
+    def _surface_look(
+        self, path: Path, field: str
+    ) -> Optional[tuple[str, tuple[float, float]]]:
+        """Colormap and range of the first surface of a file that shows a field."""
+        for layer in self.layers:
+            if isinstance(layer, VisualizeUSD) and layer.path == path:
+                for name in layer.colored_surfaces():
+                    if layer.look(name).field == field:
+                        return layer.colormap_name(name), layer.display_limits(name)
+        return None
+
     def frame(self) -> None:
         """Advance the clock by the real time since the last call and draw."""
         if not self._headless:
@@ -791,21 +930,28 @@ class ViewerNewton(ViewerBase):
             for replaced in self._replaced:
                 replaced.close()
             self._replaced.clear()
-        # The plane places the seeds of a flow field even when it cuts nothing.
+        # The plane places the seeds and the cut face of a flow field even when it
+        # cuts nothing.
         plane = self.cutting_plane
-        seeding = False
-        for layer in self.layers:
-            if isinstance(layer, VisualizeFlowUSD):
-                layer.set_seed_plane(plane.origin, plane.normal)
-                seeding |= layer.mode != "none" and layer.seeding == layer.SEEDINGS[0]
-        if plane.enabled and not plane.sized:
+        flows = [x for x in self.layers if isinstance(x, VisualizeFlowUSD)]
+        seeding = any(
+            flow.cut_face or (flow.mode != "none" and flow.seeding == flow.SEEDINGS[0])
+            for flow in flows
+        )
+        if (plane.enabled or seeding) and not plane.sized:
             # The plane goes through the center of all meshes: send them
-            # uncut once, so the first is not cut before the others are seen.
-            plane.enabled = False
-            self.draw(self._cut_target)
-            plane.enabled = True
+            # uncut once, so that all are seen before anything uses the plane.
+            enabled, plane.enabled = plane.enabled, False
+            for layer in self.layers:
+                if layer not in flows:
+                    layer.draw(LayerTarget(self._cut_target, layer))
+            plane.enabled = enabled
+        for flow in flows:
+            flow.set_seed_plane(plane.origin, plane.normal)
+            flow.cut_look = self._surface_look(flow.path, flow.cut_face)
         self.draw(self._cut_target)
-        self._cut_target.draw_plane(seeding)
+        covered = any(flow.cut_drawn for flow in flows)
+        self._cut_target.draw_plane(seeding, covered)
         if self.renderer == "rtx":
             self._log_rtx_light()
         self.viewer.end_frame()
@@ -999,7 +1145,10 @@ class ViewerNewton(ViewerBase):
         return [
             layer
             for layer in self.layers
-            if isinstance(layer, (VisualizeUSD, VisualizeFlowUSD, VisualizeArrays))
+            if isinstance(
+                layer,
+                (VisualizeUSD, VisualizeFlowUSD, VisualizeArrays, VisualizeImage),
+            )
         ]
 
     def _panels(self, imgui: Any) -> None:
@@ -1025,7 +1174,8 @@ class ViewerNewton(ViewerBase):
 
         One bar is that of the selected surface or in-memory item if it is
         colored by a value, else of the first that is; one is the speed of
-        the first flow layer that shows its flow.
+        the first flow layer that shows it, and one the field of a cut face
+        that no other bar shows.
         """
         self._probe_on_click(imgui)
         bars: list[tuple[str, str, tuple[float, float]]] = []
@@ -1052,9 +1202,18 @@ class ViewerNewton(ViewerBase):
                 )
             bars.append(bar)
         for layer in self.layers:
-            if isinstance(layer, VisualizeFlowUSD) and layer.mode != "none":
+            if isinstance(layer, VisualizeFlowUSD) and layer.shows_speed:
                 label = layer.fields["speed"][0]
                 bars.append((label, layer.colormap, layer.speed_limits()))
+                break
+        for layer in self.layers:
+            if (
+                isinstance(layer, VisualizeFlowUSD)
+                and layer.cut_face
+                and not layer.cuts_velocity
+                and layer.cut_look is None
+            ):
+                bars.append((layer.cut_face, layer.cut_colormap(), layer.cut_limits()))
                 break
         for layer in self.layers:
             legend = layer.scalar_bar()
@@ -1128,25 +1287,3 @@ class ViewerNewton(ViewerBase):
         width = min(float(size.x), float(size.y) * aspect)
         height = width / aspect
         return ((size.x - width) / 2.0, (size.y - height) / 2.0, width, height)
-
-
-@contextmanager
-def offscreen(
-    layer: VisualizeBase, size: tuple[int, int], line_width: float
-) -> Iterator[ViewerNewton]:
-    """Open an offscreen viewer of one layer, which keeps its frame.
-
-    Args:
-        layer: Visualizer to draw alone.
-        size: Frame width and height [pixels].
-        line_width: Width [pixels] of drawn lines.
-    """
-    index = layer.index
-    viewer = ViewerNewton(
-        [layer], headless=True, width=size[0], height=size[1], line_width=line_width
-    )
-    layer.set_time(index)
-    try:
-        yield viewer
-    finally:
-        viewer.close()

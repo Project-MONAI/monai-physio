@@ -33,11 +33,8 @@ boundary conditions and units belong to no solver.
   :class:`WarpFlowNS` and the wall with IQN-ILS acceleration.
 * :class:`WarpFluidStructureLB` - the same coupling of :class:`WarpFlowLB`
   and the wall, loaded by the blood pressure on the moved lumen surface.
-* :class:`~monai_physio.view.VisualizeFlowFieldsNS`,
-  :class:`~monai_physio.view.VisualizeFlowFieldsLB` and
-  :class:`~monai_physio.view.VisualizeFlowFields1DNS` - Newton-rendered
-  screenshots, movies and interactive views of saved flow fields, in
-  :doc:`view`.
+* :class:`~monai_physio.view.RecordUSD` - screenshots and movies of the USD file of
+  a flow simulation, in :doc:`view`.
 
 The aorta classes of the optional ``monai_physio.aorta`` subpackage apply
 these models to an aorta labelmap. They need the ``[aorta]`` extra
@@ -84,22 +81,31 @@ imported from the subpackage, not from ``monai_physio``::
   surface for the wall to move into (Tutorial 23).
 * :class:`~monai_physio.aorta.AortaWorkflowSimulateFlowFSIBase` - the wall,
   its compliance and the wall summary the two moving-wall workflows share.
-* :class:`~monai_physio.aorta.AortaVisualizeFlow` - the pressure and flow
-  plot, series, run record and summary files of any workflow result, and
-  :class:`~monai_physio.aorta.AortaVisualizeFlowNS` the 1D centerline files
-  and the 3D fields :class:`~monai_physio.view.VisualizeFlowFieldsNS` reads. Its
-  :meth:`~monai_physio.aorta.AortaVisualizeFlowNS.save_flow_usd` writes the 3D
-  velocity and pressure as one OpenUSD file, which ``monai-physio-view`` shows
-  as streamlines, arrows or particles (:doc:`../viewing_usd`).
-  :class:`~monai_physio.aorta.AortaVisualizeFlowLB` writes the lattice fields
-  :class:`~monai_physio.view.VisualizeFlowFieldsLB` reads. The workflows
-  write no files.
+* :class:`~monai_physio.aorta.AortaProcessFlowUSD` - what a simulation started
+  from, in its USD file: the aorta with its regions and materials, the inflow, the
+  outlets and the settings. It reads them back to run the simulation again
+  (:meth:`~monai_physio.aorta.AortaProcessFlowUSD.load_run`) and writes a case file
+  that several runs share (:meth:`~monai_physio.aorta.AortaProcessFlowUSD.save_case`).
+* :class:`~monai_physio.aorta.AortaVisualizeFlow` - the files of a workflow
+  result: the pressure and flow plot, the series, run record and summary
+  (:meth:`~monai_physio.aorta.AortaVisualizeFlow.save_series`), and one OpenUSD
+  file with the fields of the last beat, the lumen surface and how they are first
+  shown (:meth:`~monai_physio.aorta.AortaVisualizeFlow.save_flow_usd`), which
+  ``monai-physio-view`` opens (:doc:`../viewing_usd`). The workflows write no
+  files.
+* :class:`~monai_physio.aorta.AortaVisualizeFlowNS` - the same for the
+  Navier-Stokes results, and
+  :meth:`~monai_physio.aorta.AortaVisualizeFlowNS.save_flow_usd_1d`, which
+  writes the 1D result as a colored centerline inside the lumen surface.
+* :class:`~monai_physio.aorta.AortaVisualizeFlowLB` - the same for the
+  lattice-Boltzmann results.
 
 Each workflow's ``process`` returns a dict with ``"geometry"``,
 ``"flow_parameters"``, ``"series"`` (one value per time sample, including
 ``"times_s"``, ``"inlet_flow_m3_s"``, ``"root_pressure_pa"`` and the outlet
-name -> array dicts ``"outlet_flow_m3_s"`` and ``"outlet_pressure_pa"``) and
-``"summary"``. The 1D result adds ``"sections"``, the arrays along the
+name -> array dicts ``"outlet_flow_m3_s"`` and ``"outlet_pressure_pa"``),
+``"summary"``, ``"inflow"`` (the inflow it was given), ``"outlets"`` (outlet name ->
+the model it starts from), ``"workflow"`` (the name of its class) and ``"settings"``. The 1D result adds ``"sections"``, the arrays along the
 centerline; the 3D and FSI results add ``"mesh"`` (the
 :meth:`~monai_physio.aorta.AortaProcessGeometry.rigid_mesh` or
 :meth:`~monai_physio.aorta.AortaProcessGeometry.fsi_mesh` keys), ``"frames"`` (the last beat's
@@ -186,6 +192,9 @@ Requires the ``[aorta]`` extra (``monai-physio[aorta]``).
    :members:
 
 .. autoclass:: AortaWorkflowSimulateFlowFSILB
+   :members:
+
+.. autoclass:: AortaProcessFlowUSD
    :members:
 
 .. autoclass:: AortaVisualizeFlow

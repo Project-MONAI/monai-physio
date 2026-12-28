@@ -53,7 +53,8 @@ Typical usage::
         inflow_interval_s=interval_s,
     )
     visualize = AortaVisualizeFlowNS()
-    visualize.save_results_3d(result, "./out")
+    visualize.save_series(result, "./out")
+    visualize.save_flow_usd(result, "./out/aorta_flow.usd")
     visualize.save_plots(result, "./out")
 """
 

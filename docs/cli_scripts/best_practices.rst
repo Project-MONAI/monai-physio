@@ -307,7 +307,8 @@ If you encounter issues not covered here:
 1. Check :doc:`../troubleshooting` for detailed problem-solving
 2. Review script-specific documentation
 3. Consult :doc:`../faq` for common questions
-4. Check GitHub issues for similar problems
+4. Check `GitHub issues <https://github.com/Project-MONAI/monai-physio/issues/views/MDQ6VmlldzQ2MDQ2>`_
+   for similar problems
 5. Open new GitHub issue with:
    
    * MONAI Physio version

@@ -106,8 +106,8 @@ Optional extras
   ``monai_physio.view.viewer_newton.ViewerNewton`` (``newton``, ``pyglet``,
   ``imgui-bundle``), for a quick look at time-sampled USD with OpenGL
   (``monai-physio-view``)
-  and the screenshots, movies and windows of the blood-flow visualizers
-  (Tutorials 19-21).
+  and the screenshots and movies of USD files with
+  :class:`~monai_physio.view.RecordUSD` (Tutorials 19-23).
   ``import monai_physio`` does not import ``monai_physio.view``. See
   :doc:`viewing_usd`. Install with ``pip install "monai-physio[view]"``.
 * ``[view-rtx]`` - adds the ray-traced renderer of
@@ -327,7 +327,7 @@ Getting Help
 If you encounter issues:
 
 1. Check the :doc:`troubleshooting` guide
-2. Search `GitHub Issues <https://github.com/Project-MONAI/monai-physio/issues>`_
+2. Search `GitHub Issues <https://github.com/Project-MONAI/monai-physio/issues/views/MDQ6VmlldzQ2MDQ2>`_
 3. Open a new issue with:
 
    * Python version

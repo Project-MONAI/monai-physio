@@ -62,6 +62,9 @@ Data Required
 Requires the ``[aorta]`` extra (``monai-physio[aorta]``).  The label ids,
 patient inputs and run settings come from ``parameters_chest_3d_ct.py``.
 
+  * ``data/Chest-CT/Chest-CT.mha`` - the chest CT of Tutorial 13, which the USD
+    file shows behind the aorta
+
 Under ``output/tutorial_13_combine_heart_and_lung_motion_chest_3d_ct/``:
 
   * ``chest_ct_merged_labelmap.mha`` - the aorta and its branches
@@ -78,9 +81,11 @@ Outputs
 -------
 Under ``output/tutorial_19_simulate_aorta_flow_1d_ns_chest_3d_ct/``:
 
-  * ``centerline.vtp``     - centerline with last-beat pressure and velocity
-  * ``lumen_surface.vtp``  - the lumen surface tagged by port
-  * ``fields.npz``         - every time x section field
+  * ``aorta_flow.usd``     - the last beat's pressure, velocity and flow along
+    the centerline and on the lumen surface, with the chest CT, for
+    ``monai-physio-view``
+  * ``steps.npz``          - every time x section field, and the root and outlet
+    series
   * ``summary.json``       - last-beat pressures, flows and velocities
   * ``inflow.json``        - LV volume per frame and the derived inflow
   * ``pressure_flow.png``  - root and distal pressure and the outlet flows
@@ -88,6 +93,13 @@ Under ``output/tutorial_19_simulate_aorta_flow_1d_ns_chest_3d_ct/``:
   * ``velocity_last_beat.mp4`` - the last beat's section-mean velocity along
     the centerline, with the inflow curve (``save_movie``; skipped with a
     warning when imageio-ffmpeg is not installed)
+
+To explore the fields interactively, open the USD file and choose the field
+that colors the centerline::
+
+  monai-physio-view OUTPUT_DIR/aorta_flow.usd
+
+This needs ``pip install monai-physio[view]``.
 """
 
 from __future__ import annotations
@@ -106,7 +118,7 @@ from monai_physio.aorta import (
     AortaVisualizeFlowNS,
     AortaWorkflowSimulateFlow1DNS,
 )
-from monai_physio.view import VisualizeFlowFields1DNS
+from monai_physio.view import RecordUSD
 
 if __name__ == "__main__":
     log_level = logging.INFO
@@ -140,6 +152,11 @@ if __name__ == "__main__":
         )
         save_movie = False
 
+    if not CHEST_3D_CT.chest_ct_file(test_mode).exists():
+        raise FileNotFoundError(
+            f"Chest CT not found: {CHEST_3D_CT.chest_ct_file(test_mode)}\n"
+            "Run: monai-physio-download-data Chest-CT --directory data/Chest-CT"
+        )
     if not labelmap_file.exists() or not frame_files:
         raise FileNotFoundError(
             f"Tutorial 13 output not found in {tutorial_13_dir}\n"
@@ -196,7 +213,21 @@ if __name__ == "__main__":
     )
     # The workflow writes no files; the visualize class writes its result.
     visualize = AortaVisualizeFlowNS(log_level=log_level)
-    saved = visualize.save_results_1d(result, str(output_dir))
+    saved = visualize.save_series(result, str(output_dir))
+    # The aorta and the CT are in the file, or in a case that the flow tutorials
+    # share when CHEST_3D_CT.share_case says so.
+    case_file = CHEST_3D_CT.flow_case_file(result, test_mode)
+    saved["flow_usd"] = visualize.save_flow_usd_1d(
+        result,
+        str(output_dir / "aorta_flow.usd"),
+        frame_interval_s=CHEST_3D_CT.frame_interval_s,
+        case_usd_file=case_file,
+    )
+    if case_file is None:
+        # The coronal slice of the CT just behind the lumen.
+        CHEST_3D_CT.add_chest_ct(
+            saved["flow_usd"], result["geometry"]["surface"].bounds[3], test_mode
+        )
     plot_file = visualize.save_plots(result, str(output_dir))
     with open(output_dir / "inflow.json", "w", encoding="utf-8") as file:
         json.dump(
@@ -228,21 +259,17 @@ if __name__ == "__main__":
     )
 
     # ---- Last-beat movie ---------------------------------------------------
-    # One frame per saved-frame interval of Tutorials 20 and 21, in their view.
+    # The camera of Tutorials 20-23, with the centerline as thick as the lumen.
     if save_movie:
-        viewer = VisualizeFlowFields1DNS(
-            output_dir,
+        with RecordUSD(
+            saved["flow_usd"],
             caption=(
                 "Rigid wall; 1D section means; RCR outlets\n"
                 "Demonstration: not validated physiology"
             ),
-        )
-        beat_s = 60.0 / flow_parameters.heart_rate_bpm
-        movie = viewer.record_movie(
-            output_dir / "velocity_last_beat.mp4",
-            start_s=float(viewer.times[-1]) - beat_s,
-            frame_interval_s=CHEST_3D_CT.frame_interval_s,
-        )
+        ) as record:
+            record.set_camera(azimuth=30, elevation=25)
+            movie = record.record_movie(output_dir / "velocity_last_beat.mp4")
         logger.log_info("Movie: %s", movie)
 
     # Testing: the prepared lumen and the pressure and flow curves.

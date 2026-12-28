@@ -167,10 +167,6 @@ class ConversionSettings:
     frames_per_second: float = 24.0
     use_time_samples: bool = True
 
-    # Array prefixes
-    point_array_prefix: str = "vtk_point_"
-    cell_array_prefix: str = "vtk_cell_"
-
     def __post_init__(self) -> None:
         """Validate that at most one of the split options is enabled."""
         if self.separate_objects_by_cell_type and self.separate_objects_by_connectivity:

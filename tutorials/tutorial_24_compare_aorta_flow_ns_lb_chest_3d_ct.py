@@ -91,6 +91,7 @@ import matplotlib
 import numpy as np
 from matplotlib.figure import Figure
 from parameters_chest_3d_ct import CHEST_3D_CT
+from pxr import Usd, UsdGeom
 from scipy.spatial import cKDTree
 
 from monai_physio import MONAIPhysioBase, ProcessFlowBoundaries, ProcessTests
@@ -99,6 +100,13 @@ from monai_physio.aorta import (
     AortaProcessGeometry,
     AortaVisualizeFlow,
     AortaWorkflowSimulateFlow3DLB,
+)
+from monai_physio.convert_vtk_to_usd import lps_points_to_usd
+from monai_physio.usd_schema import (
+    FIELD_PREFIX,
+    attribute_name,
+    read_attributes,
+    read_regions,
 )
 
 MMHG = ProcessFlowBoundaries.MMHG_PA
@@ -150,51 +158,48 @@ def last_beat(times_s: np.ndarray, beat_s: float) -> np.ndarray:
 def load_model(directory: Path) -> dict[str, Any]:
     """Read a 3D flow tutorial's results and its fields at peak inflow.
 
-    NS fields are at the mesh points (pressure) and the P2 nodes (velocity),
-    LB fields at the fluid lattice nodes; the moving wall's displacement is
-    at the lumen's wall vertices.  Positions are those of the imaged lumen.
+    The fields come from its ``aorta_flow.usd``, whose clock starts at the first
+    saved frame of the simulation: the pressure and speed at the vertices of the
+    NS mesh or at the LB lattice nodes, where they are at that time, and the
+    displacement of the moving wall at its points in the imaged lumen.
+    Positions and vectors are in the axes of the USD file, in metres.
     """
     with open(directory / "summary.json", encoding="utf-8") as file:
         summary = json.load(file)
     with open(directory / "run.json", encoding="utf-8") as file:
         run = json.load(file)
-    with np.load(directory / "time.npz") as clock:
-        peak = int(np.argmax(clock["frame_inlet_flow_m3_s"]))
-        peak_s = float(clock["frame_times_s"][peak])
-    pressure = np.asarray(np.load(directory / "pressure_pa.npy", mmap_mode="r")[peak])
-    velocity = np.asarray(np.load(directory / "velocity_m_s.npy", mmap_mode="r")[peak])
-    if (directory / "mesh.npz").is_file():
-        with np.load(directory / "mesh.npz") as mesh:
-            points = mesh["points_m"]
-            nodes = np.r_[points, points[mesh["edges"]].mean(axis=1)]
-            wall_faces = mesh["boundary_faces"][mesh["boundary_regions"] == 0]
-        moved = directory / "displacement_m.npy"
-        pressure_points, velocity_points = points, nodes
-    else:
-        with np.load(directory / "lattice.npz") as lattice:
-            nodes = lattice["origin_m"] + lattice["spacing_m"] * lattice["nodes"]
-            points = lattice["surface_points_m"]
-            wall_faces = lattice["surface_faces"][lattice["surface_regions"] == 0]
-        fluid = np.ones(len(nodes), dtype=bool)
-        if (directory / "fluid_nodes.npy").is_file():
-            fluid = np.load(directory / "fluid_nodes.npy", mmap_mode="r")[peak]
-        pressure_points = velocity_points = nodes[fluid]
-        pressure, velocity = pressure[fluid], velocity[fluid]
-        moved = directory / "wall_displacement_m.npy"
+    stage = Usd.Stage.Open(str(directory / "aorta_flow.usd"))
+    simulation = stage.GetPrimAtPath("/World/aorta_flow")
+    root = stage.GetPrimAtPath("/World/aorta_flow/Conditions/root")
+    inflow = root.GetAttribute(attribute_name("PhysioConditionAPI", "flow_m3_s"))
+    peak = max(inflow.GetTimeSamples(), key=inflow.Get)
+    start_s = read_attributes(simulation, "PhysioSimulationAPI")["start_time_s"]
+
+    def at_peak(prim: str, field: str) -> np.ndarray:
+        primvars = UsdGeom.PrimvarsAPI(stage.GetPrimAtPath(f"/World/aorta_flow/{prim}"))
+        return np.asarray(primvars.GetPrimvar(f"{FIELD_PREFIX}{field}").Get(peak))
+
+    def points(prim: str) -> np.ndarray:
+        mesh = UsdGeom.PointBased(stage.GetPrimAtPath(f"/World/aorta_flow/{prim}"))
+        return np.asarray(mesh.GetPointsAttr().Get(peak))
+
     model: dict[str, Any] = {
         "summary": summary,
         "run": run,
         "series": AortaVisualizeFlow.load_series(str(directory / "steps.npz")),
-        "peak_s": peak_s,
-        "pressure": (pressure_points, pressure),
-        "speed": (velocity_points, np.linalg.norm(velocity, axis=1)),
+        "peak_s": start_s + peak / stage.GetTimeCodesPerSecond(),
+        "pressure": (points("Mesh"), at_peak("Mesh", "pressure_pa")),
+        "speed": (
+            points("Mesh"),
+            np.linalg.norm(at_peak("Mesh", "velocity_m_s"), axis=1),
+        ),
     }
-    if moved.is_file():
-        vertices = np.unique(wall_faces)
-        model["wall"] = (
-            points[vertices],
-            np.asarray(np.load(moved, mmap_mode="r")[peak])[vertices],
-        )
+    lumen = UsdGeom.Mesh(stage.GetPrimAtPath("/World/aorta_flow/Lumen"))
+    if UsdGeom.PrimvarsAPI(lumen).HasPrimvar(f"{FIELD_PREFIX}displacement_m"):
+        faces = np.asarray(lumen.GetFaceVertexIndicesAttr().Get(peak)).reshape(-1, 3)
+        vertices = np.unique(faces[read_regions(lumen)["wall"]])
+        moved = at_peak("Lumen", "displacement_m")
+        model["wall"] = ((points("Lumen") - moved)[vertices], moved[vertices])
     return model
 
 
@@ -345,7 +350,7 @@ if __name__ == "__main__":
     missing = [
         name
         for name in TUTORIALS.values()
-        if not (root / name / "summary.json").is_file()
+        if not (root / name / "aorta_flow.usd").is_file()
     ]
     if missing or not labelmap_file.exists():
         raise FileNotFoundError(
@@ -361,14 +366,14 @@ if __name__ == "__main__":
         logger.log_warning("The runs used different GPUs: %s", devices)
 
     # ---- Agreement ---------------------------------------------------------
-    # The centerline of the prepared aorta, in metres.
+    # The centerline of the prepared aorta, in the frame of the USD files.
     geometry = AortaProcessGeometry(log_level=log_level).prepare(
         itk.imread(str(labelmap_file)),
         aorta_label_ids=CHEST_3D_CT.aorta_label_ids(taxonomy),
         branch_label_ids=CHEST_3D_CT.branch_label_ids(taxonomy),
     )
     centerline = geometry["centerline"]
-    centerline_m = np.asarray(centerline.points) * 1e-3
+    centerline_m = np.asarray(lps_points_to_usd(np.asarray(centerline.points)))
     arc_mm = np.asarray(centerline.point_data["arc_length_mm"])
     profiles = {
         model: {
@@ -561,6 +566,7 @@ if __name__ == "__main__":
             speed_axis.plot(arc_mm, profile["speed_m_s"], label=label, **style)
         pressure_axis.set_ylabel("Pressure (mmHg)")
         speed_axis.set_ylabel("Speed (m/s)")
+        speed_axis.set_ylim(bottom=0.0)
         speed_axis.set_xlabel("Centerline arc length from the root (mm)")
         pressure_axis.legend(fontsize="small", loc="upper right")
         figure.suptitle("Peak inflow along the centerline")

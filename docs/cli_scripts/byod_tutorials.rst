@@ -219,7 +219,7 @@ supports ``--fps`` to control playback rate. For scalar colormaps, combine
        --output stress_animation.usd \
        --fps 30 \
        --appearance colormap \
-       --primvar vtk_point_stress_c0 \
+       --primvar physio:stress_c0 \
        --cmap viridis \
        --intensity-range 0 500
 
@@ -234,7 +234,7 @@ supports ``--fps`` to control playback rate. For scalar colormaps, combine
    workflow = mphysio.WorkflowConvertVTKToUSD()
    workflow.set_frames_per_second(30)
    workflow.set_appearance("colormap")
-   workflow.set_colormap_primvar("vtk_point_stress_c0")
+   workflow.set_colormap_primvar("physio:stress_c0")
    workflow.set_colormap_name("viridis")
    workflow.set_colormap_intensity_range((0, 500))
    workflow.process(

@@ -14,6 +14,7 @@ from monai_physio.view.process_cutting_plane import ProcessCuttingPlane
 from monai_physio.view.viewer_base import ViewerBase
 from monai_physio.view.visualize_arrays import VisualizeArrays
 from monai_physio.view.visualize_flow_usd import VisualizeFlowUSD
+from monai_physio.view.visualize_image import VisualizeImage
 from monai_physio.view.visualize_usd import VisualizeUSD
 from tests.test_view_visualize_flow_usd import write_flow_stage
 
@@ -491,7 +492,7 @@ def test_the_tree_lists_the_flow_field_of_a_file_under_it_and_selects_one_row(
     ViewerPanels(imgui).scene([layer, flow], (1, None))
     assert imgui.rows[-1] == (f"{name} (flow)", True)
     assert [selected for _, selected in imgui.rows].count(True) == 1
-    assert _widgets(imgui) == ["show"]
+    assert _widgets(imgui) == ["show", "colored by"]
 
 
 def test_the_checkbox_of_a_flow_field_shows_and_hides_it(tmp_path: Path) -> None:
@@ -505,12 +506,12 @@ def test_the_checkbox_of_a_flow_field_shows_and_hides_it(tmp_path: Path) -> None
 def test_a_selected_flow_field_offers_the_parameters_of_the_shown_mode(
     tmp_path: Path,
 ) -> None:
-    """Only the mode is offered while nothing is shown; then its parameters."""
+    """Only the mode and the cut face are offered while nothing is shown."""
     flow = VisualizeFlowUSD(write_flow_stage(tmp_path / "flow.usda"))
     flow.set_mode("none")
     imgui = _Imgui()
     _flow(imgui, flow)
-    assert _widgets(imgui) == ["show"]
+    assert _widgets(imgui) == ["show", "colored by"]
     imgui = _Imgui(show="streamlines", lines=40, colormap="gray")
     _flow(imgui, flow)
     assert _widgets(imgui) == [
@@ -518,6 +519,7 @@ def test_a_selected_flow_field_offers_the_parameters_of_the_shown_mode(
         "seeds",
         "lines",
         "length (mm)",
+        "colored by",
         "colormap",
         "max speed (m/s)",
     ]
@@ -529,8 +531,8 @@ def test_a_selected_flow_field_offers_the_parameters_of_the_shown_mode(
     imgui = _Imgui(show="arrows", seeds="cutting plane")
     _flow(imgui, flow)
     assert _widgets(imgui)[2:4] == ["arrows", "length (mm per m/s)"]
-    # The parameters and the coloring are two boxes, both closed again.
-    assert imgui.headings == ["Flow", "Color"] and imgui.children == 0
+    # Each group of controls is a box, and all are closed again.
+    assert imgui.headings == ["Flow", "Cut face", "Color"] and imgui.children == 0
     assert flow.seeding == "cutting plane"
     scale = {"length (mm per m/s)": 20.0, "max speed (m/s)": 3.0}
     _flow(_Imgui(**scale), flow)
@@ -542,6 +544,18 @@ def test_a_selected_flow_field_offers_the_parameters_of_the_shown_mode(
     _flow(imgui, flow)
     assert _widgets(imgui)[2:6] == ["particles", "step (ms)", "trail", "size (mm)"]
     assert (flow.particle_count, flow.trail_length) == (700, 0)
+
+
+def test_the_cut_face_box_chooses_the_field_of_the_section(tmp_path: Path) -> None:
+    """A section of the speed offers the colors of the flow without a mode."""
+    flow = VisualizeFlowUSD(write_flow_stage(tmp_path / "flow.usda"))
+    flow.set_mode("none")
+    imgui = _Imgui(**{"colored by": "velocity_m_s"})
+    _flow(imgui, flow)
+    assert flow.cut_face == "velocity_m_s"
+    assert _widgets(imgui)[2:] == ["colormap", "max speed (m/s)"]
+    _flow(_Imgui(**{"colored by": "none"}), flow)
+    assert flow.cut_face == "" and not flow.shown
 
 
 def test_a_second_scalar_bar_is_drawn_to_the_left_of_the_first() -> None:
@@ -625,7 +639,7 @@ def test_the_about_panel_names_the_viewer_its_developer_and_links_to_the_project
     assert (ViewerPanels.APP_NAME, ViewerPanels.CREDIT) == tuple(imgui.texts)
     assert imgui.links == list(ViewerPanels.LINKS)
     urls = [url for _, url in ViewerPanels.LINKS]
-    assert any(url.endswith("/issues") for url in urls)
+    assert any("/issues/views/" in url for url in urls)
     assert any(url.endswith("/discussions") for url in urls)
     assert "https://project-monai.github.io/monai-physio/" in urls
 
@@ -692,3 +706,40 @@ def test_the_time_slider_dragged_to_its_end_shows_the_last_frame(
     finally:
         imgui.destroy_context(context)
     assert viewer.time_s == viewer.end_s == 19 / rate
+
+
+def test_an_image_is_listed_under_its_file_and_its_slices_and_window_are_set(
+    layer: VisualizeUSD,
+) -> None:
+    voxels = np.arange(60, dtype=np.int16).reshape(3, 4, 5)
+    ct = VisualizeImage([voxels], np.eye(4), name="chest CT", path=layer.path)
+    sent = VisualizeImage([voxels], np.eye(4), name="MR")
+    layers: list[Any] = [layer, ct, sent]
+
+    imgui = _Imgui(clicked="image")
+    assert ViewerPanels(imgui).scene(layers, (0, None))[0] in (1, 2)
+    names = [row for row, _ in imgui.rows]
+    assert names[0] == layer.path.name
+    assert names[-2:] == ["chest CT (image)", "MR (image)"]
+    # The file's row closes after its own image, before the other one.
+    assert imgui.pops == 1
+
+    imgui = _Imgui(**{"axial": True, "axial (mm)": 1.2, "center": 10.0, "width": 4.0})
+    ViewerPanels(imgui).scene(layers, (1, None))
+    assert imgui.rows[-2:] == [("chest CT (image)", True), ("MR (image)", False)]
+    assert imgui.headings == ["Slices", "Window"]
+    assert ct.planes["axial"].visible and ct.planes["axial"].position_mm == 1.0
+    assert (ct.window_center, ct.window_width) == (10.0, 4.0)
+    # A hidden slice offers no position.
+    assert _widgets(imgui) == [
+        *("axial", "axial (mm)", "coronal", "coronal (mm)", "sagittal"),
+        *("center", "width"),
+    ]
+
+    # A width of zero shows nothing, so the last window stays.
+    ViewerPanels(_Imgui(width=0.0)).scene(layers, (1, None))
+    assert ct.window_width == 4.0
+    ViewerPanels(_Imgui(**{"reset window": True})).scene(layers, (1, None))
+    assert (ct.window_center, ct.window_width) == ct.default_window
+    ViewerPanels(_Imgui(**{"##visible": False})).scene([sent], (0, None))
+    assert not sent.visible

@@ -8,8 +8,8 @@ blood flow. It reuses the flow model of ``../BloodFlow-3D-Rigid-Warp``
 demonstration, not validated physiology. The solvers are library code:
 ``WarpFlowNS``, ``Windkessel`` and ``ProcessFlowBoundaries.inlet_flow``
 (flow), ``WarpHyperelasticWall`` and ``WarpFluidStructureNS`` (wall and
-coupling) and ``VisualizeFlowFieldsNS`` (viewer) in ``src/monai_physio``
-(``monai_physio.view`` for the viewer).
+coupling), ``AortaVisualizeFlowNS`` (USD file) and ``RecordUSD`` (pictures and
+movies) in ``src/monai_physio``.
 
 What it models
 --------------
@@ -132,12 +132,15 @@ The first line writes the inlet waveform::
 
 ``prepare.py`` writes ``output/prepared`` and ``run.py`` writes
 ``output/fsi`` in this folder (``run.json`` summarizing beat 2, per-step
-``steps.npz`` and the saved fields); ``run.py --steps N`` runs a short smoke
+``steps.npz``, the saved fields, and beat 2 as ``aorta_flow.usd``);
+``run.py --steps N`` runs a short smoke
 test and ``--output`` and ``--precision`` run other cases. ``run.py``
-refuses an output folder that is not empty. The viewer opens a Newton window like experiment 2's;
-``--field displacement`` starts on the *Wall displacement* field, and the lumen
-moves at true scale. ``--screenshot PATH`` saves one frame, and this records beat 2 off screen (MP4 output needs
-``imageio-ffmpeg``, part of the ``dev`` extra)::
+refuses an output folder that is not empty. ``view.py`` shows the USD file as in
+experiment 2; ``--field displacement`` starts on the wall displacement, and the
+lumen moves at true scale. ``--screenshot PATH`` saves one frame, and this
+records beat 2 off screen, with the field on a cross-section 10 mm above the root
+and velocity arrows there (MP4 output needs ``imageio-ffmpeg``, part of the
+``dev`` extra)::
 
   python experiments/BloodFlow-3D-FSI-Simpleware-Warp/view.py --field displacement --movie experiments/BloodFlow-3D-FSI-Simpleware-Warp/output/movies/compliant-aorta-wall-displacement.mp4
 
@@ -219,8 +222,7 @@ the wall flux about 0.03 mL/s, 0.02% of peak inflow.
 The wall bulges most in the ascending aorta and the arch, where the lumen is
 widest, and least near the clamped collars. The movie command above shows
 beat 2 with the wall displacement colored from 0 to its largest value in
-the saved frames (0.98 mm), and velocity arrows on a slice 10 mm above the
-root.
+the saved frames (0.98 mm).
 
 The wall is softer than a thin-wall estimate suggests. For E = 1 MPa, a 1.55
 mm wall and a radius near 12 mm, a circular tube would bulge about 0.41-0.44

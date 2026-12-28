@@ -53,12 +53,14 @@ a CUDA GPU::
 
 Without ``--source`` the Tutorial 13 output named in ``config.json`` is used.
 Results go to ``output/prepared`` and ``output/flow`` in this folder
-(``--output`` selects other folders). The viewer opens a PyVista window with
-a time slider to scrub the 3 s; rotate or zoom with the mouse, and
-``--field`` chooses velocity or pressure. ``--screenshot PATH`` saves
-one frame instead, and this records the last beat (5.5 s at 30 fps) with
-color limits fixed over that beat (MP4 output needs ``imageio-ffmpeg``,
-part of the ``dev`` extra)::
+(``--output`` selects other folders). ``run.py`` saves the arrays of the whole
+run and writes the last beat as ``aorta_flow.usd``, which ``view.py`` and
+``monai-physio-view`` show. The viewer opens a window (``pip install monai-physio[view]``) to
+play or scrub the last beat, turn the view and choose what is shown; ``--field``
+and ``--time`` choose what it shows first. ``--screenshot PATH``
+saves one frame instead, and this records the last beat with color limits fixed
+over that beat (MP4 output needs ``imageio-ffmpeg``, part of the ``dev``
+extra)::
 
   python experiments/BloodFlow-1D-Rigid-Warp/view.py --field pressure --movie experiments/BloodFlow-1D-Rigid-Warp/output/movies/aorta-1d-pressure-last-beat.mp4
 

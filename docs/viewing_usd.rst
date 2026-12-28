@@ -2,7 +2,8 @@
 Viewing USD Files
 ==================
 
-Every USD-producing workflow in MONAI Physio - Tutorials 1, 5, 10, 12 and 13,
+Every USD-producing workflow in MONAI Physio - Tutorials 1, 5, 10, 12, 13
+and 19 to 23,
 and the
 ``monai-physio-convert-image-to-usd`` and ``monai-physio-convert-vtk-to-usd``
 commands - writes an OpenUSD scene: anatomy split into per-organ prims, painted
@@ -46,7 +47,8 @@ surface, *Flow* and *Color* for a flow field):
 - *View*: *Reset Camera*, which returns to the camera of the file (one button
   per camera when it has several), and the mouse and key controls;
 - *About*: the name of the viewer, its developer, and links to the source, the documentation, the
-  issue tracker for bugs and the discussions for feature requests.
+  `issues <https://github.com/Project-MONAI/monai-physio/issues/views/MDQ6VmlldzQ2MDQ2>`_
+  for bugs and the discussions for feature requests.
 
 The panel replaces the sidebar of the Newton viewer, whose sections (pause
 rendering, example and rendering options) control a physics simulation and
@@ -109,7 +111,8 @@ The clock, the camera and the cutting plane are kept; a surface keeps its
 visibility, opacity and coloring when the new file has a surface of the same
 name that carries the value, and a flow field of the same name keeps how it
 is drawn. Its particle step and size, arrow length and streamline length follow
-the speeds and the size of the new file unless you changed them. A file with sublayers, references or payloads is copied together
+the speeds and the size of the new file unless you changed them. A file with sublayers, references or payloads, such as a
+run that shares a case file (:doc:`developer/usd_medical_schema`), is copied together
 with the files it refers to; it is shown again when the file itself is
 rewritten, not when only a file it refers to is. A file that cannot be
 read leaves the shown one in the window and is tried again until it can.
@@ -239,8 +242,8 @@ surfaces can show different values; surfaces colored by the same value share
 its range (unless a range is set by hand), so a color means the same on all
 of them. The scalar bar is that of the selected surface, or of the first
 colored one. *color by* lists every numeric per-point and
-per-face primvar of the meshes, by its name without the ``vtk_point_`` or
-``vtk_cell_`` prefix the VTK converter adds, for example the
+per-face primvar of the meshes, by its name without the prefix ``physio:`` that the
+exporters add, for example the
 ``DeformationMagnitude`` that Tutorial 13 writes or the ``stress_VonMises`` the
 converter derives from a stress tensor. A vector primvar is offered as its
 magnitude and, with three components, as ``name x``, ``name y`` and ``name z``.
@@ -346,13 +349,24 @@ Showing a flow field
 A tetrahedral mesh that carries a per-point vector whose name starts with
 ``velocity`` gets a row in the tree of the *Scene* section, named after the
 mesh and marked *(flow)*. Select that row for the controls below; its
-checkbox shows the flow as streamlines, or hides it. Tutorials 20 and 21 write such a
+checkbox shows the flow as streamlines, or hides it. Tutorials 20 to 23 write such a
 file, ``aorta_flow.usd``, with
-:meth:`~monai_physio.aorta.AortaVisualizeFlowNS.save_flow_usd`: the lumen of
+:meth:`~monai_physio.aorta.AortaVisualizeFlow.save_flow_usd`: the lumen of
 the aorta with the blood velocity (``velocity_m_s``, metres per second, in the
 axes of the file) and pressure (``pressure_pa``) at its points for every saved
-frame. The pressure, and the speed, can color the lumen surface through the
-*Scene* section.
+frame, and the lumen surface as a mesh of its own. The *Scene* section can color
+that surface by the pressure and, when the wall moves, by the wall displacement
+(``displacement_m``). The lattice-Boltzmann files (Tutorials 22 and 23) hold the
+lattice voxels that are fluid in every frame, six tetrahedra each, and their
+surface has the pressure of the nearest lattice node.
+
+Tutorial 19 writes its one-dimensional result with
+:meth:`~monai_physio.aorta.AortaVisualizeFlowNS.save_flow_usd_1d`: a curve
+along the centerline of the aorta, as thick as the lumen, with the section-mean
+velocity (``mean_velocity_m_s``), pressure and flow (``flow_m3_s``), inside the
+lumen surface. The viewer draws such linear ``BasisCurves`` as tubes, which
+the *Scene* section colors like any surface. A section mean has no direction
+to trace, so this file has no flow row.
 
 *show* chooses how the velocity of the shown frame is drawn; a file with a
 flow field opens with *particles* (``--flow none`` opens it without a flow):
@@ -376,6 +390,13 @@ it. A plane that does not cross the lumen gives no seeds, and no flow is
 drawn. Everything is colored by speed through *colormap* over the range from
 zero to *max speed*, shown on a second scalar bar; the default maximum is the
 99th percentile of the speeds at the mesh points over all frames.
+
+*Cut face* fills the cross-section of the mesh with the cutting plane and colors it by
+a field of the mesh that is chosen in *colored by*, such as the speed or the
+pressure. It takes the place of the rectangle of the plane, and it can be combined
+with any of the drawings above, for example with arrows seeded on the plane. From
+Python, :meth:`RecordUSD.show_cut <monai_physio.view.RecordUSD.show_cut>` shows it in
+a picture or a movie.
 
 What to know when reading these pictures:
 
@@ -426,6 +447,68 @@ From Python, a flow is one more layer of the viewer::
     flow = VisualizeFlowUSD("aorta_flow.usd")
     flow.set_mode("streamlines")
     ViewerNewton([VisualizeUSD("aorta_flow.usd"), flow], renderer="gl").run()
+
+Showing a medical image
+-----------------------
+
+The viewer draws axial, coronal and sagittal slices of the 3D and 4D medical
+images of a file at their place among the surfaces and flows.
+:class:`~monai_physio.ConvertImageToUSD` adds an image to a file, whole and
+lossless, and says which slices and intensity window are shown first::
+
+    from monai_physio import ConvertImageToUSD
+
+    image = ConvertImageToUSD("chest_ct", ["chest_ct.mha"])
+    image.set_display(
+        planes=("coronal",),
+        positions_mm={"coronal": 12.0},          # LPS
+        window=(40.0, 400.0),                    # center and width
+    )
+    image.add_to_usd("aorta_flow.usd")
+
+Tutorials 19 to 23 add the chest CT to their flow, and Tutorial 1 the phases of
+the heart CT to the model it makes from them. A 3D image is shown at all times. A
+4D image shows the phase at or before the time of the clock, so it plays in step
+with the motion and the flow; before its first phase it shows the last one when the
+file gives the position of each phase in the cycle.
+
+An image can also be shown without a file, with
+:class:`~monai_physio.view.VisualizeImage`::
+
+    import itk
+    from monai_physio.view import VisualizeImage
+    from monai_physio.view.viewer_newton import ViewerNewton
+    from monai_physio.view.visualize_usd import VisualizeUSD
+
+    image = VisualizeImage.from_itk([itk.imread("chest_ct.mha")], name="chest CT")
+    image.set_position("coronal", 12.0)          # mm, LPS
+    image.set_window(40.0, 400.0)                # center and width
+    ViewerNewton([VisualizeUSD("aorta_flow.usd"), image], renderer="gl").run()
+
+A 4D image takes one ITK image and one time [s] per phase.
+
+The *Scene* section lists every image, marked *(image)*, with a checkbox that
+shows or hides it. The selected image offers:
+
+- *Slices*: a checkbox for the *axial*, *coronal* and *sagittal* slice, and the
+  position of each shown one in millimetres (LPS);
+- *Window*: the *center* and *width* of the intensity window, in the values of
+  the image, and *reset window*, which returns to the first window: that of the
+  file, or the 0.5th to 99.5th percentile of the first phase when it gives none.
+
+What to know when reading the slices:
+
+- They follow the axes of the patient. An image stored along those axes is shown
+  voxel by voxel; an obliquely acquired one is resampled with linear
+  interpolation, or from the nearest voxel when it is a labelmap.
+- They are opaque and not lit. The OpenGL renderer shows the exact gray of the
+  window. The ray-traced renderer tone-maps everything it draws; the viewer
+  corrects for that to within 6 of 255 gray levels, and takes a few tenths of a
+  second for a slice it has not shown before.
+- The cutting plane does not cut them.
+- The viewer copies a file when it opens it, so it needs free disk space of the
+  size of the file (about 2 GB for the 21 heart CT phases and model of
+  Tutorial 1).
 
 With ovrtx 0.7, a ray-traced viewer created after an OpenGL viewer in the
 same Python process never returns; create it in a process that has not opened

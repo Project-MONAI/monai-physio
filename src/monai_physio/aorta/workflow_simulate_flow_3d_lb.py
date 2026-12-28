@@ -57,7 +57,8 @@ Typical usage::
         inflow_interval_s=interval_s,
     )
     visualize = AortaVisualizeFlowLB()
-    visualize.save_results_3d(result, "./out")
+    visualize.save_series(result, "./out")
+    visualize.save_flow_usd(result, "./out/aorta_flow.usd")
     visualize.save_plots(result, "./out")
 """
 
@@ -86,13 +87,21 @@ class AortaWorkflowSimulateFlow3DLB(AortaWorkflowSimulateFlow3DBase):
     of the inflow samples; each holds many lattice steps, every one of which
     advances the outlets.  The mesh settings of the base class
     (``set_element_size_mm``, ``set_precision``) do not apply.
-    :meth:`AortaVisualizeFlowLB.save_results_3d` writes the result for
-    :class:`monai_physio.view.VisualizeFlowFieldsLB`.
+    :meth:`AortaVisualizeFlowLB.save_flow_usd` writes the result as an
+    OpenUSD file.
     """
 
     _DEFAULT_DT_S = 0.001
 
     DOMAIN_KEY: ClassVar[str] = "lattice"
+    SETTINGS: ClassVar[tuple[str, ...]] = (
+        "beats",
+        "dt_s",
+        "frame_interval_s",
+        "spacing_mm",
+        "sound_speed_m_s",
+        "smagorinsky",
+    )
     #: The inlet speed rises from the wall over this fraction of the root's
     #: equivalent radius and is flat inside it.
     INLET_BLUNT_FRACTION = 0.2

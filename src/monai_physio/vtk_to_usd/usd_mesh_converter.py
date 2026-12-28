@@ -4,6 +4,8 @@ Handles geometry, normals, colors, primvars, and time-varying attributes.
 """
 
 import logging
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from typing import Optional
 
 import numpy as np
@@ -16,10 +18,15 @@ from .usd_utils import (
     create_primvar,
     lps_normals_to_usd,
     lps_points_to_usd,
+    sanitize_primvar_name,
     triangulate_face,
 )
 
 logger = logging.getLogger(__name__)
+
+#: A field of a mesh: array name, interpolation, and name of the part of a tensor,
+#: which is the array name for an array that is not split.
+_FieldKey = tuple[str, str, str]
 
 
 class UsdMeshConverter:
@@ -81,6 +88,7 @@ class UsdMeshConverter:
         mesh_path: str,
         time_code: Optional[float] = None,
         bind_material: bool = True,
+        primvar_names: Optional[Mapping[_FieldKey, str]] = None,
     ) -> UsdGeom.Mesh:
         """Create a UsdGeomMesh from MeshData.
 
@@ -89,6 +97,8 @@ class UsdMeshConverter:
             mesh_path: USD path for the mesh
             time_code: Optional time code for time-varying data
             bind_material: Whether to create and bind material
+            primvar_names: Primvar name of each field of the series that the mesh
+                is a frame of; when omitted, those of this mesh alone.
 
         Returns:
             UsdGeom.Mesh: Created USD mesh
@@ -192,7 +202,11 @@ class UsdMeshConverter:
         # post-triangulation face count; otherwise USD would drop them on size
         # mismatch.
         if self.settings.preserve_point_arrays or self.settings.preserve_cell_arrays:
-            self._add_generic_arrays(mesh, mesh_data, time_code, triangulation_face_map)
+            if primvar_names is None:
+                primvar_names = self._primvar_names([mesh_data])
+            self._add_generic_arrays(
+                mesh, mesh_data, time_code, primvar_names, triangulation_face_map
+            )
 
         # Bind material (if material_id is provided and material exists in cache)
         if (
@@ -261,114 +275,125 @@ class UsdMeshConverter:
             else:
                 display_opacity_primvar.Set(opacity_array)
 
+    def _preserved_arrays(self, mesh_data: MeshData) -> list[GenericArray]:
+        """Return the arrays of a mesh that the settings keep."""
+        dropped = set()
+        if not self.settings.preserve_cell_arrays:
+            dropped.add("uniform")
+        if not self.settings.preserve_point_arrays:
+            dropped.add("vertex")
+        return [a for a in mesh_data.generic_arrays if a.interpolation not in dropped]
+
+    def _primvar_names(
+        self, mesh_data_sequence: Sequence[MeshData]
+    ) -> dict[_FieldKey, str]:
+        """Name the primvar of each field of a series, the same in every frame.
+
+        A field has the name of its array, or of the part of a tensor. Where two
+        fields share one, per-point fields keep it before per-face ones, and whole
+        arrays before parts. The other gets the suffix ``_face`` if it is per face
+        and shares its name with a per-point field, else ``_2``.
+        """
+        fields = {
+            (array.name, array.interpolation, part)
+            for mesh_data in mesh_data_sequence
+            for array in self._preserved_arrays(mesh_data)
+            for part in self._part_names(array)
+        }
+        ordered = sorted(fields, key=lambda f: (f[1] == "uniform", f[0] != f[2], f))
+        names: dict[_FieldKey, str] = {}
+        for field in ordered:
+            name = sanitize_primvar_name(field[2])
+            if name not in names.values():
+                names[field] = name
+        interpolations = {name: field[1] for field, name in names.items()}
+        for field in ordered:
+            if field not in names:
+                name = sanitize_primvar_name(field[2])
+                suffix = "_2" if interpolations[name] == field[1] else "_face"
+                while name in names.values():
+                    name += suffix
+                names[field] = name
+        return names
+
     def _add_generic_arrays(
         self,
         mesh: UsdGeom.Mesh,
         mesh_data: MeshData,
         time_code: Optional[float],
+        primvar_names: Mapping[_FieldKey, str],
         triangulation_face_map: Optional[np.ndarray] = None,
     ) -> None:
-        """Add generic data arrays as primvars.
+        """Add generic data arrays as primvars named ``physio:<name>``.
 
         Args:
             mesh: USD mesh
             mesh_data: Mesh data containing arrays
             time_code: Optional time code
+            primvar_names: Name of each field, of :meth:`_primvar_names`.
             triangulation_face_map: Optional int32 array mapping each
                 triangulated face back to its source face. When provided,
                 uniform-interpolation arrays sized to the source face count
                 are expanded so they match the triangulated face count.
         """
-        for array in mesh_data.generic_arrays:
-            if triangulation_face_map is not None and array.interpolation == "uniform":
-                data = np.asarray(array.data)
-                if len(data) == triangulation_face_map.shape[0]:
-                    # Already triangle-aligned (e.g. derived primvar that was
-                    # built post-triangulation). Leave it alone.
-                    pass
-                elif (
-                    len(data) > 0
-                    and triangulation_face_map.size > 0
-                    and triangulation_face_map.max() < len(data)
-                ):
-                    expanded_data = data[triangulation_face_map]
-                    array = GenericArray(
-                        name=array.name,
-                        data=expanded_data,
-                        num_components=array.num_components,
-                        data_type=array.data_type,
-                        interpolation=array.interpolation,
-                    )
-            # Avoid authoring large multi-component tensors as flat float[] vertex primvars.
-            # Omniverse/Hydra can be unstable when such primvars have elementSize > 1.
-            # Instead, split into multiple primvars with <= 3 components each.
-            if array.num_components > 4:
+        for array in self._preserved_arrays(mesh_data):
+            data = np.asarray(array.data)
+            # An array that is as long as the triangles, such as a primvar derived
+            # after triangulation, is left alone.
+            if (
+                triangulation_face_map is not None
+                and array.interpolation == "uniform"
+                and len(data) != len(triangulation_face_map)
+                and len(data) > 0
+                and triangulation_face_map.size > 0
+                and triangulation_face_map.max() < len(data)
+            ):
+                array = replace(array, data=data[triangulation_face_map])
+            for part in self._split_tensor(array):
+                name = primvar_names[array.name, array.interpolation, part.name]
                 try:
-                    data = np.asarray(array.data)
-                    # Data should already be normalized to 2D by GenericArray.__post_init__
-                    # (or 1D for scalar arrays with num_components=1, but we're in num_components>4 branch)
-                    if data.ndim != 2 or data.shape[1] != array.num_components:
-                        logger.warning(
-                            "Skipping primvar %s: unexpected shape %s for num_components=%d",
-                            array.name,
-                            data.shape,
-                            array.num_components,
-                        )
-                        continue
-
-                    # Determine prefix based on interpolation
-                    if array.interpolation == "vertex":
-                        prefix = self.settings.point_array_prefix
-                    elif array.interpolation == "uniform":
-                        prefix = self.settings.cell_array_prefix
-                    else:
-                        prefix = ""
-
-                    # Split into chunks of 3 components (last chunk may be 1 or 2)
-                    for chunk_idx, start in enumerate(
-                        range(0, array.num_components, 3)
-                    ):
-                        chunk = data[:, start : start + 3]
-                        if chunk.size == 0:
-                            continue
-                        chunk_name = f"{array.name}_c{chunk_idx}"
-                        chunk_arr = GenericArray(
-                            name=chunk_name,
-                            data=chunk,
-                            num_components=int(chunk.shape[1]),
-                            data_type=array.data_type,
-                            interpolation=array.interpolation,
-                        )
-                        create_primvar(mesh, chunk_arr, prefix, time_code)
-
+                    create_primvar(mesh, replace(part, name=name), time_code)
                 except Exception as e:  # noqa: BLE001 - USD raises assorted errors
-                    logger.warning("Failed to split primvar %s: %s", array.name, e)
-                continue
+                    logger.warning(f"Failed to create primvar for {name}: {e}")
 
-            # Determine prefix based on interpolation
-            if array.interpolation == "vertex":
-                prefix = self.settings.point_array_prefix
-            elif array.interpolation == "uniform":
-                prefix = self.settings.cell_array_prefix
-            else:
-                prefix = ""
+    @staticmethod
+    def _part_names(array: GenericArray) -> list[str]:
+        """Return the names of the arrays that :meth:`_split_tensor` gives."""
+        if array.num_components <= 4:
+            return [array.name]
+        count = (array.num_components + 2) // 3
+        return [f"{array.name}_c{index}" for index in range(count)]
 
-            # Skip if not preserving this type of array
-            if (
-                array.interpolation == "vertex"
-                and not self.settings.preserve_point_arrays
-            ):
-                continue
-            if (
-                array.interpolation == "uniform"
-                and not self.settings.preserve_cell_arrays
-            ):
-                continue
+    @classmethod
+    def _split_tensor(cls, array: GenericArray) -> list[GenericArray]:
+        """Split an array of more than four components into threes.
 
-            try:
-                create_primvar(mesh, array, prefix, time_code)
-            except Exception as e:  # noqa: BLE001 - USD raises assorted errors
-                logger.warning(f"Failed to create primvar for {array.name}: {e}")
+        Omniverse/Hydra can be unstable when large multi-component tensors are
+        flat float[] vertex primvars with elementSize > 1. The parts are named
+        ``<name>_c0``, ``<name>_c1`` and so on; the last may have one or two
+        components.
+        """
+        if array.num_components <= 4:
+            return [array]
+        data = np.asarray(array.data)
+        if data.ndim != 2 or data.shape[1] != array.num_components:
+            logger.warning(
+                "Skipping primvar %s: unexpected shape %s for num_components=%d",
+                array.name,
+                data.shape,
+                array.num_components,
+            )
+            return []
+        parts = [data[:, start : start + 3] for start in range(0, data.shape[1], 3)]
+        return [
+            replace(
+                array,
+                name=name,
+                data=part,
+                num_components=part.shape[1],
+            )
+            for name, part in zip(cls._part_names(array), parts, strict=True)
+        ]
 
     def create_time_varying_mesh(
         self,
@@ -421,8 +446,13 @@ class UsdMeshConverter:
 
         # Create mesh with first time step
         first_mesh_data = mesh_data_sequence[0]
+        primvar_names = self._primvar_names(mesh_data_sequence)
         mesh = self.create_mesh(
-            first_mesh_data, mesh_path, time_codes[0], bind_material=bind_material
+            first_mesh_data,
+            mesh_path,
+            time_codes[0],
+            bind_material=bind_material,
+            primvar_names=primvar_names,
         )
 
         if topology_varies:
@@ -473,6 +503,7 @@ class UsdMeshConverter:
                     mesh,
                     mesh_data,
                     time_code,
+                    primvar_names,
                     topologies[frame_index][2],
                 )
 

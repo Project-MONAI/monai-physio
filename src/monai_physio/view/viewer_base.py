@@ -3,7 +3,8 @@
 :class:`ViewerBase` combines :class:`VisualizeBase` layers on a shared clock
 in seconds. Each layer shows its last frame at or before the clock time, so
 layers with different frame rates, such as saved USD motion and a flow
-simulation, stay in step. Subclasses connect the layers to a renderer.
+simulation, stay in step. A layer of one frame is shown at every time.
+Subclasses connect the layers to a renderer.
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 import numpy as np
+from numpy.typing import NDArray
 
 from ..monai_physio_base import MONAIPhysioBase
 from .visualize_base import Camera, DrawTarget, LayerTarget, VisualizeBase
@@ -40,16 +42,15 @@ class ViewerBase(MONAIPhysioBase):
     def set_layers(self, layers: Sequence[VisualizeBase]) -> None:
         """Draw these layers from now on; the clock keeps its time if it can.
 
-        The clock spans the earliest to the latest frame of the layers, and
-        its time is clipped to that span.
+        The clock spans the earliest to the latest frame of the layers that
+        have more than one, and its time is clipped to that span.
         """
         if not layers:
             raise ValueError("At least one layer is required")
         self.layers = list(layers)
         ended_s = self.end_s
-        self.start_s = min(float(layer.times[0]) for layer in self.layers)
-        self.end_s = max(float(layer.times[-1]) for layer in self.layers)
-        times = np.unique(np.concatenate([layer.times for layer in self.layers]))
+        times = self.frame_times()
+        self.start_s, self.end_s = float(times[0]), float(times[-1])
         #: Seconds the last frame is shown before a loop wraps to the first:
         #: the time between the last two frames.
         self.tail_s = float(times[-1] - times[-2]) if len(times) > 1 else 0.0
@@ -58,6 +59,17 @@ class ViewerBase(MONAIPhysioBase):
         self.set_time(self.time_s)
         if self.end_s == ended_s:
             self._held_s = min(held_s, self.tail_s)
+
+    def frame_times(self) -> NDArray[np.float64]:
+        """Times [s] of the frames of all layers that have more than one.
+
+        A layer of one frame, such as a 3D image, does not set the clock unless
+        no layer has more.
+        """
+        moving = [layer for layer in self.layers if layer.frame_count > 1]
+        return np.unique(
+            np.concatenate([layer.times for layer in moving or self.layers])
+        )
 
     @property
     def cameras(self) -> dict[str, Camera]:
@@ -74,7 +86,9 @@ class ViewerBase(MONAIPhysioBase):
         self._held_s = 0.0
         for layer in self.layers:
             frame = int(np.searchsorted(layer.times, self.time_s + 1e-9, "right")) - 1
-            layer.set_time(max(frame, 0))
+            if frame < 0:
+                frame = layer.frame_count - 1 if layer.cyclic else 0
+            layer.set_time(frame)
 
     def scrub(self, fraction: float) -> None:
         """Move the clock to a fraction (0 to 1) of its span."""
@@ -100,7 +114,7 @@ class ViewerBase(MONAIPhysioBase):
         The frames are those of all layers together; the clock stays within
         its span.
         """
-        times = np.unique(np.concatenate([layer.times for layer in self.layers]))
+        times = self.frame_times()
         shown = int(np.searchsorted(times, self.time_s + 1e-9, "right")) - 1
         self.playing = False
         self.set_time(float(times[np.clip(shown + count, 0, len(times) - 1)]))

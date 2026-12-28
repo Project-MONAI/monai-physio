@@ -7,22 +7,36 @@ volume of its warped labelmaps.  This module holds what they share: the
 segmenter whose label ids the merged labelmap carries, the organ names the
 tutorials select (never the ids, which belong to the segmenter), the paths of
 Tutorial 13's output, the example patient inputs of the flow simulations, the
-reference LV volume curve of test runs and the run settings of each flow
-tutorial.
+reference LV volume curve of test runs, the run settings of each flow tutorial
+and the CT that their USD files show behind the aorta.
 """
 
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any
 
 import itk
 import numpy as np
 from parameters_base import ParametersBase
+from pxr import Usd
 
-from monai_physio import AnatomyTaxonomy, SegmentAnatomyBase, SegmentNVSegmentCTMRI
-from monai_physio.aorta import AortaFlowParameters, AortaProcessFlow
+from monai_physio import (
+    AnatomyTaxonomy,
+    ConvertImageToUSD,
+    SegmentAnatomyBase,
+    SegmentNVSegmentCTMRI,
+)
+from monai_physio.aorta import (
+    AortaFlowParameters,
+    AortaProcessFlow,
+    AortaProcessFlowUSD,
+)
+from monai_physio.usd_schema import write_attributes
 
 
 @dataclass(frozen=True)
@@ -59,6 +73,8 @@ class ParametersChest3DCT(ParametersBase):
         fsi_lb_beats: Heart beats Tutorial 23 simulates.
         fsi_lb_dt_s: Tutorial 23's coupling step and series interval.
         frame_interval_s: Interval of the fields Tutorials 20-23 save.
+        share_case: Whether the USD files of Tutorials 19-23 refer to one case
+            file with the aorta and the chest CT, instead of holding both each.
     """
 
     segmenter_class: type[SegmentAnatomyBase] = SegmentNVSegmentCTMRI
@@ -100,6 +116,7 @@ class ParametersChest3DCT(ParametersBase):
     fsi_lb_beats: int = 3
     fsi_lb_dt_s: float = 0.0025
     frame_interval_s: float = 0.03
+    share_case: bool = False
 
     # ---- Segmentation -------------------------------------------------------
 
@@ -135,6 +152,70 @@ class ParametersChest3DCT(ParametersBase):
             heart_taxonomy.label_id(heart): chest_taxonomy.label_id(chest)
             for heart, chest in self.heart_organ_names.items()
         }
+
+    # ---- Chest CT -----------------------------------------------------------
+
+    def chest_ct_file(self, test_mode: bool) -> Path:
+        """Return the chest CT that Tutorial 13 segments and animates."""
+        return self.data_directory(test_mode) / "Chest-CT" / "Chest-CT.mha"
+
+    def add_chest_ct(self, usd_file: str, coronal_mm: float, test_mode: bool) -> None:
+        """Add the chest CT to the USD file of a flow simulation.
+
+        Args:
+            usd_file: File to add the image to.
+            coronal_mm: LPS y coordinate of the coronal slice shown first.
+            test_mode: Add the downsampled CT of the test data.
+        """
+        image = ConvertImageToUSD("chest_ct", [self.chest_ct_file(test_mode)])
+        image.set_quantity("attenuation", "[hnsf'U]")
+        image.set_dicom_details({"modality": "CT", "body_part_examined": "CHEST"})
+        image.set_display(
+            planes=("coronal",),
+            positions_mm={"coronal": coronal_mm},
+            window=(40.0, 400.0),
+        )
+        image.add_to_usd(usd_file)
+        stage = Usd.Stage.Open(usd_file)
+        write_attributes(
+            stage.GetPrimAtPath(AortaProcessFlowUSD.PART_PATH),
+            "PhysioAnatomyAPI",
+            {"source_image": "/World/Images/chest_ct"},
+        )
+        stage.Save()
+
+    def flow_case_file(self, result: Mapping[str, Any], test_mode: bool) -> str | None:
+        """Return the case file of the flow simulations, if they share one.
+
+        The first tutorial to run writes it, from the aorta that it prepared. The
+        file of a run whose aorta differs, for example on a coarser grid, holds its
+        own.
+
+        Args:
+            result: Result of a flow workflow.
+            test_mode: Use the output directory and the CT of the test data.
+
+        Returns:
+            The path, or ``None`` when :attr:`share_case` is false.
+        """
+        if not self.share_case:
+            return None
+        directory = self.output_directory(test_mode) / "aorta_flow_case_chest_3d_ct"
+        path = directory / "case.usd"
+        if not path.exists():
+            directory.mkdir(parents=True, exist_ok=True)
+            # Only a case that has its CT gets the name that other runs look for. Of
+            # tutorials that write one at the same time, the first gives it.
+            with TemporaryDirectory(dir=directory, ignore_cleanup_errors=True) as own:
+                partial = Path(own) / "case.usd"
+                AortaProcessFlowUSD().save_case(
+                    result["geometry"], result["flow_parameters"], str(partial)
+                )
+                coronal_mm = result["geometry"]["surface"].bounds[3]
+                self.add_chest_ct(str(partial), coronal_mm, test_mode)
+                if not path.exists():
+                    partial.replace(path)
+        return str(path)
 
     # ---- Tutorial 13 output -------------------------------------------------
 

@@ -281,6 +281,7 @@ close every section.
    developer/registration_models
    developer/transform_conventions
    developer/usd_generation
+   developer/usd_medical_schema
    developer/utilities
    developer/ai_assistants
    developer/migration_*

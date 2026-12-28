@@ -1,10 +1,11 @@
 """Files and plots of aortic blood-flow results, for any solver.
 
 :class:`AortaVisualizeFlow` writes what every flow workflow result holds:
-the pressure-and-flow plot of the last two beats and the per-step series,
-run record and summary.  :class:`AortaVisualizeFlowNS` adds the result
-layouts of the Navier-Stokes (NS) workflows.  The workflows themselves write
-no files.
+the pressure-and-flow plot of the last two beats, the per-step series, run
+record and summary, and the 3D fields as one OpenUSD file.
+:class:`AortaVisualizeFlowNS` and :class:`AortaVisualizeFlowLB` add the
+domains of the Navier-Stokes (NS) and lattice-Boltzmann (LB) workflows.  The
+workflows themselves write no files.
 """
 
 from __future__ import annotations
@@ -13,17 +14,87 @@ import json
 import logging
 import os
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, ClassVar, NamedTuple, Optional
 
 import numpy as np
+import pyvista as pv
+from pxr import Gf, Usd, UsdGeom
+from scipy.spatial import cKDTree
 
+from ..convert_vtk_to_usd import (
+    ConversionSettings,
+    ConvertVTKToUSD,
+    DataType,
+    GenericArray,
+    MaterialManager,
+    MeshData,
+    UsdMeshConverter,
+    add_framing_camera,
+)
 from ..monai_physio_base import MONAIPhysioBase
 from ..process_flow_boundaries import ProcessFlowBoundaries
+from ..usd_schema import FIELD_PREFIX, SCHEMA_VERSION, write_attributes
+from .process_flow_usd import AortaProcessFlowUSD
 from .workflow_simulate_flow_base import AortaWorkflowSimulateFlowBase
 
 
+class FlowLumen(NamedTuple):
+    """The lumen surface of a 3D result, as :class:`AortaVisualizeFlow` writes it."""
+
+    #: Points of the imaged lumen, LPS [mm].
+    points_mm: np.ndarray
+    #: (F, 3) corners of the triangles.
+    faces: np.ndarray
+    #: (F,) 0 for the wall, else the region of the port.
+    regions: np.ndarray
+    #: Row of each point in the pressure frames.
+    nodes: np.ndarray
+    #: Frames x points x 3 displacement [m, LPS]; ``None`` for a rigid wall.
+    displacement_m: Optional[np.ndarray]
+
+
 class AortaVisualizeFlow(MONAIPhysioBase):
-    """Write the plots, series and summary of an aorta flow workflow result."""
+    """Write the plots, series, summary and OpenUSD file of an aorta flow result."""
+
+    #: Name of the prim under ``/World`` that holds the flow in a USD file.
+    USD_NAME = "aorta_flow"
+    #: Solver of the results, as named in a USD file.
+    SOLVER: ClassVar[str]
+    #: What the fields of a USD file are; see ``PhysioFieldAPI``.
+    USD_FIELDS: ClassVar[Mapping[str, Mapping[str, str]]] = {
+        "velocity_m_s": {
+            "quantity": "velocity",
+            "unit": "m/s",
+            "rank": "vector",
+            "colormap": "turbo",
+        },
+        "mean_velocity_m_s": {
+            "quantity": "velocity",
+            "unit": "m/s",
+            "rank": "scalar",
+            "colormap": "turbo",
+        },
+        "pressure_pa": {
+            "quantity": "pressure",
+            "unit": "Pa",
+            "rank": "scalar",
+            "colormap": "plasma",
+        },
+        "displacement_m": {
+            "quantity": "displacement",
+            "unit": "m",
+            "rank": "vector",
+            "colormap": "viridis",
+        },
+        "flow_m3_s": {
+            "quantity": "flow_rate",
+            "unit": "m3/s",
+            "rank": "scalar",
+            "colormap": "turbo",
+        },
+    }
+    #: USD color of the lumen surface.
+    LUMEN_COLOR = (0.796, 0.839, 0.886)
 
     def __init__(self, log_level: int | str = logging.INFO) -> None:
         """Initialize AortaVisualizeFlow.
@@ -216,6 +287,283 @@ class AortaVisualizeFlow(MONAIPhysioBase):
             self._save_json(result["run"], paths["run"])
         self._save_json(result["summary"], paths["summary"])
         return paths
+
+    def save_flow_usd(
+        self,
+        result: Mapping[str, Any],
+        output_usd_file: str,
+        case_usd_file: Optional[str] = None,
+    ) -> str:
+        """Write the saved 3D frames as one time-sampled OpenUSD file.
+
+        The file is in the frame of every MONAI Physio USD file (metres, Y up;
+        see :func:`monai_physio.vtk_to_usd.lps_to_usd`), with vectors in its
+        axes. ``/World/aorta`` is the prepared aorta and its materials, and
+        ``/World/aorta_flow`` the run, which holds:
+
+        - ``Mesh`` - a ``UsdGeom.TetMesh`` of the solver's domain, which moves
+          with the wall when the solver's mesh does, with the primvars
+          ``physio:velocity_m_s`` and ``physio:pressure_pa`` at its points, and
+          ``physio:displacement_m`` when they move. Its purpose is ``guide``:
+          viewers do not draw the tetrahedra, and ``monai-physio-view`` shows
+          the flow in them.
+        - ``Lumen`` - the surface of the lumen, which moves with the wall, with
+          ``physio:pressure_pa``, the wall and the ports as regions and, for a
+          moving wall, ``physio:displacement_m`` from the imaged lumen.
+        - ``Conditions`` - the inflow, also over time, and the outlets.
+
+        Time code *i* is frame *i*, and the file plays in real time. The
+        attributes of :mod:`monai_physio.usd_schema` describe the fields, the
+        blood and the wall, the cardiac cycle, the settings of the simulation and
+        the first view: the frame of peak inflow, with the flow shown as
+        particles. :meth:`AortaProcessFlowUSD.load_run` starts a rigid run again
+        from the file.
+
+        Args:
+            result: The result of a 3D or fluid-structure workflow's
+                ``process``, of the solver of this class.
+            output_usd_file: Path of the USD file to write.
+            case_usd_file: A file of :meth:`AortaProcessFlowUSD.save_case` that
+                holds the aorta. The run file then refers to it, and holds only
+                what differs from it. By default the run file holds everything.
+
+        Returns:
+            *output_usd_file*.
+        """
+        frames = result["frames"]
+        points_mm, tetrahedra, nodes = self._flow_tetrahedra(result)
+        times_s = np.asarray(frames["times_s"], dtype=np.float64)
+        cells = np.c_[np.full(len(tetrahedra), 4), tetrahedra].ravel()
+        cell_types = np.full(len(tetrahedra), pv.CellType.TETRA, dtype=np.uint8)
+        grids = []
+        for index in range(len(times_s)):
+            points = points_mm
+            if "displacement_m" in frames:
+                moved_m = np.asarray(frames["displacement_m"][index])
+                points = points_mm + 1e3 * moved_m
+            grid = pv.UnstructuredGrid(cells, cell_types, points)
+            if "displacement_m" in frames:
+                grid.point_data["displacement_m"] = self._to_y_up(moved_m)
+            grid.point_data["velocity_m_s"] = self._to_y_up(
+                np.asarray(frames["velocity_m_s"][index])[nodes]
+            )
+            grid.point_data["pressure_pa"] = np.asarray(frames["pressure_pa"][index])[
+                nodes
+            ].astype(np.float32)
+            grids.append(grid)
+        stage = self._convert_frames(
+            grids, times_s, output_usd_file, output_tet_mesh=True
+        )
+        mesh = stage.GetPrimAtPath(f"/World/{self.USD_NAME}/Mesh")
+        UsdGeom.TetMesh(mesh).CreatePurposeAttr(UsdGeom.Tokens.guide)
+        self._describe_fields(mesh, *grids[0].point_data.keys())
+        write_attributes(
+            mesh,
+            "PhysioFlowDisplayAPI",
+            {"mode": "particles", "seeding": "whole lumen"},
+        )
+        lumen, regions = self._write_lumen(
+            stage, result, self._flow_lumen(result, points_mm, nodes)
+        )
+        self._write_run(
+            stage,
+            result,
+            float(times_s[0]),
+            np.asarray(frames["inlet_flow_m3_s"]),
+            case_usd_file,
+            lumen=lumen,
+            regions=regions,
+        )
+        stage.Save()
+        return output_usd_file
+
+    def _flow_tetrahedra(
+        self, result: Mapping[str, Any]
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Return the domain of a 3D result as tetrahedra.
+
+        Returns:
+            The points in LPS mm, the (T, 4) corners of the tetrahedra, and for
+            each point its row in the velocity and pressure frames.
+        """
+        raise NotImplementedError
+
+    def _flow_lumen(
+        self, result: Mapping[str, Any], points_mm: np.ndarray, nodes: np.ndarray
+    ) -> FlowLumen:
+        """Return the lumen surface of a 3D result.
+
+        Args:
+            result: The result of a workflow's ``process``.
+            points_mm: Points of :meth:`_flow_tetrahedra`.
+            nodes: Row of each of these points in the frames.
+        """
+        raise NotImplementedError
+
+    @staticmethod
+    def _to_y_up(vectors: np.ndarray) -> np.ndarray:
+        """Turn LPS vectors to the axes of the USD file, as its points are."""
+        turned = np.c_[vectors[:, 0], vectors[:, 2], -vectors[:, 1]]
+        return np.asarray(turned, dtype=np.float32)
+
+    def _write_lumen(
+        self, stage: Usd.Stage, result: Mapping[str, Any], lumen: FlowLumen
+    ) -> tuple[UsdGeom.Mesh, np.ndarray]:
+        """Add the lumen surface, which is what a viewer draws.
+
+        Returns:
+            The surface, and the region of each of its triangles.
+        """
+        frames = result["frames"]
+        faces = np.asarray(lumen.faces, dtype=np.int32)
+        names = ["pressure_pa"]
+        if lumen.displacement_m is not None:
+            names.append("displacement_m")
+        meshes = []
+        for index in range(len(frames["times_s"])):
+            points = lumen.points_mm
+            pressure = np.asarray(frames["pressure_pa"][index])[lumen.nodes]
+            arrays = [
+                GenericArray(
+                    "pressure_pa", pressure.astype(np.float32), 1, DataType.FLOAT
+                )
+            ]
+            if lumen.displacement_m is not None:
+                moved_m = np.asarray(lumen.displacement_m[index])
+                points = points + 1e3 * moved_m
+                arrays.append(
+                    GenericArray(
+                        "displacement_m", self._to_y_up(moved_m), 3, DataType.FLOAT
+                    )
+                )
+            meshes.append(
+                MeshData(
+                    points=points,
+                    face_vertex_counts=np.full(len(faces), 3, dtype=np.int32),
+                    face_vertex_indices=faces.ravel(),
+                    generic_arrays=arrays,
+                )
+            )
+        surface = UsdMeshConverter(
+            stage,
+            ConversionSettings(),
+            MaterialManager(stage),
+        ).create_time_varying_mesh(
+            meshes,
+            f"/World/{self.USD_NAME}/Lumen",
+            [float(index) for index in range(len(meshes))],
+            bind_material=False,
+        )
+        self._set_lumen_look(surface, 1.0)
+        self._describe_fields(surface.GetPrim(), *names)
+        # The tetrahedra are not drawn, so the camera is placed anew.
+        add_framing_camera(stage)
+        return surface, np.asarray(lumen.regions, dtype=np.int32)
+
+    def _describe_fields(self, prim: Usd.Prim, *names: str) -> None:
+        """Say what the fields of a prim are, and the range of the scalar ones."""
+        for name in names:
+            values: dict[str, Any] = dict(self.USD_FIELDS[name])
+            primvar = UsdGeom.PrimvarsAPI(prim).GetPrimvar(f"{FIELD_PREFIX}{name}")
+            samples = primvar.GetAttr().GetTimeSamples()
+            if values["rank"] == "scalar" and samples:
+                frames = [np.asarray(primvar.Get(time)) for time in samples]
+                values["display_range"] = Gf.Vec2d(
+                    min(float(frame.min()) for frame in frames),
+                    max(float(frame.max()) for frame in frames),
+                )
+            write_attributes(prim, "PhysioFieldAPI", values, instance=name)
+
+    def _write_run(
+        self,
+        stage: Usd.Stage,
+        result: Mapping[str, Any],
+        start_s: float,
+        inlet_flow_m3_s: np.ndarray,
+        case_usd_file: Optional[str],
+        **surface: Any,
+    ) -> None:
+        """Write the cardiac cycle, the first view and the set-up of the run.
+
+        Args:
+            stage: Stage with one frame per time code.
+            result: The result of a workflow's ``process``.
+            start_s: Simulated time of time code 0.
+            inlet_flow_m3_s: Inflow at each time code.
+            case_usd_file: File that holds the aorta, if not this one.
+            surface: ``lumen`` and ``regions`` of
+                :meth:`AortaProcessFlowUSD.write_setup`.
+        """
+        parameters = result["flow_parameters"]
+        beat_s = 60.0 / parameters.heart_rate_bpm
+        phase = None
+        if "beat_start_s" in result:
+            phase = 100.0 * ((result["beat_start_s"] + start_s) / beat_s % 1.0)
+        world = stage.GetPrimAtPath("/World")
+        write_attributes(
+            world,
+            "PhysioSceneAPI",
+            {
+                "schema_version": SCHEMA_VERSION,
+                "cycle": "cardiac",
+                "cycle_period_s": beat_s,
+                "phase_at_zero_percent": phase,
+                "time_basis": "physical",
+            },
+        )
+        write_attributes(
+            world,
+            "PhysioViewAPI",
+            {
+                "camera": "/World/Camera",
+                "start_time_s": float(np.argmax(inlet_flow_m3_s))
+                / stage.GetTimeCodesPerSecond(),
+            },
+        )
+        setup = AortaProcessFlowUSD(log_level=self.log_level)
+        if case_usd_file is not None:
+            setup.refer_to_case(stage, case_usd_file)
+        setup.write_setup(
+            stage,
+            result,
+            f"/World/{self.USD_NAME}",
+            inlet_flow_m3_s,
+            solver=self.SOLVER,
+            start_s=start_s,
+            **surface,
+        )
+
+    def _convert_frames(
+        self,
+        meshes: list[Any],
+        times_s: np.ndarray,
+        output_usd_file: str,
+        *,
+        output_tet_mesh: bool = False,
+    ) -> Usd.Stage:
+        """Write one mesh per evenly spaced time as a USD file that plays in
+        real time, and return its stage."""
+        interval_s = float(times_s[1] - times_s[0]) if len(times_s) > 1 else 1.0
+        converter = ConvertVTKToUSD(
+            self.USD_NAME,
+            meshes,
+            frames_per_second=1.0 / interval_s,
+            time_codes=[float(index) for index in range(len(meshes))],
+            output_tet_mesh=output_tet_mesh,
+            log_level=self.log_level,
+        )
+        return converter.convert(output_usd_file)
+
+    @staticmethod
+    def _nearest_rows(points: np.ndarray, targets: np.ndarray) -> np.ndarray:
+        """Return for each target the row of the nearest point."""
+        return np.asarray(cKDTree(points).query(targets)[1])
+
+    @classmethod
+    def _set_lumen_look(cls, lumen: UsdGeom.Gprim, opacity: float) -> None:
+        """Give a lumen surface its color and an opacity that shows the inside."""
+        lumen.CreateDisplayColorAttr([cls.LUMEN_COLOR])
+        lumen.CreateDisplayOpacityAttr([opacity])
 
     @staticmethod
     def load_series(path: str) -> dict[str, Any]:

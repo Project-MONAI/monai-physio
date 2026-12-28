@@ -205,7 +205,7 @@ For ICON registration:
 - **KCL Dataset**: [https://zenodo.org/records/4590294](https://zenodo.org/records/4590294)
 - **Greedy Documentation**: [https://greedy.readthedocs.io/](https://greedy.readthedocs.io/)
 - **MONAI Physio Documentation**: See main repository README and API documentation
-- **Issues**: Report bugs or request features on the MONAI Physio GitHub repository
+- **Issues**: Report bugs or request features in the [MONAI Physio issues](https://github.com/Project-MONAI/monai-physio/issues/views/MDQ6VmlldzQ2MDQ2)
 
 ## Troubleshooting
 

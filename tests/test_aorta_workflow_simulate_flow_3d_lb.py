@@ -5,8 +5,8 @@ Requires the ``[aorta]`` extra (``monai-physio[aorta]``).
 
 from __future__ import annotations
 
-import json
 from importlib.util import find_spec
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -21,11 +21,17 @@ from monai_physio.aorta import (
     AortaVisualizeFlowLB,
     AortaWorkflowSimulateFlow3DLB,
 )
-from monai_physio.view import VisualizeFlowFieldsLB
+from monai_physio.view import VisualizeFlowUSD
+from monai_physio.view.process_usd_source import ProcessUSDSource
+from monai_physio.view.visualize_usd import VisualizeUSD
 
 from .test_aorta_process_flow import STROKE_ML, lv_volume_curve
 from .test_aorta_process_geometry import AORTA, BRANCH, arch_labelmap
-from .test_aorta_workflow_simulate_flow_3d_ns import compare_images
+from .test_aorta_workflow_simulate_flow_3d_ns import (
+    check_picture,
+    check_rerun,
+    check_saved_files,
+)
 
 DT_S = 0.01
 FRAME_INTERVAL_S = 0.05
@@ -43,6 +49,40 @@ def inflow_arguments() -> dict[str, Any]:
     """Return the ``process`` inflow arguments of :func:`arch_inflow`."""
     inflow, interval_s = arch_inflow()
     return {"inflow_m3_s": inflow, "inflow_interval_s": interval_s}
+
+
+def check_flow_usd(result: dict[str, Any], path: Path) -> None:
+    """Write a lattice result as USD and check what the viewer makes of it."""
+    AortaVisualizeFlowLB().save_flow_usd(result, str(path))
+    surfaces, flow = ProcessUSDSource(path).layers()
+    assert isinstance(surfaces, VisualizeUSD) and isinstance(flow, VisualizeFlowUSD)
+    frames = result["frames"]
+    assert surfaces.surfaces("pressure_pa") == ["/World/aorta_flow/Lumen"]
+    np.testing.assert_allclose(
+        flow.times, frames["times_s"] - frames["times_s"][0], atol=1e-6
+    )
+    np.testing.assert_allclose(surfaces.times, flow.times)
+    speed = np.linalg.norm(frames["velocity_m_s"], axis=2)
+    assert 0.5 * speed.max() < flow.speed_limits()[1] <= speed.max()
+    # Drawing needs the renderer of the view extra.
+    if find_spec("newton") is None:
+        return
+    from monai_physio.view.viewer_newton import ViewerNewton
+
+    viewer = ViewerNewton([surfaces, flow], headless=True, width=320, height=240)
+    viewer.set_time(float(flow.times[int(np.argmax(frames["inlet_flow_m3_s"]))]))
+    images = []
+    for visible, mode in ((False, "none"), (True, "none"), (True, "streamlines")):
+        surfaces.set_visible(visible)
+        surfaces.set_opacity(0.3)
+        flow.set_mode(mode)
+        viewer.frame()
+        images.append(viewer.pixels().astype(int))
+    viewer.close()
+    # The lumen, then the streamlines in it, change the picture.
+    changed = [np.abs(b - a).max(axis=2) > 8 for a, b in pairwise(images)]
+    assert changed[0].sum() > 500
+    assert changed[1].sum() > 100
 
 
 @pytest.fixture(scope="module")
@@ -158,50 +198,45 @@ def test_summary_reports_the_last_beat(arch_result: dict[str, Any]) -> None:
 
 
 @pytest.mark.requires_gpu
-def test_save_results_open_in_the_viewer(
+def test_flow_usd_opens_in_the_viewer(
     arch_result: dict[str, Any], tmp_path: Path
 ) -> None:
-    """The saved folder opens in VisualizeFlowFieldsLB; the view matches."""
+    """monai-physio-view shows the lumen of the USD file and its flow."""
+    check_flow_usd(arch_result, tmp_path / "aorta_flow.usd")
+
+
+@pytest.mark.requires_gpu
+def test_saved_files_hold_the_result(
+    arch_result: dict[str, Any], tmp_path: Path
+) -> None:
+    """The series, run record, summary and flow are saved; the view matches."""
     assert set(arch_result) == {
         "geometry",
         "flow_parameters",
+        "beat_start_s",
+        "inflow",
+        "outlets",
+        "workflow",
+        "settings",
         "lattice",
         "series",
         "frames",
         "run",
         "summary",
     }
-    visualize = AortaVisualizeFlowLB()
-    paths = visualize.save_results_3d(arch_result, str(tmp_path))
-    assert set(paths) == {
-        "lattice",
-        "time",
-        "velocity_m_s",
-        "pressure_pa",
-        "steps",
-        "run",
-        "summary",
-    }
-    with open(paths["summary"], encoding="utf-8") as file:
-        assert json.load(file) == arch_result["summary"]
-    with open(paths["run"], encoding="utf-8") as file:
-        assert json.load(file) == arch_result["run"]
-    with np.load(paths["steps"]) as steps:
-        np.testing.assert_array_equal(steps["mach"], arch_result["series"]["mach"])
-    viewer = VisualizeFlowFieldsLB(tmp_path)
-    assert len(viewer.times) == len(arch_result["frames"]["times_s"])
-    assert viewer.grid.n_points == arch_result["frames"]["velocity_m_s"].shape[1]
-    assert viewer.grid.n_cells > 0.5 * viewer.grid.n_points
-    assert viewer.index == int(np.argmax(arch_result["frames"]["inlet_flow_m3_s"]))
-    viewer.set_field("velocity")
-    # The screenshot needs the renderer of the view extra.
-    if find_spec("newton") is not None:
-        viewer.screenshot(tmp_path / "view_velocity.png")
-        compare_images(
-            "aorta_workflow_simulate_flow_3d_lb", tmp_path, ["view_velocity.png"]
-        )
-    plot = Path(visualize.save_plots(arch_result, str(tmp_path)))
-    assert plot.is_file() and plot.stat().st_size > 0
+    check_saved_files(AortaVisualizeFlowLB(), arch_result, tmp_path)
+    check_picture(
+        tmp_path, "aorta_workflow_simulate_flow_3d_lb", "view_velocity.png", None
+    )
+
+
+@pytest.mark.requires_gpu
+def test_the_usd_file_runs_again(arch_result: dict[str, Any], tmp_path: Path) -> None:
+    """The USD file alone holds all that the simulation started from."""
+    again = check_rerun(AortaVisualizeFlowLB(), arch_result, tmp_path / "flow.usd")
+    np.testing.assert_array_equal(
+        again["lattice"]["nodes"], arch_result["lattice"]["nodes"]
+    )
 
 
 def test_settings_are_checked() -> None:
