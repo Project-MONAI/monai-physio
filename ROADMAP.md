@@ -8,7 +8,6 @@
 
 ## Next
 
-- **MP-016 · Blood-pressure-calibrated cardiac deformation (P1).** Use patient blood pressure to refine estimated cardiac displacement and assess the change against measured motion. [#209](https://github.com/Project-MONAI/monai-physio/issues/209)
 - **MP-010 · AI surrogates for physiological flow.** Estimate flow from patient and solver parameters and quantify prediction error, stability and speed against reference simulations. [#164](https://github.com/Project-MONAI/monai-physio/issues/164)
 
 ## Proposing work
