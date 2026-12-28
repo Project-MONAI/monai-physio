@@ -8,6 +8,12 @@ source images, what each of them means, and how they are first shown. A viewer o
 attributes for that, so that every MONAI Physio exporter writes the same thing
 and any program with an OpenUSD library can read it.
 
+.. note::
+
+   This schema is a proposal under community review and can change. Comments are
+   welcome in `issue #223
+   <https://github.com/Project-MONAI/monai-physio/issues/223>`_.
+
 :mod:`monai_physio.usd_schema` holds the names and types of all attributes and
 the functions that write and read them. The flow exporters
 (:meth:`~monai_physio.aorta.AortaVisualizeFlow.save_flow_usd`,
