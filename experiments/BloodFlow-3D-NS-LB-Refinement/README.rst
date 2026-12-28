@@ -67,8 +67,7 @@ outputs are not in the repository. The pressures are reproducible, but the
 timings are machine- and load-specific: seven runs of the 3 mm NS case gave
 the same pressures and took 4.0-4.3 s per beat, except one of 6.8 s. The
 times of the first three targets are therefore medians of three to seven
-runs, except the 0.5 mm LB case, which like the last two rows ran once;
-``analyze.py`` reports single runs.
+runs; the last two rows ran once. ``analyze.py`` reports single runs.
 
 NS reference root pressures: systolic 113.50, diastolic 78.40, mean 92.01,
 pulse 35.12 mmHg, root-to-distal drop 8.97 mmHg, each within 0.05 mmHg.
@@ -76,37 +75,44 @@ pulse 35.12 mmHg, root-to-distal drop 8.97 mmHg, each within 0.05 mmHg.
 ==============  ===================  =========  ===================  =========
 Target (mmHg)   NS run               NS s/beat  LB run               LB s/beat
 ==============  ===================  =========  ===================  =========
-2               6 mm (error 1.88)    1.9        1.5 mm (1.54)        1.5
-1               3 mm (0.58)          4.1        1 mm (0.91)          2.8
-0.5             2 mm (0.33)          11.8       0.5 mm (0.32)        32.2
-0.25            1.5 mm (0.18)        29.8       not reached          -
+2               6 mm (error 1.88)    1.9        2 mm (1.92)          1.3
+1               3 mm (0.58)          4.1        1.25 mm (0.71)       1.8
+0.5             2 mm (0.33)          11.8       0.75 mm (0.37)       5.9
+0.25            1.5 mm (0.18)        29.8       0.5 mm (0.19)        32.6
 0.15            1 mm (0.10)          150.0      not reached          -
 ==============  ===================  =========  ===================  =========
 
-* For a 2 mmHg target LB is 1.3 times faster per beat and 1.8 times faster
-  end to end (19 s against 34 s). The coarse NS meshes save less than their
+* For a 2 mmHg target LB is 1.5 times faster per beat and 1.9 times faster
+  end to end (18 s against 34 s). The coarse NS meshes save less than their
   element size suggests: each branch opening stays refined to eight elements
   across, so below 3 mm the mesh stops shrinking (about 16,500 tetrahedra
   at 6 and 7 mm against 27,300 at 3 mm), and the end-to-end time, mostly
   lumen preparation and meshing, stays at 34-44 s. At 4 mm (error 1.12) NS
   just misses 1 mmHg.
-* For 1 mmHg LB is 1.5 times faster per beat and 1.7 times faster end to end
-  (23 s against 38 s); at 0.5 mmHg NS is 2.7 times faster per beat.
-* The tested LB ladder did not reach 0.25 mmHg; its finest lattice, 0.5 mm,
-  has an error of 0.32 mmHg. Extrapolated to a zero spacing, the 20 m/s
-  ladder converges 0.37 mmHg from the NS reference (pulse pressure 34.75
+* For 1 mmHg LB is 2.3 times faster per beat and 1.9 times faster end to end
+  (20 s against 38 s), and for 0.5 mmHg 2.0 times faster both ways (33 s
+  against 66 s end to end). For 0.25 mmHg the two take about as long.
+* The tested LB ladder did not reach 0.15 mmHg; its finest lattice, 0.5 mm,
+  has an error of 0.19 mmHg. Extrapolated to a zero spacing, the 20 m/s
+  ladder converges 0.44 mmHg from the NS reference (pulse pressure 34.68
   mmHg): an estimate of the bias of the converged LB solution, not a bound
   on the error of a finite lattice, which can be smaller where errors of
-  opposite sign cancel.
-* At each target LB held 7 to 17 times less GPU memory (0.10-0.56 GB against
-  1.3-4.2 GB).
+  opposite sign cancel. The systolic error changes sign between 0.75 and
+  0.5 mm, so a lattice finer than 0.5 mm need not be more accurate.
+* At each target LB held 13 to 21 times less GPU memory (0.10-0.56 GB against
+  1.3-8.6 GB).
+* The nodes beside the wall collide with two relaxation times (TRT). With the
+  single one (BGK) used before, at the same speed per lattice step, the
+  errors were 2.79, 1.54, 0.91 and 0.32 mmHg at 2, 1.5, 1 and 0.5 mm; now
+  they are 1.92, 1.20, 0.54 and 0.19. The TRT parameter was chosen on this
+  aorta (``MAGIC`` in ``warp_flow_lb.py``).
 * A faster sound speed at 1 mm moves the result away from the reference
-  (errors 0.91, 1.27 and 1.94 mmHg at 20, 40 and 80 m/s) and costs more
-  lattice steps. About half of the growth comes from the outlet sponges,
-  whose viscosity rises with the sound speed: in a separate test (not part of
-  ``run.py``) that held it at its 20 m/s value the errors were 1.16 and 1.45
-  mmHg at 40 and 80 m/s. The rest is unexplained; tau also moves closer to
-  1/2.
+  (errors 0.54, 1.06 and 1.66 mmHg at 20, 40 and 80 m/s) and costs more
+  lattice steps. Part of the growth comes from the outlet sponges, whose
+  viscosity rises with the sound speed: in a separate test (not part of
+  ``run.py``, and with BGK beside the wall) holding it at its 20 m/s value
+  cut the errors from 1.27 to 1.16 mmHg at 40 m/s and from 1.94 to 1.45 mmHg
+  at 80 m/s. The rest is unexplained.
 * Outlet flow shares agree with the 1 mm NS run within 0.21 percentage
   points in every run, and diastolic pressure within 0.09 mmHg.
 

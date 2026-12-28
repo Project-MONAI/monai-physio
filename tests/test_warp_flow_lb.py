@@ -257,6 +257,41 @@ def test_oblique_tube_carries_the_prescribed_flow() -> None:
 
 
 @pytest.mark.requires_gpu
+def test_coarse_oblique_tube_at_blood_viscosity() -> None:
+    """Five nodes per radius resolve blood's profile within 4 % in the L2 norm.
+
+    With ``tau`` at 1/2 + 8e-4, BGK at the wall nodes misplaces the wall and
+    gives 7.4 %.
+    """
+    rotation = Rotation.from_rotvec([0.4, 0.3, 0.1])
+    points, faces, regions = tube_surface()
+    flow = 0.05 * np.pi * RADIUS**2
+    solver = WarpFlowLB(
+        rotation.apply(points),
+        faces,
+        regions,
+        inlet_region=1,
+        outlets={2: Windkessel(1e8, 0.0, 1.0, 0.0)},
+        dt=0.01,
+        spacing=RADIUS / 5,
+        sound_speed=20.0,
+        smagorinsky=0.0,
+    )
+    try:
+        for _ in range(120):
+            solver.step(flow)
+    finally:
+        solver.close()
+    axis = rotation.apply([0.0, 0.0, 1.0])
+    along = solver.node_points @ axis
+    middle = (along > 0.5 * LENGTH) & (along < 0.8 * LENGTH)
+    speed = solver.velocity()[middle] @ axis
+    radial = np.sum((solver.node_points - np.outer(along, axis))[middle] ** 2, axis=1)
+    expected = 2 * flow / (np.pi * RADIUS**2) * (1 - radial / RADIUS**2)
+    assert np.linalg.norm(speed - expected) / np.linalg.norm(expected) < 0.04
+
+
+@pytest.mark.requires_gpu
 def test_weighted_pressure_matches_the_field() -> None:
     """The inlet's weighted pressure is the weighted sum of the whole field."""
     solver = tube_solver(

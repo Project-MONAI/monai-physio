@@ -7,8 +7,9 @@ and Luo (1997), so the density sum is a pressure and the momentum sum is the
 velocity. They are float32 and stored as their deviation ``f_i - w_i`` from
 rest, whose sums round without the bias that summing ``f_i`` near ``w_i``
 accumulates into a mass drift. Collision is regularized BGK (Latt and
-Chopard 2006) with a Smagorinsky eddy viscosity, except BGK at nodes with
-interpolated wall links (see :meth:`WarpFlowLB._classify_links`).
+Chopard 2006) with a Smagorinsky eddy viscosity, except two relaxation times
+(TRT; Ginzburg, Verhaeghe and d'Humieres 2008) at nodes with interpolated
+wall links (see :meth:`WarpFlowLB._link`).
 
 Every boundary condition is applied per lattice link that crosses the
 surface, so walls and ports can be oblique. A GPU ray cast against the
@@ -84,6 +85,11 @@ wp.set_module_options({"max_unroll": 19})
 DIRECTION = wp.constant(wp.types.matrix((19, 3), wp.float32)(VELOCITIES.ravel()))
 WEIGHT = wp.constant(wp.types.vector(19, wp.float32)(WEIGHTS))
 BACK = wp.constant(wp.types.vector(19, wp.int32)(OPPOSITE))
+
+# TRT's (tau - 1/2)(tau_odd - 1/2) at nodes with interpolated wall links. On the
+# Tutorial 13 aorta 0.01 gave smaller pressure errors than 0.001, 0.05 and the
+# 3/16 that places halfway walls exactly.
+MAGIC = wp.constant(0.01)
 
 # Link kinds of :func:`stream_collide`.
 WALL = wp.constant(0)
@@ -424,8 +430,8 @@ def stream_collide(
 
     ``source`` holds post-collision populations at their nodes; ``target``
     receives the next post-collision populations. Nodes flagged
-    ``interpolated`` collide with BGK, all others with regularized BGK; both
-    relax at the Smagorinsky time. Solid nodes are skipped. The wall
+    ``interpolated`` collide with TRT, all others with regularized BGK; both
+    relax the stress at the Smagorinsky time. Solid nodes are skipped. The wall
     velocity ramps linearly from ``wall_start`` to ``wall_velocity`` over
     the lattice steps, as the inflow does in :func:`update_boundaries`.
 
@@ -525,6 +531,7 @@ def stream_collide(
         tau + wp.sqrt(tau * tau + 18.0 * 1.41421356 * smagorinsky**2.0 * norm)
     )
     keep = 1.0 - 1.0 / eddy
+    keep_odd = 1.0 - 1.0 / (0.5 + MAGIC / (eddy - 0.5))
     trace = (pxx + pyy + pzz) / 3.0
     for i in range(19):
         c = DIRECTION[i]
@@ -537,7 +544,15 @@ def stream_collide(
         )
         balance = equilibrium(WEIGHT[i], density, momentum, c)
         if interpolated[node]:
-            target[i, node] = balance + keep * (f[i] - balance)  # type: ignore[index]
+            # Relax the parts even and odd in the direction separately.
+            back = BACK[i]
+            part = f[i] - balance  # type: ignore[index]
+            mirror = f[back] - equilibrium(WEIGHT[i], density, momentum, -c)  # type: ignore[index]
+            target[i, node] = (
+                balance
+                + 0.5 * keep * (part + mirror)
+                + 0.5 * keep_odd * (part - mirror)
+            )
         else:
             target[i, node] = balance + keep * 4.5 * WEIGHT[i] * projected
     rho[node] = density
@@ -906,9 +921,11 @@ class WarpFlowLB(WarpFlowBase):
         Bouzidi's interpolation does not preserve: with ``tau`` near 1/2
         (blood on millimetre lattices) the pair grows spurious currents along
         walls. Nodes with interpolated wall links therefore collide with
-        BGK. Nodes beside a port keep the regularized collision, which the
-        anti-bounce-back needs, and bounce back from walls halfway
-        (``q = 1/2``).
+        TRT, whose second relaxation time keeps the wall's position nearly
+        independent of the viscosity, unlike BGK's. All other nodes stay
+        regularized: TRT everywhere gave unsteady flow in a tube whose flow
+        is steady from beat to beat. Nodes beside a port also bounce back from
+        walls halfway (``q = 1/2``).
         """
         wp.launch(
             link_nodes,
