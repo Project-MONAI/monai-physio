@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from importlib.util import find_spec
 from pathlib import Path
 from typing import Any, Optional
@@ -354,8 +355,15 @@ def test_rtx_shows_light_through_tissue(tmp_path: Path) -> None:
             scalars=wp.zeros(wall.n_points, dtype=wp.float32),
             colormap="coolwarm",
         )
+        # As when the file is rewritten while it is shown.
+        _, off = walls("off.png", -1.0, tissue=replace(look, scattering=0.0))
+        _, deeper = walls("deeper.png", -1.0, tissue=replace(look, depth_m=0.02))
+        _, behind_again = walls("behind.png", -1.0)
     finally:
         viewer.close()
+    np.testing.assert_allclose(off, matte_behind, atol=10)
+    assert deeper[1] > 1.5 * tissue_behind[1]
+    np.testing.assert_allclose(behind_again, tissue_behind, atol=4)
     assert tissue[0] > 2 * max(tissue[1:]) and tissue.sum() > 0.75 * matte.sum()
     assert tissue_behind[0] > 1.2 * matte_behind[0]
     assert tissue_behind[1] > 2 * matte_behind[1]
