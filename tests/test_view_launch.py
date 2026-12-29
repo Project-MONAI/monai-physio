@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from monai_physio.cli.view import build_parser
-from monai_physio.view import launch, launch_command
+from monai_physio.view import launch, launch_command, prepare
 
 
 def test_the_command_line_is_one_the_viewer_parses(tmp_path: Path) -> None:
@@ -80,6 +80,24 @@ def test_launch_starts_the_command_without_waiting(
     launch(usd, control=True)
     assert started[1][0][-1] == "--control"
     assert started[1][1]["stdin"] == subprocess.PIPE
+
+
+def test_prepare_starts_the_command_without_waiting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The RTX renderer is prepared only when it is asked for."""
+    started: list[tuple[list[str], dict[str, Any]]] = []
+    monkeypatch.setattr(
+        subprocess, "Popen", lambda command, **how: started.append((command, how))
+    )
+    prepare()
+    prepare(python="viewer_python", rtx=True)
+    (command, how), (rtx_command, _) = started
+    assert command == [sys.executable, "-m", "monai_physio.cli.view", "--prepare"]
+    assert how["stdin"] == subprocess.DEVNULL
+    assert rtx_command[0] == "viewer_python"
+    args = build_parser().parse_args(rtx_command[3:])
+    assert args.usd is None and args.prepare and args.rtx
 
 
 def test_launch_refuses_a_missing_file(tmp_path: Path) -> None:

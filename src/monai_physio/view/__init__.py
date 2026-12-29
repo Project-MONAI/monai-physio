@@ -6,7 +6,8 @@ class at its first use. The Newton viewer needs the ``view`` extra
 (``pip install monai-physio[view]``) and checks for it when it is imported;
 :class:`RecordUSD`, which makes screenshots and movies of a USD file, imports it
 when it opens the file.
-:func:`launch` starts the viewer as a process of its own, for other programs.
+:func:`launch` starts the viewer as a process of its own, for other programs, and
+:func:`prepare` compiles its GPU code beforehand.
 """
 
 from typing import TYPE_CHECKING, Any
@@ -15,7 +16,7 @@ from .._lazy_imports import lazy_attribute
 
 # Not at first use: the module and the function have the same name, and importing
 # the module later would put it in the place of the function.
-from .launch import launch, launch_command
+from .launch import launch, launch_command, prepare
 
 if TYPE_CHECKING:
     from .process_control import send_command
@@ -50,6 +51,7 @@ __all__ = [
     "VisualizeImageUSD",
     "launch",
     "launch_command",
+    "prepare",
     "send_command",
 ]
 

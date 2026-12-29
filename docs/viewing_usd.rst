@@ -71,8 +71,17 @@ beforehand, for example when the viewer is installed, run:
 It shows no window and exits with code 0 when it is done, or with code 1 and an
 ``Error:`` line when the viewer cannot run or is not ready after five minutes. Run
 after a restart of the computer, it also brings the files that the viewer loads
-into memory, so that the viewer then opens sooner. It prepares the default OpenGL
-renderer only, not ``--rtx``.
+into memory, so that the viewer then opens sooner.
+
+This leaves out the RTX renderer, whose first use compiles shaders for minutes. On a
+computer that will use it, also run:
+
+.. code-block:: bash
+
+   monai-physio-view --rtx --prepare
+
+That needs the ``view-rtx`` extra, takes several minutes and about 0.5 GB on disk
+the first time, and gives up after half an hour instead of five minutes.
 
 Launching from another program
 ------------------------------
@@ -91,10 +100,21 @@ failure cannot affect it:
 of the viewer, which keeps running when the host exits. On Windows, a viewer
 started from a terminal shows its messages there, and closing that terminal may
 close the viewer too. The keyword arguments are the options of the command line
-except ``--screenshot`` and ``--prepare``, which need the command line itself; :func:`monai_physio.view.launch_command`
-returns that command line instead, for a host that starts processes its own
-way (``QProcess`` in Slicer). Neither function needs the viewer's packages in
-the host's Python, but both need ``monai-physio`` itself there. A host whose
+except ``--screenshot``, which needs the command line itself, and ``--prepare``,
+for which there is :func:`monai_physio.view.prepare`:
+
+.. code-block:: python
+
+   from monai_physio.view import prepare
+
+   preparation = prepare(python=viewer_python)  # rtx=True: the RTX renderer
+   ...
+   ready = preparation.wait() == 0
+
+:func:`monai_physio.view.launch_command`
+returns the command line instead, for a host that starts processes its own
+way (``QProcess`` in Slicer). None of these functions needs the viewer's packages in
+the host's Python, but all need ``monai-physio`` itself there. A host whose
 Python has no ``monai_physio`` (Simpleware's embedded Python) starts the same
 command line itself, with the Python that has ``monai-physio[view]``:
 

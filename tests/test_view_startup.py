@@ -5,11 +5,14 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from importlib.util import find_spec
 from pathlib import Path
+from typing import Any
 
 import pytest
 from pxr import Usd, UsdGeom
 
+from monai_physio.process_tests import ProcessTests
 from monai_physio.view.read_ahead import _files, read_ahead
 
 
@@ -66,10 +69,14 @@ def test_only_the_main_thread_loads_usd_modules(tmp_path: Path) -> None:
 
 @pytest.mark.requires_gpu
 def test_a_prepared_viewer_opens_a_file_without_compiling(tmp_path: Path) -> None:
+    """Its pictures of a synthetic triangle are those of the baselines."""
     pytest.importorskip("newton")
-    path, picture = tmp_path / "scene.usda", tmp_path / "scene.png"
+    path = tmp_path / "scene.usda"
     stage = Usd.Stage.CreateNew(str(path))
+    UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
+    UsdGeom.SetStageMetersPerUnit(stage, 1.0)
     mesh = UsdGeom.Mesh.Define(stage, "/World/wall")
+    mesh.CreateDoubleSidedAttr(True)
     mesh.GetFaceVertexCountsAttr().Set([3])
     mesh.GetFaceVertexIndicesAttr().Set([0, 1, 2])
     for frame in range(2):
@@ -78,12 +85,49 @@ def test_a_prepared_viewer_opens_a_file_without_compiling(tmp_path: Path) -> Non
 
     cache = tmp_path / "kernels"
     assert "(compiled)" in _view("--prepare", cache=cache)
-    for options in ([], ["--cut", "x", "--color-by", "displacement"]):
-        output = _view(str(path), *options, "--screenshot", str(picture), cache=cache)
+    checks = ProcessTests(class_name="view_startup", results_dir=tmp_path)
+    for picture, options in (
+        ("flat.png", []),
+        (
+            "cut_displacement.png",
+            ["--time", "1", "--cut", "x", "--color-by", "displacement"],
+        ),
+    ):
+        target = str(tmp_path / picture)
+        output = _view(str(path), *options, "--screenshot", target, cache=cache)
         assert "(cached)" in output and "(compiled)" not in output
         # A file without images needs none of these.
         assert output.splitlines()[-1] == "loaded []"
-        assert picture.is_file()
+        # Another graphics driver may draw the edges a little differently.
+        assert checks.compare_result_to_baseline_image(
+            picture,
+            per_pixel_absolute_error_tol=10.0,
+            max_number_of_pixels_above_tol=500,
+            total_absolute_error_tol=float("inf"),
+        ), picture
+
+
+@pytest.mark.requires_gpu
+@pytest.mark.slow
+@pytest.mark.skipif(find_spec("ovrtx") is None, reason="needs the view-rtx extra")
+def test_rtx_is_prepared_with_the_shader_of_tissue(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("newton")
+    from monai_physio.view.prepare_renderer import prepare_renderer
+    from monai_physio.view.viewer_newton import _NewtonTarget
+
+    drawn = []
+    scatter = _NewtonTarget._rtx_scatter
+
+    def record(self: _NewtonTarget, name: str, *look: Any) -> None:
+        drawn.append(name)
+        scatter(self, name, *look)
+
+    monkeypatch.setattr(_NewtonTarget, "_rtx_scatter", record)
+    prepare_renderer("rtx")
+    # RTX draws a new material a frame late.
+    assert len([name for name in drawn if name.endswith("World/surface")]) > 1
 
 
 def test_the_files_of_a_package_are_read_without_its_tests(tmp_path: Path) -> None:
@@ -102,14 +146,15 @@ def test_reading_ahead_leaves_out_what_is_not_installed() -> None:
         assert [Path(str(folder)).name for folder in reader.args[2:]] == ["json"]
 
 
-def _prepare(setup: str) -> subprocess.CompletedProcess[str]:
-    """Run ``--prepare`` with other work in place of drawing, ``work()``.
+def _prepare(setup: str, *options: str) -> subprocess.CompletedProcess[str]:
+    """Run ``--prepare`` with other work in place of drawing, ``work(renderer)``.
 
     ``setup`` is Python that defines the work. The output is whether the process
     that reads ahead had ended when the command was done.
     """
     code = (
-        f"import sys; sys.path[:] = {sys.path!r}; sys.argv[1:] = ['--prepare']\n"
+        f"import sys; sys.path[:] = {sys.path!r}; "
+        f"sys.argv[1:] = {['--prepare', *options]!r}\n"
         "import subprocess, time, types\n"
         "import monai_physio.cli.view as view\n"
         "import monai_physio.view.read_ahead as ahead\n"
@@ -119,8 +164,8 @@ def _prepare(setup: str) -> subprocess.CompletedProcess[str]:
         "readers = []\n"
         "ahead.subprocess = types.SimpleNamespace(**{**vars(subprocess), 'Popen': Popen})\n"
         f"{setup}\n"
-        "sys.modules['monai_physio.view.prepare'] = types.SimpleNamespace(\n"
-        "    prepare=work)\n"
+        "sys.modules['monai_physio.view.prepare_renderer'] = types.SimpleNamespace(\n"
+        "    prepare_renderer=work)\n"
         "status = view.main()\n"
         "print([reader.returncode is not None for reader in readers])\n"
         "sys.exit(status)"
@@ -136,35 +181,55 @@ def _prepare(setup: str) -> subprocess.CompletedProcess[str]:
 
 @pytest.mark.parametrize("executable", ["", "no_such_python"])
 def test_the_viewer_is_prepared_without_reading_ahead(executable: str) -> None:
-    done = _prepare(f"sys.executable = {executable!r}\ndef work(): pass")
+    done = _prepare(f"sys.executable = {executable!r}\ndef work(renderer): pass")
     assert (done.returncode, done.stdout.strip()) == (0, "[]"), done.stderr
 
 
 def test_reading_ahead_ends_with_a_failed_command() -> None:
-    done = _prepare("def work(): raise ValueError('no display')")
+    done = _prepare("def work(renderer): raise ValueError('no display')")
     assert (done.returncode, done.stdout.strip()) == (1, "[True]")
     assert done.stderr.strip() == "Error: no display"
 
 
 @pytest.mark.parametrize(
-    "hang",
+    ("hang", "output"),
     [
-        "def work(): time.sleep(600)",
+        # Nothing slow comes before the work, so the limit ends the work.
+        (
+            (
+                "from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics, UsdShade\n"
+                "from pxr import UsdUtils, Vt\n"
+                "view._import_newton = lambda: None\n"
+                "def work(renderer):\n"
+                "    print('working', flush=True)\n"
+                "    time.sleep(600)"
+            ),
+            "working",
+        ),
         # An import of the USD modules, which comes before the work.
         (
-            "def work(): pass\n"
-            "class Finder:\n"
-            "    def find_spec(name, path, target=None):\n"
-            "        if name.startswith('pxr.'): time.sleep(600)\n"
-            "sys.meta_path.insert(0, Finder)"
+            (
+                "def work(renderer): print('working', flush=True)\n"
+                "class Finder:\n"
+                "    def find_spec(name, path, target=None):\n"
+                "        if name.startswith('pxr.'): time.sleep(600)\n"
+                "sys.meta_path.insert(0, Finder)"
+            ),
+            "",
         ),
     ],
     ids=["drawing", "importing"],
 )
-def test_preparing_ends_although_a_call_hangs(hang: str) -> None:
-    done = _prepare(f"view.PREPARE_LIMIT_S = 0.5\n{hang}")
-    assert done.returncode == 1
-    assert done.stderr.strip() == "Error: not done after 0.5 s"
+def test_preparing_ends_although_a_call_hangs(hang: str, output: str) -> None:
+    done = _prepare(f"view.PREPARE_LIMIT_S = 2\n{hang}")
+    assert (done.returncode, done.stdout.strip()) == (1, output)
+    assert done.stderr.strip() == "Error: not done after 2 s"
+
+
+def test_the_rtx_renderer_is_prepared_on_request_with_a_longer_limit() -> None:
+    work = "view.PREPARE_LIMIT_S = 0.01\ndef work(renderer): time.sleep(0.2); print(renderer)"
+    done = _prepare(work, "--rtx")
+    assert (done.returncode, done.stdout.split()) == (0, ["rtx", "[True]"]), done.stderr
 
 
 def test_the_viewer_imports_no_image_or_learning_library() -> None:

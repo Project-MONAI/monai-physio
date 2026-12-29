@@ -29,9 +29,9 @@ if TYPE_CHECKING:
     from monai_physio.view.process_usd_source import ProcessUSDSource
     from monai_physio.view.visualize_base import VisualizeBase
 
-#: Longest time [s] that ``--prepare`` may take. Compiling everything takes seconds
-#: on a fast computer and may take minutes on a slow one.
-PREPARE_LIMIT_S = 300.0
+#: Longest time [s] that ``--prepare`` may take, without and with ``--rtx``. On a fast
+#: computer, compiling takes seconds without it and some minutes with it.
+PREPARE_LIMIT_S, PREPARE_RTX_LIMIT_S = 300.0, 1800.0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -108,7 +108,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--prepare",
         action="store_true",
         help="Show nothing, but do what the first use of the viewer would take "
-        "time for, such as compiling its GPU code, and exit",
+        "time for, such as compiling its GPU code, and exit; with --rtx, for "
+        "the RTX renderer instead, which takes minutes",
     )
     return parser
 
@@ -149,12 +150,14 @@ def _import_newton() -> None:
         import newton.viewer  # noqa: F401
 
 
-def _limit_preparation(reader: Optional[subprocess.Popen[bytes]]) -> None:
-    """End this process and ``reader`` after ``PREPARE_LIMIT_S``, whatever they do."""
+def _limit_preparation(
+    reader: Optional[subprocess.Popen[bytes]], limit_s: float
+) -> None:
+    """End this process and ``reader`` after ``limit_s`` seconds, whatever they do."""
 
     def give_up() -> None:
         try:
-            print(f"Error: not done after {PREPARE_LIMIT_S:g} s", file=sys.stderr)
+            print(f"Error: not done after {limit_s:g} s", file=sys.stderr)
             if reader is not None:
                 reader.terminate()
         finally:
@@ -162,17 +165,17 @@ def _limit_preparation(reader: Optional[subprocess.Popen[bytes]]) -> None:
             os._exit(1)
 
     # Never cancelled, as Python may hang when it ends too.
-    limit = threading.Timer(PREPARE_LIMIT_S, give_up)
+    limit = threading.Timer(limit_s, give_up)
     limit.daemon = True
     limit.start()
 
 
-def _prepare(reader: Optional[subprocess.Popen[bytes]]) -> int:
+def _prepare(reader: Optional[subprocess.Popen[bytes]], rtx: bool) -> int:
     """Prepare the viewer, and wait until the files of its packages are read."""
     try:
-        from monai_physio.view.prepare import prepare
+        from monai_physio.view.prepare_renderer import prepare_renderer
 
-        prepare()
+        prepare_renderer("rtx" if rtx else "gl")
     except Exception as error:  # noqa: BLE001 - CLI boundary
         print(f"Error: {error}", file=sys.stderr)
         return 1
@@ -197,7 +200,9 @@ def main() -> int:
         ["numpy", "pxr", "warp", "newton", "imgui_bundle", "pyglet", "matplotlib"]
     ) as reader:
         if args.prepare:
-            _limit_preparation(reader)
+            _limit_preparation(
+                reader, PREPARE_RTX_LIMIT_S if args.rtx else PREPARE_LIMIT_S
+            )
         try:
             # Importing pxr modules in two threads at once can fail. Before the thread
             # below starts, import all that it would import, and what the viewer uses.
@@ -216,7 +221,7 @@ def main() -> int:
             return 1
         # Importing Newton takes about as long as reading a file: do both at once.
         threading.Thread(target=_import_newton).start()
-        return _prepare(reader) if args.prepare else _view(args)
+        return _prepare(reader, args.rtx) if args.prepare else _view(args)
 
 
 def _view(args: argparse.Namespace) -> int:
