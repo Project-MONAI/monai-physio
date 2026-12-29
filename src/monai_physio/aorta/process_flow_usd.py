@@ -18,6 +18,7 @@ from __future__ import annotations
 import logging
 import os
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, ClassVar, Optional, Union
 
@@ -31,8 +32,10 @@ from ..anatomy_taxonomy import TISSUES
 from ..convert_vtk_to_usd import lps_points_to_usd
 from ..monai_physio_base import MONAIPhysioBase
 from ..process_flow_boundaries import Windkessel
+from ..process_volumetric_mesh import ProcessVolumetricMesh
 from ..usd_schema import (
     FIELD_PREFIX,
+    POINT_FAMILY,
     SCHEMA_VERSION,
     attribute_name,
     cite,
@@ -49,12 +52,17 @@ from .process_geometry import AortaProcessGeometry
 from .workflow_simulate_flow_1d_ns import AortaWorkflowSimulateFlow1DNS
 from .workflow_simulate_flow_3d_lb import AortaWorkflowSimulateFlow3DLB
 from .workflow_simulate_flow_3d_ns import AortaWorkflowSimulateFlow3DNS
+from .workflow_simulate_flow_fsi_base import AortaWorkflowSimulateFlowFSIBase
+from .workflow_simulate_flow_fsi_lb import AortaWorkflowSimulateFlowFSILB
+from .workflow_simulate_flow_fsi_ns import AortaWorkflowSimulateFlowFSINS
 
 #: The workflows whose runs can be started again from their file.
 AortaStoredWorkflow = Union[
     AortaWorkflowSimulateFlow1DNS,
     AortaWorkflowSimulateFlow3DLB,
     AortaWorkflowSimulateFlow3DNS,
+    AortaWorkflowSimulateFlowFSILB,
+    AortaWorkflowSimulateFlowFSINS,
 ]
 
 
@@ -90,6 +98,10 @@ class AortaProcessFlowUSD(MONAIPhysioBase):
     PART_PATH: ClassVar[str] = "/World/aorta"
     #: Name of the region that is no port.
     WALL: ClassVar[str] = "wall"
+    #: Names of the points of the wall's mesh that do not move, and of its faces
+    #: that springs hold; also of the conditions that act on them.
+    CLAMP: ClassVar[str] = "clamp"
+    TETHER: ClassVar[str] = "tether"
     #: Workflows that :meth:`load_run` can start again.
     WORKFLOWS: ClassVar[Mapping[str, type[AortaStoredWorkflow]]] = {
         workflow.__name__: workflow
@@ -97,8 +109,16 @@ class AortaProcessFlowUSD(MONAIPhysioBase):
             AortaWorkflowSimulateFlow1DNS,
             AortaWorkflowSimulateFlow3DNS,
             AortaWorkflowSimulateFlow3DLB,
+            AortaWorkflowSimulateFlowFSINS,
+            AortaWorkflowSimulateFlowFSILB,
         )
     }
+    #: Material values of a moving wall.
+    SOLID: ClassVar[tuple[str, ...]] = (
+        "young_modulus_pa",
+        "poisson_ratio",
+        "wall_thickness_mm",
+    )
     #: Settings whose attribute has another name than the workflow's.
     RENAMED_SETTINGS: ClassVar[Mapping[str, str]] = {"beats": "cycles"}
 
@@ -204,6 +224,8 @@ class AortaProcessFlowUSD(MONAIPhysioBase):
             write_regions(lumen, self._region_faces(geometry, regions))
             surface = surface or lumen
 
+        wall = self._write_wall(stage, result, f"{run_path}/Wall") if moving else None
+
         parameters = result["flow_parameters"]
         settings = {
             self.RENAMED_SETTINGS.get(name, name): value
@@ -221,12 +243,60 @@ class AortaProcessFlowUSD(MONAIPhysioBase):
                 "systolic_pressure_mmhg": parameters.systolic_pressure_mmhg,
                 "diastolic_pressure_mmhg": parameters.diastolic_pressure_mmhg,
                 "start_time_s": start_s,
+                "meshed_wall_thickness_mm": (
+                    geometry.get("wall_thickness_mm") if wall else None
+                ),
                 **settings,
             },
         )
         self._write_conditions(
-            stage, result, f"{run_path}/Conditions", surface, inflow_m3_s, moving
+            stage, result, f"{run_path}/Conditions", surface, inflow_m3_s, moving, wall
         )
+
+    def _write_wall(
+        self, stage: Usd.Stage, result: Mapping[str, Any], path: str
+    ) -> Optional[UsdGeom.TetMesh]:
+        """Write the mesh of a moving wall at rest, and what holds it.
+
+        Returns:
+            The mesh, or ``None`` if the result does not have it.
+        """
+        domain = result.get("mesh", result.get("lattice", {}))
+        if not set(AortaWorkflowSimulateFlowFSIBase.WALL_MESH_KEYS) <= set(domain):
+            return None
+        # In 64 bits, as the points of the lumen are converted: both round alike.
+        points = lps_points_to_usd(
+            np.asarray(domain["wall_points_mm"], dtype=np.float64)
+        )
+        tetrahedra = np.asarray(domain["wall_tetrahedra"], dtype=np.int32)
+        tether = np.asarray(domain["wall_tether_faces"], dtype=np.int32)
+        # The supported faces come first, then the rest of the surface.
+        faces = ProcessVolumetricMesh.boundary_faces(tetrahedra)
+        held = {tuple(face) for face in np.sort(tether, axis=1).tolist()}
+        free = [tuple(face) not in held for face in np.sort(faces, axis=1).tolist()]
+        surface = np.concatenate([tether, faces[free]]).astype(np.int32)
+
+        mesh = UsdGeom.TetMesh.Define(stage, path)
+        mesh.CreatePurposeAttr(UsdGeom.Tokens.guide)
+        mesh.CreatePointsAttr(points)
+        mesh.CreateExtentAttr(UsdGeom.PointBased.ComputeExtent(points))
+        mesh.CreateTetVertexIndicesAttr(Vt.Vec4iArray.FromNumpy(tetrahedra))
+        inverted = UsdGeom.TetMesh.FindInvertedElements(mesh, Usd.TimeCode.Default())
+        if len(inverted) > len(tetrahedra) // 2:
+            mesh.CreateOrientationAttr(UsdGeom.Tokens.leftHanded)
+        mesh.CreateSurfaceFaceVertexIndicesAttr(Vt.Vec3iArray.FromNumpy(surface))
+        write_regions(mesh, {self.TETHER: np.arange(len(tether))})
+        UsdGeom.Subset.CreateGeomSubset(
+            mesh,
+            self.CLAMP,
+            UsdGeom.Tokens.point,
+            Vt.IntArray.FromNumpy(
+                np.flatnonzero(domain["wall_clamped"]).astype(np.int32)
+            ),
+            POINT_FAMILY,
+            UsdGeom.Tokens.nonOverlapping,
+        )
+        return mesh
 
     def _write_part(
         self,
@@ -244,7 +314,7 @@ class AortaProcessFlowUSD(MONAIPhysioBase):
             materials.append(("solid", "neo_hookean", "aortic_wall"))
         names = {
             "fluid": ("density_kg_m3", "viscosity_pa_s"),
-            "solid": ("young_modulus_pa", "poisson_ratio", "wall_thickness_mm"),
+            "solid": self.SOLID,
         }
         for physics, model, tissue in materials:
             values = {name: getattr(parameters, name) for name in names[physics]}
@@ -352,6 +422,7 @@ class AortaProcessFlowUSD(MONAIPhysioBase):
         surface: UsdGeom.Mesh,
         inflow_m3_s: np.ndarray,
         moving: bool,
+        wall: Optional[UsdGeom.TetMesh],
     ) -> None:
         """Write the inflow, the outlets, and what holds the wall."""
         parameters = result["flow_parameters"]
@@ -402,12 +473,25 @@ class AortaProcessFlowUSD(MONAIPhysioBase):
         write(self.WALL, "no_slip", self.WALL)
         stiffness = parameters.tether_stiffness_pa_m
         if moving and stiffness is not None:
-            tether = write("tether", "spring", self.WALL, stiffness_pa_m=stiffness)
+            tether = write(self.TETHER, "spring", self.WALL, stiffness_pa_m=stiffness)
+            if wall:
+                write_attributes(
+                    tether,
+                    "PhysioConditionAPI",
+                    {"applies_to": f"{wall.GetPath()}/{self.TETHER}"},
+                )
             cite(
                 tether.GetAttribute(
                     attribute_name("PhysioConditionAPI", "stiffness_pa_m")
                 ),
                 TISSUES["aortic_wall"].properties["tether_stiffness_pa_m"],
+            )
+        if wall:
+            clamp = UsdGeom.Scope.Define(stage, f"{path}/{self.CLAMP}").GetPrim()
+            write_attributes(
+                clamp,
+                "PhysioConditionAPI",
+                {"type": "fixed", "applies_to": f"{wall.GetPath()}/{self.CLAMP}"},
             )
 
     # ─────────────────────────── Reading a run ─────────────────────────────
@@ -419,7 +503,8 @@ class AortaProcessFlowUSD(MONAIPhysioBase):
         calibrate them anew. Points are stored with 32 bits, so the geometry is
         that of the first run to about 1e-5 mm: a 1D result repeats to rounding
         error, and a 3D one differs in the detail of its eddies. A 3D
-        Navier-Stokes run starts from its mesh.
+        Navier-Stokes run starts from its mesh, and a run with a moving wall from
+        the meshes of the lumen and the wall at rest.
 
         Args:
             usd_file: File of :meth:`AortaVisualizeFlowNS.save_flow_usd_1d` or
@@ -430,8 +515,8 @@ class AortaProcessFlowUSD(MONAIPhysioBase):
 
         Raises:
             ValueError: If the file holds no run of :attr:`WORKFLOWS`, or not all
-                that the run started from. A run with a moving wall cannot be
-                started again: the file has no mesh of the wall.
+                that the run started from, such as the mesh of a moving wall
+                in a file of an earlier version.
         """
         stage = Usd.Stage.Open(usd_file)
         name = attribute_name("PhysioSimulationAPI", "solver")
@@ -454,13 +539,34 @@ class AortaProcessFlowUSD(MONAIPhysioBase):
         }
         inflow = next((c for c in conditions.values() if c["type"] == "flow"), {})
         outlets = {n: c for n, c in conditions.items() if c["type"] == "rcr"}
+        springs = [c for c in conditions.values() if c["type"] == "spring"]
+        wall = self._read_wall(stage, conditions)
         missing = self._missing(run, part, simulation, inflow, outlets)
+        moving = issubclass(
+            self.WORKFLOWS[workflow_name], AortaWorkflowSimulateFlowFSIBase
+        )
+        if moving:
+            solid = (
+                read_attributes(part, "PhysioMaterialAPI", instance="solid")
+                if part
+                else {}
+            )
+            if not set(self.SOLID) <= set(solid):
+                missing.append("the material of the wall")
+            if not any("stiffness_pa_m" in spring for spring in springs):
+                missing.append("the support of the wall")
+            if not wall or "meshed_wall_thickness_mm" not in simulation:
+                missing.append("the mesh of the wall")
         if missing:
             raise ValueError(f"{usd_file} lacks {', '.join(missing)} of its run")
-        workflow = self.WORKFLOWS[workflow_name](
-            self._read_parameters(part, simulation, inflow, outlets),
-            log_level=self.log_level,
-        )
+        parameters = self._read_parameters(part, simulation, inflow, outlets)
+        if moving:
+            parameters = replace(
+                parameters,
+                **{name: solid[name] for name in self.SOLID},
+                tether_stiffness_pa_m=springs[0]["stiffness_pa_m"],
+            )
+        workflow = self.WORKFLOWS[workflow_name](parameters, log_level=self.log_level)
         workflow.flow_tools = _StoredOutlets(outlets, self.log_level)
         workflow.set_calibrate_outlets(False)
         for setting in workflow.SETTINGS:
@@ -472,9 +578,11 @@ class AortaProcessFlowUSD(MONAIPhysioBase):
             "inflow_interval_s": inflow["interval_s"],
             "geometry": geometry,
         }
-        if isinstance(workflow, AortaWorkflowSimulateFlow3DNS):
+        if moving:
+            geometry["wall_thickness_mm"] = simulation["meshed_wall_thickness_mm"]
+        if moving or isinstance(workflow, AortaWorkflowSimulateFlow3DNS):
             labels = {name: p["label_id"] for name, p in geometry["ports"].items()}
-            inputs["mesh"] = self._read_mesh(run, labels)
+            inputs["mesh"] = {**self._read_mesh(run, labels), **wall}
         return workflow, inputs
 
     @staticmethod
@@ -482,6 +590,20 @@ class AortaProcessFlowUSD(MONAIPhysioBase):
         """Return the first child of a prim that is of a schema class, if any."""
         children = prim.GetChildren() if prim else []
         return next((kind(child) for child in children if child.IsA(kind)), None)
+
+    @staticmethod
+    def _blood_mesh(run: Usd.Prim) -> Optional[UsdGeom.TetMesh]:
+        """Return the tetrahedra of a run that have a velocity, not the wall's."""
+        name = f"{FIELD_PREFIX}velocity_m_s"
+        return next(
+            (
+                UsdGeom.TetMesh(child)
+                for child in run.GetChildren()
+                if child.IsA(UsdGeom.TetMesh)
+                and UsdGeom.PrimvarsAPI(child).HasPrimvar(name)
+            ),
+            None,
+        )
 
     def _missing(
         self,
@@ -526,9 +648,11 @@ class AortaProcessFlowUSD(MONAIPhysioBase):
             "the outlets": bool(outlets)
             and set(regions) - {self.WALL, "root"} <= set(outlets)
             and all(model <= set(outlet) for outlet in outlets.values()),
-            "the mesh": workflow is not AortaWorkflowSimulateFlow3DNS
-            or None
-            not in (self._child(run, UsdGeom.TetMesh), self._child(run, UsdGeom.Mesh)),
+            "the mesh": not issubclass(
+                workflow,
+                (AortaWorkflowSimulateFlow3DNS, AortaWorkflowSimulateFlowFSIBase),
+            )
+            or None not in (self._blood_mesh(run), self._child(run, UsdGeom.Mesh)),
         }
         return [name for name, there in complete.items() if not there]
 
@@ -563,13 +687,8 @@ class AortaProcessFlowUSD(MONAIPhysioBase):
 
     @staticmethod
     def _points_mm(prim: UsdGeom.PointBased) -> np.ndarray:
-        """Return the points of a prim that does not move, in LPS mm."""
-        x, y, z = (
-            1e3
-            * np.asarray(
-                prim.GetPointsAttr().Get(Usd.TimeCode.EarliestTime()), dtype=np.float64
-            ).T
-        )
+        """Return the points of a prim in LPS mm, at rest if it moves."""
+        x, y, z = 1e3 * np.asarray(prim.GetPointsAttr().Get(), dtype=np.float64).T
         return np.stack([x, -z, y], axis=1)
 
     def _read_geometry(self, part: Usd.Prim) -> dict[str, Any]:
@@ -595,20 +714,51 @@ class AortaProcessFlowUSD(MONAIPhysioBase):
         )
         return {"surface": lumen, "centerline": centerline, "ports": ports}
 
+    def _read_wall(
+        self, stage: Usd.Stage, conditions: Mapping[str, Mapping[str, Any]]
+    ) -> dict[str, np.ndarray]:
+        """Return the mesh of the wall at rest, and what holds it.
+
+        The conditions say which points are fixed and which faces springs hold.
+        The result is empty when the file does not have all of it.
+        """
+        held = {
+            condition["type"]: UsdGeom.Subset(
+                stage.GetPrimAtPath(condition["applies_to"])
+            )
+            for condition in conditions.values()
+            if condition["type"] in ("fixed", "spring") and "applies_to" in condition
+        }
+        if len(held) < 2 or not all(held.values()):
+            return {}
+        mesh = UsdGeom.TetMesh(held["fixed"].GetPrim().GetParent())
+        if not mesh or held["spring"].GetPrim().GetParent() != mesh.GetPrim():
+            return {}
+        points_mm = self._points_mm(mesh)
+        clamped = np.zeros(len(points_mm), dtype=bool)
+        clamped[np.asarray(held["fixed"].GetIndicesAttr().Get(), dtype=np.int64)] = True
+        surface = np.asarray(mesh.GetSurfaceFaceVertexIndicesAttr().Get())
+        tether = np.asarray(held["spring"].GetIndicesAttr().Get(), dtype=np.int64)
+        return {
+            "wall_points_mm": points_mm,
+            "wall_tetrahedra": np.asarray(mesh.GetTetVertexIndicesAttr().Get()),
+            "wall_clamped": clamped,
+            "wall_tether_faces": surface[tether],
+        }
+
     def _read_mesh(
         self, run: Usd.Prim, labels: Mapping[str, int]
     ) -> dict[str, np.ndarray]:
-        """Return the lumen mesh of a Navier-Stokes run, with its regions.
+        """Return the lumen mesh of a run at rest, with its regions.
+
+        A lattice run has the surface of the lumen only: its tetrahedra are
+        those of the lattice.
 
         Args:
             run: Prim of the run.
             labels: Port name -> region of its faces.
         """
-        volume = self._child(run, UsdGeom.TetMesh)
         lumen = self._child(run, UsdGeom.Mesh)
-        points_mm = self._points_mm(volume)
-        # The points of the lumen are some of the points of the mesh.
-        vertices = np.asarray(cKDTree(points_mm).query(self._points_mm(lumen))[1])
         faces = np.asarray(
             lumen.GetFaceVertexIndicesAttr().Get(Usd.TimeCode.EarliestTime())
         )
@@ -616,6 +766,19 @@ class AortaProcessFlowUSD(MONAIPhysioBase):
         for name, index in read_regions(lumen).items():
             if name != self.WALL:
                 regions[index] = labels[name]
+        surface_mm = self._points_mm(lumen)
+        workflow = read_attributes(run, "PhysioSimulationAPI")["workflow"]
+        if not issubclass(self.WORKFLOWS[workflow], AortaWorkflowSimulateFlow3DNS):
+            return {
+                "points_mm": surface_mm,
+                "boundary_faces": faces.reshape(-1, 3),
+                "boundary_regions": regions,
+            }
+        volume = self._blood_mesh(run)
+        assert volume is not None  # _missing has found it.
+        points_mm = self._points_mm(volume)
+        # The points of the lumen are some of the points of the mesh.
+        vertices = np.asarray(cKDTree(points_mm).query(surface_mm)[1])
         return {
             "points_mm": points_mm,
             "tetrahedra": np.asarray(

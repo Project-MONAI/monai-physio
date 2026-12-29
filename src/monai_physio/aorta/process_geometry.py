@@ -68,8 +68,9 @@ class AortaProcessGeometry(MONAIPhysioBase):
     WALL_LABEL = 2
     FIRST_PORT_LABEL = 10
 
-    #: Names that a USD file gives to the wall and to its elastic support.
-    NOT_PORTS = ("wall", "tether")
+    #: Names that a USD file gives to the wall, its elastic support and its fixed
+    #: points.
+    NOT_PORTS = ("wall", "tether", "clamp")
 
     #: Thickness of the root and distal plugs, beyond which the vessel is
     #: removed.

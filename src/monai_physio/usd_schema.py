@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
-from typing import Any, Optional
+from typing import Any, Optional, Union
 
 import numpy as np
 from numpy.typing import NDArray
@@ -33,6 +33,8 @@ NAMESPACE = "physio"
 FIELD_PREFIX = f"{NAMESPACE}:"
 #: Family of the ``GeomSubset`` prims that are the regions of a surface.
 REGION_FAMILY = "physioRegion"
+#: Family of the ``GeomSubset`` prims that name some of the points of a mesh.
+POINT_FAMILY = "physioPoints"
 #: Label vocabularies of a part: the organ names of the segmenter, and SNOMED CT.
 ORGAN_NAMES = "class"
 SNOMED_CT = "snomed_ct"
@@ -99,6 +101,10 @@ SCHEMAS: Mapping[str, Mapping[str, Optional[Sdf.ValueTypeName]]] = {
         "precision": _Type.Token,
         "sound_speed_m_s": _Type.Double,
         "smagorinsky": _Type.Double,
+        "geometry_spacing_mm": _Type.Double,
+        "margin_mm": _Type.Double,
+        "collar_mm": _Type.Double,
+        "meshed_wall_thickness_mm": _Type.Double,
     },
     "PhysioImageAPI": {
         "dimensions": _Type.Int3,
@@ -276,7 +282,8 @@ def write_part(prim: Usd.Prim, organ_name: str, label_id: Optional[int] = None) 
 
 
 def write_regions(
-    mesh: UsdGeom.Mesh, faces: Mapping[str, NDArray[np.integer[Any]]]
+    mesh: Union[UsdGeom.Mesh, UsdGeom.TetMesh],
+    faces: Mapping[str, NDArray[np.integer[Any]]],
 ) -> None:
     """Name pieces of a surface, as ``GeomSubset`` prims under it.
 
@@ -284,7 +291,7 @@ def write_regions(
     *faces* does not name are deactivated.
 
     Args:
-        mesh: The surface.
+        mesh: The surface, or a tetrahedral mesh with surface faces.
         faces: Region name -> indices of its faces. No face is in two regions.
 
     Raises:
@@ -309,7 +316,9 @@ def write_regions(
             subset.GetPrim().SetActive(False)
 
 
-def read_regions(mesh: UsdGeom.Mesh) -> dict[str, NDArray[np.int32]]:
+def read_regions(
+    mesh: Union[UsdGeom.Mesh, UsdGeom.TetMesh],
+) -> dict[str, NDArray[np.int32]]:
     """Return the regions of a surface: name -> indices of its faces."""
     return {
         subset.GetPrim().GetName(): np.asarray(subset.GetIndicesAttr().Get())
