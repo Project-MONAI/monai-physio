@@ -264,7 +264,10 @@ class AortaProcessFlowUSD(MONAIPhysioBase):
         domain = result.get("mesh", result.get("lattice", {}))
         if not set(AortaWorkflowSimulateFlowFSIBase.WALL_MESH_KEYS) <= set(domain):
             return None
-        points = lps_points_to_usd(np.asarray(domain["wall_points_mm"]))
+        # In 64 bits, as the points of the lumen are converted: both round alike.
+        points = lps_points_to_usd(
+            np.asarray(domain["wall_points_mm"], dtype=np.float64)
+        )
         tetrahedra = np.asarray(domain["wall_tetrahedra"], dtype=np.int32)
         tether = np.asarray(domain["wall_tether_faces"], dtype=np.int32)
         # The supported faces come first, then the rest of the surface.

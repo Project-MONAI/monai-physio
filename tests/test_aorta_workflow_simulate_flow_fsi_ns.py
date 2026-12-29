@@ -390,8 +390,12 @@ def test_the_file_holds_the_wall_at_rest_and_what_holds_it(
     fsi_result: dict[str, Any], tmp_path: Path
 ) -> None:
     """The wall of the file is the one that runs, and a file without it says so."""
+    # A mesh that is given to the workflow may have points of 32 bits.
+    mesh = dict(fsi_result["mesh"])
+    for name in ("points_mm", "wall_points_mm"):
+        mesh[name] = np.asarray(mesh[name], dtype=np.float32)
     path = tmp_path / "aorta_flow.usd"
-    AortaVisualizeFlowNS().save_flow_usd(fsi_result, str(path))
+    AortaVisualizeFlowNS().save_flow_usd({**fsi_result, "mesh": mesh}, str(path))
     stage = Usd.Stage.Open(str(path))
     run = stage.GetPrimAtPath("/World/aorta_flow")
     wall = UsdGeom.TetMesh(run.GetChild("Wall"))
