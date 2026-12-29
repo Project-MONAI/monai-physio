@@ -77,7 +77,7 @@ git lfs pull            # fetch LFS files if you already cloned
 If you clone after running `git lfs install`, LFS files are pulled automatically with `git clone`.
 
 ### Install Dependencies
-Install PyTorch for your GPU, `torch-scatter` and cuDSS first, as in
+Install PyTorch for your GPU and cuDSS first, as in
 [docs/installation.rst](../docs/installation.rst); the GPU, PhysicsNeMo and
 flow-solver buckets need them. Then:
 
@@ -173,8 +173,7 @@ tests.
   tetrahedral meshing). Opt in: `--run-simpleware`. (Combine with
   `--run-gpu`, and `--run-slow` for the segmentation tests.)
 - `@pytest.mark.requires_physicsnemo` - Tests needing PhysicsNeMo (a base
-  dependency, requires Python >= 3.11); MeshGraphNet tests also need the
-  user-installed `torch-scatter`. Opt in: `--run-physicsnemo`.
+  dependency, requires Python >= 3.11). Opt in: `--run-physicsnemo`.
 - `@pytest.mark.tutorial` - Tutorial scripts run end-to-end (SLOW, never in
   CI). Opt in: `--run-tutorials`.
 
