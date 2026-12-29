@@ -150,6 +150,21 @@
        <h2>3D Blood Flow With a Moving Aortic Wall in the Tutorial 13 Aorta</h2>
        <p>Couple the 3D flow to an elastic aortic wall and measure its bulge, distensibility and pulse-wave speed.</p>
      </a>
+     <a class="mphysio-card" href="tutorials.html#tutorial-22-3d-rigid-wall-lattice-boltzmann-blood-flow-in-the-tutorial-13-aorta">
+       <span class="mphysio-card__number">22</span>
+       <h2>3D Rigid-Wall Lattice-Boltzmann Blood Flow in the Tutorial 13 Aorta</h2>
+       <p>Repeat the 3D rigid-wall flow with a mesh-free lattice-Boltzmann solver and compare it with Tutorial 20.</p>
+     </a>
+     <a class="mphysio-card" href="tutorials.html#tutorial-23-3d-lattice-boltzmann-blood-flow-with-a-moving-aortic-wall-in-the-tutorial-13-aorta">
+       <span class="mphysio-card__number">23</span>
+       <h2>3D Lattice-Boltzmann Blood Flow With a Moving Aortic Wall in the Tutorial 13 Aorta</h2>
+       <p>Couple the lattice-Boltzmann blood of Tutorial 22 to the elastic wall of Tutorial 21.</p>
+     </a>
+     <a class="mphysio-card" href="tutorials.html#tutorial-24-navier-stokes-against-lattice-boltzmann-in-the-tutorial-13-aorta">
+       <span class="mphysio-card__number">24</span>
+       <h2>Navier-Stokes Against Lattice Boltzmann in the Tutorial 13 Aorta</h2>
+       <p>Compare the two solvers' pressures, flows, fields and wall motion, and measure their speed and memory.</p>
+     </a>
      <a class="mphysio-card" href="tutorials.html#tutorial-25-view-the-tutorial-1-usd-with-the-newton-viewer">
        <span class="mphysio-card__number">25</span>
        <h2>View the Tutorial 1 USD With the Newton Viewer</h2>
@@ -182,6 +197,10 @@
        <a class="mphysio-topic-card" href="viewing_usd.html">
          <h3>Viewing USD Files</h3>
          <p>Set up an Omniverse Kit app with RTX rendering and open the scenes the workflows produce.</p>
+       </a>
+       <a class="mphysio-topic-card" href="slicer_extension.html">
+         <h3>3D Slicer Extension</h3>
+         <p>Use select MONAI Physio capabilities - USD export, heart and lung motion, and aortic flow - from 3D Slicer.</p>
        </a>
        <a class="mphysio-topic-card" href="cli_scripts/byod_tutorials.html">
          <h3>Bring Your Own Data</h3>
@@ -234,6 +253,7 @@ close every section.
    quickstart
    tutorials
    viewing_usd
+   slicer_extension
    cli_scripts/byod_tutorials
    architecture
 

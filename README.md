@@ -28,6 +28,7 @@ for users and contributors. Key sections:
 - [Installation](https://project-monai.github.io/monai-physio/installation.html) and [Quickstart](https://project-monai.github.io/monai-physio/quickstart.html)
 - [Tutorials](https://project-monai.github.io/monai-physio/tutorials.html) - runnable end-to-end workflows and their datasets. Most numbered tutorials ship multiple organ/dataset variant scripts (heart, lung, duke_heart) that share the same workflow class, so you can see how to adapt a workflow to your own anatomy and data
 - [CLI & Scripts Guide](https://project-monai.github.io/monai-physio/cli_scripts/overview.html) - command-line tools for conversion, segmentation, registration, and USD workflows
+- [3D Slicer Extension](https://project-monai.github.io/monai-physio/slicer_extension.html) - select MONAI Physio capabilities (USD export, heart and lung motion, aortic flow) in 3D Slicer
 - [API Reference](https://project-monai.github.io/monai-physio/api/index.html) - workflow, registration, segmentation, and USD classes
 - [Developer Guides](https://project-monai.github.io/monai-physio/developer/core.html) - architecture, extension points, and implementation conventions
 - [Contributing](CONTRIBUTING.md) and [Testing](https://project-monai.github.io/monai-physio/testing.html)
@@ -57,8 +58,6 @@ example, with CUDA 12.8 PyTorch 2.11:
 
 ```
 pip install torch==2.11.0 torchvision --index-url https://download.pytorch.org/whl/cu128
-# AI surrogates (MeshGraphNet): torch-scatter matching that PyTorch
-pip install torch-scatter --only-binary torch-scatter -f https://data.pyg.org/whl/torch-2.11.0+cu128.html
 # Fluid simulation: cuDSS for that CUDA major version
 pip install nvidia-cudss-cu12
 pip install monai-physio
@@ -66,8 +65,7 @@ pip install monai-physio
 
 See the
 [installation guide](https://project-monai.github.io/monai-physio/installation.html)
-for choosing these packages, building `torch-scatter` when no wheel matches
-your PyTorch, and source installs.
+for choosing these packages and for source installs.
 
 For unstructured tetrahedral meshes with netgen
 (`ProcessVolumetricMesh.extract_label_tetrahedra_netgen`), add the optional `netgen`

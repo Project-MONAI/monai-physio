@@ -11,7 +11,7 @@ Tutorials
      <p class="mphysio-kicker">MONAI Physio tutorials</p>
      <h1>From a CT scan to an animated digital twin</h1>
      <p>
-       Twenty-two numbered stages across 41 Python scripts.
+       Twenty-five numbered stages across 44 Python scripts.
        Each one drives the real workflow classes end-to-end on downloadable
        data, shows what it produced, and ends with the handful of constants
        to change so it runs on your own scans. New to the toolkit? Tutorial 00
@@ -260,6 +260,12 @@ second run is cheap and later tutorials pick up earlier results automatically.
        <h2>Navier-Stokes Against Lattice Boltzmann in the Tutorial 13 Aorta</h2>
        <p>Compare the two solvers' pressures, flows, fields and wall motion, and measure their speed and memory.</p>
        <span class="mphysio-card__meta">Tutorials 20-23 output</span>
+     </a>
+     <a class="mphysio-card" href="#tutorial-25-view-the-tutorial-1-usd-with-the-newton-viewer">
+       <span class="mphysio-card__number">25</span>
+       <h2>View the Tutorial 1 USD With the Newton Viewer</h2>
+       <p>Play the animated heart USD in a lightweight Newton window, or from the monai-physio-view command.</p>
+       <span class="mphysio-card__meta">Tutorial 1 output</span>
      </a>
    </section>
 
