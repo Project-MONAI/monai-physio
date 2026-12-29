@@ -174,3 +174,35 @@ surface = ProcessUSD().load_usd_as_vtk(
 
 **Automated conversion:** None needed. Ask for time code 0 where the first saved frame
 is wanted. Files that were written before are not changed.
+
+## Migration scripts in utils/ - moved to `utils/code_migration/`
+
+**Change:** the scripts that convert code and files for a new release are in
+`utils/code_migration/`. Their names and arguments are the same:
+
+- `migrate_extract_label_tetrahedra.py`
+- `migrate_flow_ns.py`
+- `migrate_process_contours.py`
+- `rename_tools_to_process.py`
+- `rename_usd_fields.py`
+
+`utils/ai_agent_github_reviews.py`, `utils/setup_feature_worktree.py` and
+`utils/patches/unigradicon_augment_identity.patch` are gone, with no replacement.
+
+**Why:** the migration scripts are in one place, apart from the other utilities. AI
+agents now review pull requests and create worktrees without the removed scripts.
+
+**Before**
+
+```bash
+python utils/rename_usd_fields.py FILE.usd OUTPUT.usd
+```
+
+**After**
+
+```bash
+python utils/code_migration/rename_usd_fields.py FILE.usd OUTPUT.usd
+```
+
+**Automated conversion:** None needed. Change the path where a command or script
+names one of the five files.
