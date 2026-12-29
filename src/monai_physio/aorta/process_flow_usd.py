@@ -543,7 +543,11 @@ class AortaProcessFlowUSD(MONAIPhysioBase):
             self.WORKFLOWS[workflow_name], AortaWorkflowSimulateFlowFSIBase
         )
         if moving:
-            solid = read_attributes(part, "PhysioMaterialAPI", instance="solid")
+            solid = (
+                read_attributes(part, "PhysioMaterialAPI", instance="solid")
+                if part
+                else {}
+            )
             if not set(self.SOLID) <= set(solid):
                 missing.append("the material of the wall")
             if not any("stiffness_pa_m" in spring for spring in springs):

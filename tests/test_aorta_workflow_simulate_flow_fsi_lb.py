@@ -35,6 +35,10 @@ FRAME_INTERVAL_S = 0.05
 # The wall is meshed on a 1 mm grid, three spacings thick; the lattice is finer.
 GEOMETRY_SPACING_MM = 1.0
 SPACING_MM = 0.5
+# Not the defaults, so that a run repeated from its file shows a lost setting. The
+# collar is near its default, so that the wall moves as in the baseline picture.
+COLLAR_MM = 2.01
+MARGIN_MM = 2.5
 
 
 @pytest.fixture(scope="module")
@@ -54,6 +58,8 @@ def fsi_result() -> dict[str, Any]:
     workflow.set_frame_interval_s(FRAME_INTERVAL_S)
     workflow.set_geometry_spacing_mm(GEOMETRY_SPACING_MM)
     workflow.set_spacing_mm(SPACING_MM)
+    workflow.set_collar_mm(COLLAR_MM)
+    workflow.set_margin_mm(MARGIN_MM)
     return workflow.process(arch_labelmap(), **inflow_arguments())
 
 
@@ -168,6 +174,8 @@ def test_a_run_is_repeated_from_its_file(
     """The USD file alone gives the flow, the pressure and the wall motion again."""
     path = tmp_path / "aorta_flow.usd"
     again = check_rerun(AortaVisualizeFlowLB(), fsi_result, path)
+    assert again["settings"]["collar_mm"] == COLLAR_MM
+    assert again["settings"]["margin_mm"] == MARGIN_MM
     check_wall_rerun(fsi_result, again, "lattice", "wall_displacement_m")
 
 

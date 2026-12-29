@@ -222,6 +222,7 @@ def test_prepare_rejects_reserved_or_duplicate_branch_names() -> None:
         {"BCT": 9, "bct": 10},
         {"Wall": BRANCH},
         {"tether": BRANCH},
+        {"clamp": BRANCH},
         {"LSA 1": 9, "LSA-1": 10},
     ):
         with pytest.raises(ValueError, match="must differ"):

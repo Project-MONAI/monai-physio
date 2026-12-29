@@ -41,6 +41,9 @@ DT_S = 0.01
 FRAME_INTERVAL_S = 0.05
 # The workflow meshes the default 1.5 mm wall three 1 mm grid spacings thick.
 SPACING_MM = 1.0
+# Not the default, so that a run repeated from its file shows a lost setting, and
+# near it, so that the wall moves as in the baseline picture.
+COLLAR_MM = 2.01
 MESHED_WALL_MM = 3.0
 
 
@@ -60,6 +63,7 @@ def run_fsi(flow_parameters: AortaFlowParameters) -> dict[str, Any]:
     workflow.set_beats(2)
     workflow.set_dt_s(DT_S)
     workflow.set_spacing_mm(SPACING_MM)
+    workflow.set_collar_mm(COLLAR_MM)
     workflow.set_frame_interval_s(FRAME_INTERVAL_S)
     return workflow.process(
         arch_labelmap(),
@@ -376,6 +380,7 @@ def test_a_run_is_repeated_from_its_file(
     """The USD file alone gives the flow, the pressure and the wall motion again."""
     path = tmp_path / "aorta_flow.usd"
     again = check_rerun(AortaVisualizeFlowNS(), fsi_result, path)
+    assert again["settings"]["collar_mm"] == COLLAR_MM
     check_wall_rerun(fsi_result, again, "mesh", "displacement_m")
 
 
@@ -434,6 +439,10 @@ def test_the_file_holds_the_wall_at_rest_and_what_holds_it(
     stage.RemovePrim(wall.GetPath())
     stage.Save()
     with pytest.raises(ValueError, match="lacks the mesh of the wall of its run"):
+        AortaProcessFlowUSD().load_run(str(path))
+    run.RemoveProperty(attribute_name("PhysioSimulationAPI", "anatomy"))
+    stage.Save()
+    with pytest.raises(ValueError, match="lacks the anatomy, .*material of the wall"):
         AortaProcessFlowUSD().load_run(str(path))
 
 
