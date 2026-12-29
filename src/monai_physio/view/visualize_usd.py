@@ -315,10 +315,8 @@ class _Mesh:
         if inputs.get("enable_diffuse_transmission") is False:
             scattered = 0.0
         total = reflected * (1.0 - scattered) + scattered
-        if total <= 0.0:
-            return None
         return TissueLook(
-            scattering=scattered / total,
+            scattering=scattered / total if total > 0.0 else 0.0,
             scattering_color=(float(color[0]), float(color[1]), float(color[2])),
             depth_m=0.01 * scale,
             depth_ratios=(float(ratios[0]), float(ratios[1]), float(ratios[2])),

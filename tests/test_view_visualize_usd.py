@@ -247,6 +247,12 @@ def test_the_look_of_a_tissue_comes_from_its_omnisurface(tmp_path: Path) -> None
         VisualizeUSD(path).draw(recorder)  # type: ignore[arg-type]
         switched = recorder.meshes["/World/organ"]["tissue"]
         assert switched == replace(look, scattering=scattering)
+    # Also when nothing but the highlights is left.
+    shader.GetInput("diffuse_reflection_weight").Set(0.0)
+    stage.GetRootLayer().Save()
+    VisualizeUSD(path).draw(recorder)  # type: ignore[arg-type]
+    only_highlights = recorder.meshes["/World/organ"]["tissue"]
+    assert only_highlights == replace(look, scattering=0.0)
 
 
 def test_a_file_without_cameras_gets_a_front_view(tmp_path: Path) -> None:

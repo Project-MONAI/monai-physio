@@ -30,7 +30,7 @@ def read_ahead(
     """Read the files of some packages during a ``with`` block.
 
     Args:
-        packages: Names of the packages, first needed first; one that is not
+        packages: Names of top-level packages, first needed first; one that is not
             installed is left out.
 
     Yields:
