@@ -120,6 +120,25 @@ class Camera:
         )
 
 
+@dataclass(frozen=True)
+class TissueLook:
+    """How a surface scatters light under it and reflects some at it.
+
+    Colors are as displayed (sRGB), like the ``color`` of a mesh.
+    """
+
+    #: Share [0-1] of the light that scatters under the surface before it leaves.
+    scattering: float
+    #: Color of that light.
+    scattering_color: tuple[float, float, float]
+    #: How far [m] it travels, times ``depth_ratios`` for red, green and blue.
+    depth_m: float
+    depth_ratios: tuple[float, float, float]
+    #: Strength and roughness [0-1] of the highlight.
+    specular: float
+    roughness: float
+
+
 class DrawTarget(Protocol):
     """The drawing calls a visualizer may make; Newton's viewers provide them.
 
@@ -137,6 +156,7 @@ class DrawTarget(Protocol):
         scalars: Optional[wp.array[wp.float32]] = None,
         colormap: Optional[str] = None,
         color: Optional[tuple[float, float, float]] = None,
+        tissue: Optional[TissueLook] = None,
         opacity: Optional[float] = None,
         dynamic: bool = False,
         hidden: bool = False,
@@ -146,10 +166,12 @@ class DrawTarget(Protocol):
         """Draw a triangle mesh in a fixed ``color``, or colored by ``scalars``.
 
         ``scalars`` are per-vertex values in [0, 1], mapped through the named
-        matplotlib ``colormap``. A hidden object stays known to the viewer, so
-        a later call without ``hidden`` shows it again. Without
-        ``backface_culling`` the mesh shows from both sides. A mesh ``on_plane``
-        lies on the cutting plane of the viewer, which does not cut it.
+        matplotlib ``colormap``. ViewerRTX draws an opaque mesh in a fixed color
+        as the ``tissue`` it is given; ViewerGL ignores it. A hidden object stays
+        known to the viewer, so a later call without ``hidden`` shows it again.
+        Without ``backface_culling`` the mesh shows from both sides. A mesh
+        ``on_plane`` lies on the cutting plane of the viewer, which does not cut
+        it.
         """
 
     def remove_mesh(self, name: str) -> None:

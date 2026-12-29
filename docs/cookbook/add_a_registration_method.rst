@@ -78,7 +78,8 @@ by dropping to cheaper settings - automated tests rely on it.
 residual, and composes. One implementation, identical for every backend.
 
 **5. Export it** from ``src/monai_physio/__init__.py``, next to the other
-``register_images_*`` imports, and add it to ``__all__``.
+``register_images_*`` imports, and add it to ``_MODULE_OF``, which loads the module at
+the first use of the class, and to ``__all__``.
 
 **6. Add it to the CLI dispatch** in
 ``src/monai_physio/cli/_method_factories.py`` - the single place strings become

@@ -60,6 +60,29 @@ and ``--screenshot out.png`` renders one frame offscreen. The viewer runs as its
 another program, such as 3D Slicer, with ``subprocess.Popen`` and the Python
 environment that has the extra installed.
 
+The first use of the viewer takes several seconds longer, because the code it runs
+on the GPU is compiled then; the result is kept on disk for later. To do that
+beforehand, for example when the viewer is installed, run:
+
+.. code-block:: bash
+
+   monai-physio-view --prepare
+
+It shows no window and exits with code 0 when it is done, or with code 1 and an
+``Error:`` line when the viewer cannot run or is not ready after five minutes. Run
+after a restart of the computer, it also brings the files that the viewer loads
+into memory, so that the viewer then opens sooner.
+
+This leaves out the RTX renderer, whose first use compiles shaders for minutes. On a
+computer that will use it, also run:
+
+.. code-block:: bash
+
+   monai-physio-view --rtx --prepare
+
+That needs the ``view-rtx`` extra, takes several minutes and about 0.5 GB on disk
+the first time, and gives up after half an hour instead of five minutes.
+
 Launching from another program
 ------------------------------
 
@@ -77,10 +100,21 @@ failure cannot affect it:
 of the viewer, which keeps running when the host exits. On Windows, a viewer
 started from a terminal shows its messages there, and closing that terminal may
 close the viewer too. The keyword arguments are the options of the command line
-except ``--screenshot``, which needs the command line itself; :func:`monai_physio.view.launch_command`
-returns that command line instead, for a host that starts processes its own
-way (``QProcess`` in Slicer). Neither function needs the viewer's packages in
-the host's Python, but both need ``monai-physio`` itself there. A host whose
+except ``--screenshot``, which needs the command line itself, and ``--prepare``,
+for which there is :func:`monai_physio.view.prepare`:
+
+.. code-block:: python
+
+   from monai_physio.view import prepare
+
+   preparation = prepare(python=viewer_python)  # rtx=True: the RTX renderer
+   ...
+   ready = preparation.wait() == 0
+
+:func:`monai_physio.view.launch_command`
+returns the command line instead, for a host that starts processes its own
+way (``QProcess`` in Slicer). None of these functions needs the viewer's packages in
+the host's Python, but all need ``monai-physio`` itself there. A host whose
 Python has no ``monai_physio`` (Simpleware's embedded Python) starts the same
 command line itself, with the Python that has ``monai-physio[view]``:
 
@@ -212,15 +246,18 @@ With the RTX renderer the light starts at the camera. Press the spacebar to
 move the light to the camera again: it then shines along the
 camera's view direction and stays fixed while the camera moves, until the
 spacebar is pressed again, which places it at the camera's new position.
-Surfaces are drawn matte with the RTX renderer, so a highlight does not add
-white to their colors where they face the light.
+An opaque surface in its USD color that has an OmniSurface material, as the
+workflows write for anatomy, is drawn as tissue: some of the light scatters under
+it, and it has soft highlights. Every other surface is drawn matte, so that a
+highlight does not change the colors of values.
 
 By default it draws each mesh in one flat color: the prim's ``displayColor``
 if it has one, otherwise the base color of its bound material (the tissue color
 the workflows author on the OmniSurface, else the UsdPreviewSurface
-``diffuseColor``), otherwise grey. The rest of the OmniSurface material, such as
-subsurface scattering, is not shown. Use an Omniverse Kit application, below,
-to see it. Tetrahedral meshes (``UsdGeomTetMesh``) are shown by their surface.
+``diffuseColor``), otherwise grey. The RTX renderer also shows the subsurface
+scattering and the highlights of the OmniSurface material, at the brightness of
+the flat color; an Omniverse Kit application, below, shows the material as it is
+written. Tetrahedral meshes (``UsdGeomTetMesh``) are shown by their surface.
 A mesh the file marks ``doubleSided`` is drawn from both sides; any other
 mesh shows only the side its triangles face, which follows the ``orientation``
 of the mesh and a mirroring transform.

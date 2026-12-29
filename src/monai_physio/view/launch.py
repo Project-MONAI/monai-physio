@@ -145,3 +145,27 @@ def launch(
         stdin=subprocess.PIPE if control else subprocess.DEVNULL,
         start_new_session=True,
     )
+
+
+def prepare(
+    *, python: Union[str, Path, None] = None, rtx: bool = False
+) -> subprocess.Popen[bytes]:
+    """Prepare the viewer in a process of its own, and return at once.
+
+    The first use of the viewer compiles its GPU code, which takes several
+    seconds. This does so beforehand and shows no window, for example after an
+    installation. The process ends with code 0 when it is done, or with code 1
+    and an ``Error:`` line; its ``wait`` returns that code. It keeps running
+    when the caller exits.
+
+    Args:
+        python: Python with ``monai-physio[view]`` installed; the running one
+            when omitted.
+        rtx: Prepare the RTX renderer (``view-rtx`` extra) instead of the
+            OpenGL one, which takes minutes and about 0.5 GB on disk.
+    """
+    return subprocess.Popen(
+        [*launch_command(python=python, rtx=rtx), "--prepare"],
+        stdin=subprocess.DEVNULL,
+        start_new_session=True,
+    )

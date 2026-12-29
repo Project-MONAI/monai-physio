@@ -114,7 +114,8 @@ Optional extras
   ``monai-physio-view --rtx``: the
   pre-release, NVIDIA-licensed ``ovrtx`` and ``ovstage`` packages. It needs an
   RTX-capable NVIDIA GPU (GeForce RTX 3070 class or newer) and a recent
-  driver; its first run compiles shaders for up to several minutes. See the
+  driver; its first run compiles shaders for up to several minutes, which
+  ``monai-physio-view --rtx --prepare`` does beforehand. See the
   `ovrtx driver requirements
   <https://nvidia-omniverse.github.io/ovrtx/0.7.0/driver_requirements.html>`_.
 * ``[dev]`` - development, test and documentation tooling plus ``[aorta]``

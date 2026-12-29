@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Optional
 
@@ -10,6 +11,7 @@ import numpy as np
 import pytest
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade, Vt
 
+from monai_physio.view.visualize_base import TissueLook
 from monai_physio.view.visualize_usd import VisualizeUSD
 
 pytestmark = pytest.mark.requires_gpu
@@ -83,12 +85,14 @@ class _Recorder:
         scalars: Optional[Any] = None,
         colormap: Optional[str] = None,
         color: Optional[tuple[float, float, float]] = None,
+        tissue: Optional[TissueLook] = None,
         opacity: Optional[float] = None,
         dynamic: bool = False,
         hidden: bool = False,
         backface_culling: bool = True,
     ) -> None:
         self.meshes[name] = {
+            "tissue": tissue,
             "points": points.numpy(),
             "indices": indices.numpy(),
             "color": color,
@@ -197,6 +201,58 @@ def test_color_comes_from_the_bound_material_without_display_color(
     recorder = _Recorder()
     VisualizeUSD(path).draw(recorder)  # type: ignore[arg-type]
     assert recorder.meshes["/World/organ"]["color"] == pytest.approx((0.34, 0.0, 0.0))
+
+
+def test_the_look_of_a_tissue_comes_from_its_omnisurface(tmp_path: Path) -> None:
+    """The share of scattered light is kept; the scale is taken as centimetres."""
+    path = tmp_path / "painted.usda"
+    _write_painted_stage(path, with_camera=False)
+    painted, recorder = _Recorder(), _Recorder()
+    VisualizeUSD(path).draw(painted)  # type: ignore[arg-type]
+    assert painted.meshes["/World/organ"]["tissue"] is None  # only a color
+
+    stage = Usd.Stage.Open(str(path))
+    shader = UsdShade.Shader.Get(stage, "/World/Looks/organ/Shader")
+    material = UsdShade.Material.Get(stage, "/World/Looks/organ")
+    material.CreateSurfaceOutput("mdl").ConnectToSource(shader.ConnectableAPI(), "out")
+    kinds = Sdf.ValueTypeNames
+    for name, value in (
+        ("diffuse_reflection_weight", 0.15),
+        ("subsurface_weight", 0.2),
+        ("subsurface_scale", 0.5),
+        ("specular_reflection_weight", 0.6),
+        ("specular_reflection_roughness", 0.3),
+    ):
+        shader.CreateInput(name, kinds.Float).Set(value)
+    for name, color in (
+        ("subsurface_transmission_color", (0.75, 0.25, 0.125)),
+        ("subsurface_scattering_color", (1.0, 0.5, 0.25)),
+    ):
+        shader.CreateInput(name, kinds.Color3f).Set(Gf.Vec3f(*color))
+    stage.GetRootLayer().Save()
+    VisualizeUSD(path).draw(recorder)  # type: ignore[arg-type]
+    look = recorder.meshes["/World/organ"]["tissue"]
+    # 0.2 of the light scatters and 0.15 of the other 0.8 is reflected.
+    assert look.scattering == pytest.approx(0.2 / (0.2 + 0.15 * 0.8))
+    assert look.scattering_color == (0.75, 0.25, 0.125)
+    assert look.depth_m == pytest.approx(0.005)
+    assert look.depth_ratios == (1.0, 0.5, 0.25)
+    assert (look.specular, look.roughness) == pytest.approx((0.6, 0.3))
+
+    # A material may switch scattering off; its highlights stay.
+    switch = shader.CreateInput("enable_diffuse_transmission", kinds.Bool)
+    for enabled, scattering in ((True, look.scattering), (False, 0.0)):
+        switch.Set(enabled)
+        stage.GetRootLayer().Save()
+        VisualizeUSD(path).draw(recorder)  # type: ignore[arg-type]
+        switched = recorder.meshes["/World/organ"]["tissue"]
+        assert switched == replace(look, scattering=scattering)
+    # Also when nothing but the highlights is left.
+    shader.GetInput("diffuse_reflection_weight").Set(0.0)
+    stage.GetRootLayer().Save()
+    VisualizeUSD(path).draw(recorder)  # type: ignore[arg-type]
+    only_highlights = recorder.meshes["/World/organ"]["tissue"]
+    assert only_highlights == replace(look, scattering=0.0)
 
 
 def test_a_file_without_cameras_gets_a_front_view(tmp_path: Path) -> None:

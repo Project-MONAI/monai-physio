@@ -14,7 +14,7 @@ from collections import OrderedDict
 from collections.abc import Mapping, Sequence
 from importlib.util import find_spec
 from pathlib import Path
-from typing import Any, Optional, Union
+from typing import Any, ClassVar, Optional, Union
 
 import numpy as np
 import warp as wp
@@ -28,7 +28,7 @@ from .process_cutting_plane import CuttingTarget, ProcessCuttingPlane
 from .process_usd_source import ProcessUSDSource
 from .viewer_base import ViewerBase
 from .visualize_arrays import VisualizeArrays
-from .visualize_base import LayerTarget, VisualizeBase
+from .visualize_base import LayerTarget, TissueLook, VisualizeBase
 from .visualize_flow_usd import VisualizeFlowUSD
 from .visualize_image import VisualizeImage
 from .visualize_image_usd import VisualizeImageUSD
@@ -62,8 +62,8 @@ class _NewtonTarget:
     #: their own: at most this many, and fewer for a mesh so large that they would
     #: hold more than this many points together (but at least two).
     _RTX_KEPT_FRAMES, _RTX_KEPT_POINTS = 64, 8_000_000
-    #: Roughness of ViewerRTX meshes: matte, because the light is at the camera
-    #: and a highlight adds white to the colors where a surface faces it.
+    #: Roughness of ViewerRTX meshes that are no tissue: matte, because the light
+    #: is at the camera and a highlight adds white to the colors that face it.
     _RTX_ROUGHNESS = 1.0
     #: Color of a ViewerRTX mesh that is given none.
     _RTX_DEFAULT_COLOR = (0.7, 0.7, 0.7)
@@ -98,9 +98,12 @@ class _NewtonTarget:
         #: Per mesh name: the kept coloring that is shown, as the arguments
         #: that hide it again (object name, points, indices, texture).
         self._rtx_shown: dict[str, tuple[str, Any, Any, Any]] = {}
-        #: Per mesh name: the fixed color, opacity and texture object last sent
-        #: to RTX, and whether that was in the frame the mesh was first drawn.
-        self._rtx_flat: dict[str, tuple[Any, Any, NDArray[np.uint8], bool]] = {}
+        #: Per mesh name: the fixed color, opacity, look and texture object last
+        #: sent to RTX, and whether that was in the frame the mesh was first drawn.
+        self._rtx_flat: dict[str, tuple[Any, Any, Any, NDArray[np.uint8], bool]] = {}
+        #: Per mesh name: the looks it was drawn with; ``None`` is matte. Kept when
+        #: the mesh is given up, as Newton keeps the materials.
+        self._rtx_looks: dict[str, list[Optional[TissueLook]]] = {}
         #: Names drawn as colored spheres instead of colored segments with RTX.
         self._beads: set[str] = set()
 
@@ -135,6 +138,7 @@ class _NewtonTarget:
         name: str,
         color: Optional[tuple[float, float, float]],
         opacity: Optional[float],
+        tissue: Optional[TissueLook],
     ) -> NDArray[np.uint8]:
         """Texture of one color for a mesh drawn in a fixed color with ViewerRTX.
 
@@ -143,16 +147,24 @@ class _NewtonTarget:
         replaced whenever the color or the opacity changes. It is also
         replaced once after the mesh was first drawn: ViewerRTX draws a
         translucent mesh black with the material of its first frame.
+
+        ViewerRTX never sends a material again that it has sent before, and has
+        one for each mesh, opacity and content of a texture. So that each
+        ``tissue`` of a mesh gets a material of its own, its texture has its own
+        width.
         """
         sent = self._rtx_flat.get(name)
-        if sent is None or sent[:2] != (color, opacity) or sent[3]:
+        if sent is None or sent[:3] != (color, opacity, tissue) or sent[4]:
+            looks = self._rtx_looks.setdefault(name, [None])
+            if tissue not in looks:
+                looks.append(tissue)
+            width = self._COLORMAP_ROWS + looks.index(tissue)
             rgb = np.asarray(self._RTX_DEFAULT_COLOR if color is None else color)
-            texture = np.empty(
-                (self._COLORMAP_ROWS, self._COLORMAP_ROWS, 3), dtype=np.uint8
-            )
+            texture = np.empty((self._COLORMAP_ROWS, width, 3), dtype=np.uint8)
             texture[:] = (rgb * 255).astype(np.uint8)
-            sent = self._rtx_flat[name] = (color, opacity, texture, sent is None)
-        return sent[2]
+            first = sent is None
+            sent = self._rtx_flat[name] = (color, opacity, tissue, texture, first)
+        return sent[3]
 
     def _rtx_log_colored(
         self,
@@ -236,13 +248,65 @@ class _NewtonTarget:
             self._rtx_emit(entry[0])
         self._rtx_shown[name] = (entry[0], points, indices, entry[1])
 
+    def _rtx_material(self, name: str) -> Any:
+        """The material that ViewerRTX made for a mesh; no other mesh has it."""
+        from pxr import UsdShade
+
+        prim = self.viewer._meshes[self.viewer._qualify(name)].GetPrim()
+        return UsdShade.MaterialBindingAPI(prim).GetDirectBinding().GetMaterial()
+
+    def _rtx_scatter(
+        self, name: str, tissue: TissueLook, color: tuple[float, float, float]
+    ) -> None:
+        """Draw a ViewerRTX mesh as a tissue, with the OmniSurface that RTX provides."""
+        from pxr import Gf, Sdf, UsdShade
+
+        material = self._rtx_material(name)
+        if material.GetSurfaceOutput("mdl"):
+            return
+
+        def linear(srgb: tuple[float, float, float]) -> Gf.Vec3f:
+            values = np.asarray(srgb, dtype=np.float64)
+            low = values / 12.92
+            high = ((values + 0.055) / 1.055) ** 2.4
+            return Gf.Vec3f(*np.where(values <= 0.04045, low, high).tolist())
+
+        shader = UsdShade.Shader.Define(
+            self.viewer.stage, material.GetPath().AppendChild("Tissue")
+        )
+        shader.SetSourceAsset("OmniSurface.mdl", "mdl")
+        shader.SetSourceAssetSubIdentifier("OmniSurface", "mdl")
+        kinds = Sdf.ValueTypeNames
+        for key, kind, value in (
+            ("enable_diffuse_transmission", kinds.Bool, True),
+            ("diffuse_reflection_weight", kinds.Float, 1.0),
+            ("diffuse_reflection_color", kinds.Color3f, linear(color)),
+            ("subsurface_weight", kinds.Float, tissue.scattering),
+            (
+                "subsurface_transmission_color",
+                kinds.Color3f,
+                linear(tissue.scattering_color),
+            ),
+            # Despite its name this one is a distance, in units of the scale.
+            (
+                "subsurface_scattering_color",
+                kinds.Color3f,
+                Gf.Vec3f(*tissue.depth_ratios),
+            ),
+            ("subsurface_scale", kinds.Float, tissue.depth_m),
+            ("specular_reflection_weight", kinds.Float, tissue.specular),
+            ("specular_reflection_roughness", kinds.Float, tissue.roughness),
+        ):
+            shader.CreateInput(key, kind).Set(value)
+        material.CreateSurfaceOutput("mdl").ConnectToSource(
+            shader.ConnectableAPI(), "out"
+        )
+
     def _rtx_emit(self, name: str) -> None:
         """Let a textured ViewerRTX mesh emit its texture and reflect no light."""
         from pxr import Gf, Sdf, UsdShade
 
-        prim = self.viewer._meshes[self.viewer._qualify(name)].GetPrim()
-        material = UsdShade.MaterialBindingAPI(prim).GetDirectBinding().GetMaterial()
-        surface = material.ComputeSurfaceSource()[0]
+        surface = self._rtx_material(name).ComputeSurfaceSource()[0]
         if surface.GetInput("emissiveColor"):
             return
         color = Sdf.ValueTypeNames.Color3f
@@ -315,6 +379,7 @@ class _NewtonTarget:
         scalars: Optional[Any] = None,
         colormap: Optional[str] = None,
         color: Optional[tuple[float, float, float]] = None,
+        tissue: Optional[TissueLook] = None,
         opacity: Optional[float] = None,
         dynamic: bool = False,
         hidden: bool = False,
@@ -329,13 +394,26 @@ class _NewtonTarget:
             points = wp.zeros(3, dtype=wp.vec3, device=points.device)
             indices = wp.array([0, 1, 2], dtype=wp.int32, device=points.device)
             scalars, hidden = None, True
+        if tissue is not None and opacity is None:
+            # Newton would keep the opacity that the mesh had before.
+            opacity = 1.0
+        if not self._rtx or opacity != 1.0:
+            tissue = None
         # With ViewerRTX, colorings are objects of their own beside the mesh.
         kept = self._rtx and scalars is not None and not hidden and len(points) > 0
         if scalars is None or (self._rtx and not kept):
             if name in self._rtx_shown:
                 self._rtx_hide_colored(name, self._rtx_uvs(name, points))
             self._log_flat(
-                name, points, indices, color, opacity, dynamic, hidden, backface_culling
+                name,
+                points,
+                indices,
+                color,
+                opacity,
+                dynamic,
+                hidden,
+                backface_culling,
+                tissue,
             )
             return
         assert colormap is not None
@@ -351,7 +429,9 @@ class _NewtonTarget:
         )
         if kept:
             if name not in self._rtx_shown:
-                self._log_flat(name, points, indices, color, opacity, dynamic, True)
+                self._log_flat(
+                    name, points, indices, color, opacity, dynamic, True, tissue=tissue
+                )
             self._rtx_log_colored(
                 name,
                 points,
@@ -386,15 +466,18 @@ class _NewtonTarget:
         dynamic: bool,
         hidden: bool,
         backface_culling: bool = True,
+        tissue: Optional[TissueLook] = None,
     ) -> None:
-        """Draw a mesh in one color."""
+        """Draw a mesh in one color, and with ViewerRTX as an opaque ``tissue``."""
         self.viewer.log_mesh(
             name,
             points,
             indices,
             uvs=self._rtx_uvs(name, points) if self._rtx else None,
             texture=(
-                self._rtx_color_texture(name, color, opacity) if self._rtx else None
+                self._rtx_color_texture(name, color, opacity, tissue)
+                if self._rtx
+                else None
             ),
             color=color,
             roughness=self._RTX_ROUGHNESS if self._rtx else None,
@@ -403,6 +486,8 @@ class _NewtonTarget:
             hidden=hidden,
             backface_culling=backface_culling,
         )
+        if tissue is not None:
+            self._rtx_scatter(name, tissue, color or self._RTX_DEFAULT_COLOR)
 
     def _enable_texture(self, name: str) -> None:
         """Turn on the texture of an OpenGL mesh.
@@ -542,6 +627,13 @@ class ViewerNewton(ViewerBase):
     """Draw visualizer layers in a Newton window, or offscreen."""
 
     RENDERERS = ("gl", "rtx")
+    #: Settings of ViewerRTX: light scatters under tissue, which RTX leaves out
+    #: otherwise. The offset [m] of shadow rays is 1 mm by default, with which light
+    #: from behind shines through a thin wall as if it were not there.
+    _RTX_SETTINGS: ClassVar[dict[str, tuple[str, Any]]] = {
+        "omni:rtx:rt:sss:enabled": ("bool", True),
+        "omni:rtx:lights:shadowRayOffset": ("float", 1e-6),
+    }
     #: ViewerRTX lights added by this class: a hidden carrier mesh instance whose
     #: transform aims its child distant light, and a dome light. Intensities and
     #: angle are those of ViewerRTX's default environment.
@@ -589,7 +681,11 @@ class ViewerNewton(ViewerBase):
                 )
             # No Newton lights: this class adds its own, which it can aim.
             self.viewer = newton_viewer.ViewerRTX(
-                width=width, height=height, headless=headless, environment="none"
+                width=width,
+                height=height,
+                headless=headless,
+                environment="none",
+                render_settings=self._RTX_SETTINGS,
             )
         else:
             # The sidebar gui, as ViewerRTX has, so both show the same panel.

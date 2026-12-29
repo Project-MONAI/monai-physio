@@ -17,7 +17,6 @@ from pathlib import Path
 from typing import Any, ClassVar, Optional, Union
 
 import numpy as np
-from matplotlib import colormaps
 
 from .process_cutting_plane import ProcessCuttingPlane
 from .viewer_base import ViewerBase
@@ -809,6 +808,8 @@ class ViewerPanels:
                 window.
             column: 0 for the bar at the edge, 1 for a second bar to its left.
         """
+        from matplotlib import colormaps
+
         draw = self.imgui.get_foreground_draw_list()
         x, y, width, height = viewport
         left = x + width - self._BAR_MARGIN - column * self._BAR_PITCH

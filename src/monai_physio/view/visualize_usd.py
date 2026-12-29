@@ -34,7 +34,6 @@ from typing import Any, ClassVar, Optional, Union
 
 import numpy as np
 import warp as wp
-from matplotlib import colormaps
 from numpy.typing import NDArray
 from pxr import Gf, Usd, UsdGeom, UsdShade
 
@@ -43,6 +42,7 @@ from .process_surface_fields import ProcessSurfaceFields
 from .visualize_base import (
     Camera,
     DrawTarget,
+    TissueLook,
     VisualizeBase,
     ray_triangles,
 )
@@ -123,6 +123,17 @@ class _Mesh:
         "diffuseColor",
     )
 
+    #: Shader inputs of OmniSurface that make a :class:`TissueLook`.
+    _TISSUE_INPUTS = (
+        "diffuse_reflection_weight",
+        "subsurface_weight",
+        "subsurface_transmission_color",
+        "subsurface_scale",
+        "subsurface_scattering_color",
+        "specular_reflection_weight",
+        "specular_reflection_roughness",
+    )
+
     def __init__(self, prim: Usd.Prim) -> None:
         self.prim = prim
         self.name = str(prim.GetPath())
@@ -155,6 +166,7 @@ class _Mesh:
             if colors is not None and len(colors)
             else self._material_color() or self.DEFAULT_COLOR
         )
+        self.tissue = self._material_tissue()
         opacities = gprim.GetDisplayOpacityAttr().Get()
         self.opacity = (
             float(opacities[0]) if opacities is not None and len(opacities) else None
@@ -281,6 +293,36 @@ class _Mesh:
                 if value is not None:
                     return (float(value[0]), float(value[1]), float(value[2]))
         return None
+
+    def _material_tissue(self) -> Optional[TissueLook]:
+        """Return the look of the OmniSurface material bound to the prim, or ``None``.
+
+        The weights that the exporters write are small and would look dark here, so
+        only the ratio of scattered to reflected light is kept. Their
+        ``subsurface_scale`` is taken as centimetres, whatever the unit of the
+        stage: that gives the millimetres that light travels in tissue.
+        """
+        material = UsdShade.MaterialBindingAPI(self.prim).ComputeBoundMaterial()[0]
+        shader = material.ComputeSurfaceSource("mdl")[0] if material else None
+        if not shader:
+            return None
+        inputs = {item.GetBaseName(): item.Get() for item in shader.GetInputs()}
+        if any(inputs.get(name) is None for name in self._TISSUE_INPUTS):
+            return None
+        reflected, scattered, color, scale, ratios, specular, roughness = (
+            inputs[name] for name in self._TISSUE_INPUTS
+        )
+        if inputs.get("enable_diffuse_transmission") is False:
+            scattered = 0.0
+        total = reflected * (1.0 - scattered) + scattered
+        return TissueLook(
+            scattering=scattered / total if total > 0.0 else 0.0,
+            scattering_color=(float(color[0]), float(color[1]), float(color[2])),
+            depth_m=0.01 * scale,
+            depth_ratios=(float(ratios[0]), float(ratios[1]), float(ratios[2])),
+            specular=specular,
+            roughness=roughness,
+        )
 
     def _value_counts(self, time: Usd.TimeCode) -> dict[str, int]:
         """The number of values of a primvar, by its interpolation."""
@@ -1024,6 +1066,8 @@ class VisualizeUSD(VisualizeBase):
     ) -> None:
         """Pick a matplotlib colormap, or ``None`` for the default of the
         range, for one surface or for every surface when none is named."""
+        from matplotlib import colormaps
+
         if colormap is not None and colormap not in colormaps:
             raise ValueError(f"Unknown colormap: {colormap}")
         for mesh in self._named(surface):
@@ -1143,6 +1187,8 @@ class VisualizeUSD(VisualizeBase):
         """The colormap chosen for a surface (the first colored one when none
         is named), else the one that the file gives for the field, else
         ``coolwarm`` for a range spanning zero and ``viridis`` otherwise."""
+        from matplotlib import colormaps
+
         mesh = self._first(surface)
         described = mesh.described(mesh.look.field).get("colormap")
         chosen = mesh.look.colormap or described
@@ -1221,6 +1267,7 @@ class VisualizeUSD(VisualizeBase):
                 scalars=wp.array(scalars, dtype=wp.float32) if by_point else None,
                 colormap=colormap if by_point else None,
                 color=mesh.color,
+                tissue=mesh.tissue,
                 opacity=opacity,
                 dynamic=True,
                 hidden=per_face or not shown,

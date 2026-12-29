@@ -76,6 +76,8 @@ See :doc:`../viewing_usd` for how these are used together.
 
 .. autofunction:: launch_command
 
+.. autofunction:: prepare
+
 .. automodule:: monai_physio.view.process_control
    :members: send_command, ProcessControl
 

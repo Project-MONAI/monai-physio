@@ -24,7 +24,6 @@ from typing import Any, Optional
 
 import numpy as np
 import warp as wp
-from matplotlib import colormaps
 from numpy.typing import ArrayLike, NDArray
 
 from .visualize_base import (
@@ -84,6 +83,8 @@ class _Item:
                     # the values first, and the viewer clips them when it colors.
                     values = wp.array(unit, dtype=wp.float32)
                 else:
+                    from matplotlib import colormaps
+
                     rgb = colormaps[self.colormap](np.clip(unit, 0.0, 1.0))[:, :3]
                     values = wp.array(rgb.astype(np.float32), dtype=wp.vec3)
             elif self.colors is not None:
@@ -155,6 +156,8 @@ class VisualizeArrays(VisualizeBase):
         name: str,
     ) -> None:
         """Give an item its value per point, checked."""
+        from matplotlib import colormaps
+
         if colormap not in colormaps:
             raise ValueError(f"Unknown colormap: {colormap}")
         values = np.atleast_2d(np.asarray(scalars, dtype=np.float32))
@@ -352,6 +355,8 @@ class VisualizeArrays(VisualizeBase):
 
     def set_colormap(self, colormap: str, name: str) -> None:
         """Set the colormap of the scalars of an item."""
+        from matplotlib import colormaps
+
         if colormap not in colormaps:
             raise ValueError(f"Unknown colormap: {colormap}")
         item = self._named(name)
