@@ -28,7 +28,6 @@ from typing import Any, ClassVar, Optional
 
 import numpy as np
 import warp as wp
-from matplotlib import colormaps
 from numpy.typing import NDArray
 from pxr import Usd, UsdGeom
 
@@ -96,6 +95,8 @@ class VisualizeFlowUSD(VisualizeBase):
                 :meth:`flow_prims` when omitted.
             loop: Wrap around after the last frame while playing.
         """
+        from matplotlib import colormaps
+
         prims = self.flow_prims(path)
         if not prims:
             raise ValueError(f"No tetrahedral mesh with a velocity in {path}")
@@ -389,6 +390,8 @@ class VisualizeFlowUSD(VisualizeBase):
 
     def cut_colormap(self) -> str:
         """The matplotlib colormap of the cut face."""
+        from matplotlib import colormaps
+
         if self.cuts_velocity:
             return self.colormap
         if self.cut_look is not None:
@@ -427,6 +430,8 @@ class VisualizeFlowUSD(VisualizeBase):
 
     def set_colormap(self, colormap: str) -> None:
         """Choose the matplotlib colormap of the speed."""
+        from matplotlib import colormaps
+
         if colormap not in colormaps:
             raise ValueError(f"Unknown colormap: {colormap}")
         self.colormap = colormap

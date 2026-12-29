@@ -76,7 +76,8 @@ for ``"other"``.
    }
 
 **4. Export it** from ``src/monai_physio/__init__.py``, next to the other
-``segment_*`` imports, and add it to ``__all__``.
+``segment_*`` imports, and add it to ``_HOMES``, which loads the module at the
+first use of the class, and to ``__all__``.
 
 **5. Add it to the CLI dispatch** in
 ``src/monai_physio/cli/_method_factories.py`` - the single place strings become

@@ -17,14 +17,16 @@ from collections import OrderedDict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, ClassVar, Optional, no_type_check
+from typing import TYPE_CHECKING, Any, ClassVar, Optional, no_type_check
 
-import itk
 import numpy as np
 import warp as wp
 from numpy.typing import NDArray
 
 from .visualize_base import Camera, DrawTarget, VisualizeBase
+
+if TYPE_CHECKING:
+    import itk
 
 
 @wp.kernel
@@ -68,6 +70,15 @@ def _slice_kernel(
     gray = wp.clamp((value - low) / width, 0.0, 1.0)
     pixels[row, column, 0] = wp.uint8(int(gray * 255.0 + 0.5))
     pixels[row, column, 1] = wp.uint8(255)
+
+
+# All usual types of voxels at once: Warp compiles the kernel again when it meets another.
+for _dtype in (
+    *(wp.int8, wp.int16, wp.int32, wp.int64),
+    *(wp.uint8, wp.uint16, wp.uint32, wp.uint64),
+    wp.float32,
+):
+    wp.overload(_slice_kernel, {"voxels": wp.array3d(dtype=_dtype)})
 
 
 @dataclass
@@ -171,6 +182,8 @@ class VisualizeImage(VisualizeBase):
             times: Time of each frame [s]; may be omitted for a 3D image.
             options: Further arguments of :class:`VisualizeImage`.
         """
+        import itk
+
         grids = []
         for image in images:
             grid = np.eye(4)

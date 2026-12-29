@@ -16,14 +16,22 @@ example from Slicer, so a viewer failure cannot affect the caller.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import io
+import os
+import subprocess
 import sys
+import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
 if TYPE_CHECKING:
     from monai_physio.view.process_usd_source import ProcessUSDSource
     from monai_physio.view.visualize_base import VisualizeBase
+
+#: Longest time [s] that ``--prepare`` may take. Compiling everything takes seconds
+#: on a fast computer and may take minutes on a slow one.
+PREPARE_LIMIT_S = 300.0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -36,7 +44,7 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         nargs="?",
         help="USD file (.usd, .usda or .usdc); may be omitted with --control, "
-        "to show only what the other program sends",
+        "to show only what the other program sends, and with --prepare",
     )
     parser.add_argument(
         "--rtx",
@@ -96,6 +104,12 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         help="Render one frame offscreen to this image and exit",
     )
+    parser.add_argument(
+        "--prepare",
+        action="store_true",
+        help="Show nothing, but do what the first use of the viewer would take "
+        "time for, such as compiling its GPU code, and exit",
+    )
     return parser
 
 
@@ -129,14 +143,82 @@ def _layers(source: ProcessUSDSource, args: argparse.Namespace) -> list[Visualiz
     return layers
 
 
+def _import_newton() -> None:
+    """Import Newton; the main thread imports it again, and reports what is wrong."""
+    with contextlib.suppress(Exception):
+        import newton.viewer  # noqa: F401
+
+
+def _prepare(reader: Optional[subprocess.Popen[bytes]]) -> int:
+    """Prepare the viewer, and wait until the files of its packages are read.
+
+    Ends the process after ``PREPARE_LIMIT_S``, even if this has returned by then.
+    """
+
+    def give_up() -> None:
+        try:
+            print(f"Error: not done after {PREPARE_LIMIT_S:g} s", file=sys.stderr)
+            if reader is not None:
+                reader.terminate()
+        finally:
+            # The only way out while the main thread hangs in a call.
+            os._exit(1)
+
+    # Never cancelled, as Python may hang when it ends too.
+    limit = threading.Timer(PREPARE_LIMIT_S, give_up)
+    limit.daemon = True
+    limit.start()
+    try:
+        from monai_physio.view.prepare import prepare
+
+        prepare()
+    except Exception as error:  # noqa: BLE001 - CLI boundary
+        print(f"Error: {error}", file=sys.stderr)
+        return 1
+    if reader is not None:
+        reader.wait()
+    return 0
+
+
 def main() -> int:
-    """Open the viewer, or save one screenshot with ``--screenshot``."""
+    """Open the viewer, save one ``--screenshot``, or ``--prepare`` for a launch.
+
+    Call it with ``--prepare`` only in a process of its own, which that may end.
+    """
     parser = build_parser()
     args = parser.parse_args()
-    if args.usd is None and not args.control:
-        parser.error("a USD file is required unless --control is given")
-    screenshot: Optional[Path] = args.screenshot
+    if args.usd is None and not args.control and not args.prepare:
+        parser.error("a USD file is required unless --control or --prepare is given")
 
+    from monai_physio.view.read_ahead import read_ahead
+
+    with read_ahead(
+        ["numpy", "pxr", "warp", "newton", "imgui_bundle", "pyglet", "matplotlib"]
+    ) as reader:
+        try:
+            # Importing pxr modules in two threads at once can fail. Before the thread
+            # below starts, import all that it would import, and what the viewer uses.
+            from pxr import (  # noqa: F401
+                Gf,
+                Sdf,
+                Usd,
+                UsdGeom,
+                UsdPhysics,
+                UsdShade,
+                UsdUtils,
+                Vt,
+            )
+        except ImportError as error:
+            print(f"Error: {error}", file=sys.stderr)
+            return 1
+        # Importing Newton takes about as long as reading a file: do both at once.
+        threading.Thread(target=_import_newton).start()
+        return _prepare(reader) if args.prepare else _view(args)
+
+
+def _view(args: argparse.Namespace) -> int:
+    """Open the viewer, or save one screenshot with ``--screenshot``."""
+    screenshot: Optional[Path] = args.screenshot
     try:
         from monai_physio.view.process_usd_source import ProcessUSDSource
         from monai_physio.view.viewer_newton import ViewerNewton

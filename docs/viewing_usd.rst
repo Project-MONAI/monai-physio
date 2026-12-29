@@ -60,6 +60,20 @@ and ``--screenshot out.png`` renders one frame offscreen. The viewer runs as its
 another program, such as 3D Slicer, with ``subprocess.Popen`` and the Python
 environment that has the extra installed.
 
+The first use of the viewer takes several seconds longer, because the code it runs
+on the GPU is compiled then; the result is kept on disk for later. To do that
+beforehand, for example when the viewer is installed, run:
+
+.. code-block:: bash
+
+   monai-physio-view --prepare
+
+It shows no window and exits with code 0 when it is done, or with code 1 and an
+``Error:`` line when the viewer cannot run or is not ready after five minutes. Run
+after a restart of the computer, it also brings the files that the viewer loads
+into memory, so that the viewer then opens sooner. It prepares the default OpenGL
+renderer only, not ``--rtx``.
+
 Launching from another program
 ------------------------------
 
@@ -77,7 +91,7 @@ failure cannot affect it:
 of the viewer, which keeps running when the host exits. On Windows, a viewer
 started from a terminal shows its messages there, and closing that terminal may
 close the viewer too. The keyword arguments are the options of the command line
-except ``--screenshot``, which needs the command line itself; :func:`monai_physio.view.launch_command`
+except ``--screenshot`` and ``--prepare``, which need the command line itself; :func:`monai_physio.view.launch_command`
 returns that command line instead, for a host that starts processes its own
 way (``QProcess`` in Slicer). Neither function needs the viewer's packages in
 the host's Python, but both need ``monai-physio`` itself there. A host whose

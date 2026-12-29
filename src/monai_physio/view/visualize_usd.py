@@ -34,7 +34,6 @@ from typing import Any, ClassVar, Optional, Union
 
 import numpy as np
 import warp as wp
-from matplotlib import colormaps
 from numpy.typing import NDArray
 from pxr import Gf, Usd, UsdGeom, UsdShade
 
@@ -1024,6 +1023,8 @@ class VisualizeUSD(VisualizeBase):
     ) -> None:
         """Pick a matplotlib colormap, or ``None`` for the default of the
         range, for one surface or for every surface when none is named."""
+        from matplotlib import colormaps
+
         if colormap is not None and colormap not in colormaps:
             raise ValueError(f"Unknown colormap: {colormap}")
         for mesh in self._named(surface):
@@ -1143,6 +1144,8 @@ class VisualizeUSD(VisualizeBase):
         """The colormap chosen for a surface (the first colored one when none
         is named), else the one that the file gives for the field, else
         ``coolwarm`` for a range spanning zero and ``viridis`` otherwise."""
+        from matplotlib import colormaps
+
         mesh = self._first(surface)
         described = mesh.described(mesh.look.field).get("colormap")
         chosen = mesh.look.colormap or described
