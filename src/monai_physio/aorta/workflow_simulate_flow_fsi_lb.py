@@ -99,6 +99,13 @@ class AortaWorkflowSimulateFlowFSILB(
         "absolute_tolerance": 1e-8,
         "max_iterations": 20,
     }
+    SETTINGS: ClassVar[tuple[str, ...]] = (
+        *AortaWorkflowSimulateFlow3DLB.SETTINGS,
+        "geometry_spacing_mm",
+        "element_size_mm",
+        "collar_mm",
+        "margin_mm",
+    )
     #: Keys of a given mesh (:meth:`AortaProcessGeometry.fsi_mesh`).
     MESH_KEYS: ClassVar[tuple[str, ...]] = (
         "points_mm",
@@ -333,7 +340,7 @@ class AortaWorkflowSimulateFlowFSILB(
                 solver.close()
             raise
         run: dict[str, Any] = {
-            "geometry_spacing_mm": float(geometry["labelmap"].GetSpacing()[0]),
+            "geometry_spacing_mm": self._geometry_spacing_mm(geometry),
             "margin_mm": self.margin_mm,
             "reference_pressure_mmhg": flow_parameters.initial_pressure_pa
             / ProcessFlowBoundaries.MMHG_PA,

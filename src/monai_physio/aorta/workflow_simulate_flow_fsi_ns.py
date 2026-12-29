@@ -125,6 +125,12 @@ class AortaWorkflowSimulateFlowFSINS(
         "absolute_tolerance": 1e-8,
         "max_iterations": 20,
     }
+    GEOMETRY_SPACING: ClassVar[str] = "spacing_mm"
+    SETTINGS: ClassVar[tuple[str, ...]] = (
+        *AortaWorkflowSimulateFlow3DNS.SETTINGS,
+        "spacing_mm",
+        "collar_mm",
+    )
     MESH_KEYS: ClassVar[tuple[str, ...]] = (
         *AortaWorkflowSimulateFlow3DNS.MESH_KEYS,
         *AortaWorkflowSimulateFlowFSIBase.WALL_MESH_KEYS,
@@ -307,7 +313,7 @@ class AortaWorkflowSimulateFlowFSINS(
                 solver.close()
             raise
         run: dict[str, Any] = {
-            "spacing_mm": float(geometry["labelmap"].GetSpacing()[0]),
+            "spacing_mm": self._geometry_spacing_mm(geometry),
             "reference_pressure_mmhg": flow_parameters.initial_pressure_pa
             / ProcessFlowBoundaries.MMHG_PA,
             "coupling": dict(self.COUPLING),

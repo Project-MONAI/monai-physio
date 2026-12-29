@@ -30,6 +30,7 @@ from ..convert_vtk_to_usd import (
     MeshData,
     UsdMeshConverter,
     add_framing_camera,
+    lps_points_to_usd,
 )
 from ..monai_physio_base import MONAIPhysioBase
 from ..process_flow_boundaries import ProcessFlowBoundaries
@@ -310,13 +311,20 @@ class AortaVisualizeFlow(MONAIPhysioBase):
         - ``Lumen`` - the surface of the lumen, which moves with the wall, with
           ``physio:pressure_pa``, the wall and the ports as regions and, for a
           moving wall, ``physio:displacement_m`` from the imaged lumen.
-        - ``Conditions`` - the inflow, also over time, and the outlets.
+        - ``Wall`` - for a moving wall, a ``UsdGeom.TetMesh`` of the wall at
+          rest, with its clamped points and its supported faces. Its purpose is
+          ``guide`` too.
+        - ``Conditions`` - the inflow, also over time, the outlets and what holds
+          the wall.
+
+        The points of what moves are time samples, and their default value is
+        the shape at rest, which the simulation started from.
 
         Time code *i* is frame *i*, and the file plays in real time. The
         attributes of :mod:`monai_physio.usd_schema` describe the fields, the
         blood and the wall, the cardiac cycle, the settings of the simulation and
         the first view: the frame of peak inflow, with the flow shown as
-        particles. :meth:`AortaProcessFlowUSD.load_run` starts a rigid run again
+        particles. :meth:`AortaProcessFlowUSD.load_run` starts the run again
         from the file.
 
         Args:
@@ -356,6 +364,7 @@ class AortaVisualizeFlow(MONAIPhysioBase):
         )
         mesh = stage.GetPrimAtPath(f"/World/{self.USD_NAME}/Mesh")
         UsdGeom.TetMesh(mesh).CreatePurposeAttr(UsdGeom.Tokens.guide)
+        self._set_rest_shape(UsdGeom.TetMesh(mesh), points_mm)
         self._describe_fields(mesh, *grids[0].point_data.keys())
         write_attributes(
             mesh,
@@ -399,6 +408,13 @@ class AortaVisualizeFlow(MONAIPhysioBase):
             nodes: Row of each of these points in the frames.
         """
         raise NotImplementedError
+
+    @staticmethod
+    def _set_rest_shape(mesh: UsdGeom.PointBased, points_mm: np.ndarray) -> None:
+        """Make the shape at rest the default value of points that move."""
+        points = lps_points_to_usd(points_mm)
+        mesh.GetPointsAttr().Set(points)
+        mesh.GetExtentAttr().Set(UsdGeom.PointBased.ComputeExtent(points))
 
     @staticmethod
     def _to_y_up(vectors: np.ndarray) -> np.ndarray:
@@ -454,6 +470,7 @@ class AortaVisualizeFlow(MONAIPhysioBase):
             [float(index) for index in range(len(meshes))],
             bind_material=False,
         )
+        self._set_rest_shape(surface, lumen.points_mm)
         self._set_lumen_look(surface, 1.0)
         self._describe_fields(surface.GetPrim(), *names)
         # The tetrahedra are not drawn, so the camera is placed anew.
