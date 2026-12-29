@@ -149,11 +149,8 @@ def _import_newton() -> None:
         import newton.viewer  # noqa: F401
 
 
-def _prepare(reader: Optional[subprocess.Popen[bytes]]) -> int:
-    """Prepare the viewer, and wait until the files of its packages are read.
-
-    Ends the process after ``PREPARE_LIMIT_S``, even if this has returned by then.
-    """
+def _limit_preparation(reader: Optional[subprocess.Popen[bytes]]) -> None:
+    """End this process and ``reader`` after ``PREPARE_LIMIT_S``, whatever they do."""
 
     def give_up() -> None:
         try:
@@ -168,6 +165,10 @@ def _prepare(reader: Optional[subprocess.Popen[bytes]]) -> int:
     limit = threading.Timer(PREPARE_LIMIT_S, give_up)
     limit.daemon = True
     limit.start()
+
+
+def _prepare(reader: Optional[subprocess.Popen[bytes]]) -> int:
+    """Prepare the viewer, and wait until the files of its packages are read."""
     try:
         from monai_physio.view.prepare import prepare
 
@@ -195,6 +196,8 @@ def main() -> int:
     with read_ahead(
         ["numpy", "pxr", "warp", "newton", "imgui_bundle", "pyglet", "matplotlib"]
     ) as reader:
+        if args.prepare:
+            _limit_preparation(reader)
         try:
             # Importing pxr modules in two threads at once can fail. Before the thread
             # below starts, import all that it would import, and what the viewer uses.

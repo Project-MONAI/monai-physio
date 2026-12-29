@@ -146,8 +146,23 @@ def test_reading_ahead_ends_with_a_failed_command() -> None:
     assert done.stderr.strip() == "Error: no display"
 
 
-def test_preparing_ends_although_a_call_hangs() -> None:
-    done = _prepare("view.PREPARE_LIMIT_S = 0.5\ndef work(): time.sleep(600)")
+@pytest.mark.parametrize(
+    "hang",
+    [
+        "def work(): time.sleep(600)",
+        # An import of the USD modules, which comes before the work.
+        (
+            "def work(): pass\n"
+            "class Finder:\n"
+            "    def find_spec(name, path, target=None):\n"
+            "        if name.startswith('pxr.'): time.sleep(600)\n"
+            "sys.meta_path.insert(0, Finder)"
+        ),
+    ],
+    ids=["drawing", "importing"],
+)
+def test_preparing_ends_although_a_call_hangs(hang: str) -> None:
+    done = _prepare(f"view.PREPARE_LIMIT_S = 0.5\n{hang}")
     assert done.returncode == 1
     assert done.stderr.strip() == "Error: not done after 0.5 s"
 
