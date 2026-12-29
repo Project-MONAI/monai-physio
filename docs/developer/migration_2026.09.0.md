@@ -295,8 +295,8 @@ image = ProcessImages()
 usd = ProcessUSD()
 ```
 
-**Automated conversion:** `py utils/rename_tools_to_process.py --dry-run`
-to preview, then `py utils/rename_tools_to_process.py` to apply. The script
+**Automated conversion:** `py utils/code_migration/rename_tools_to_process.py --dry-run`
+to preview, then `py utils/code_migration/rename_tools_to_process.py` to apply. The script
 performs the `git mv` for each renamed module, its dedicated test file (where
 one exists), and its Sphinx API page, then rewrites imports, dotted
 `monai_physio.<module>` references, and whole-word PascalCase class names

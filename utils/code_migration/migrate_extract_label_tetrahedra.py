@@ -19,12 +19,12 @@ Two cases need a hand edit:
   by that value, or use ``.get(1)``, since an empty mask now gives ``{}``.
 
 Code still using ``ProcessContours`` should run
-``utils/migrate_process_contours.py`` first, then this script.
+``utils/code_migration/migrate_process_contours.py`` first, then this script.
 
 Usage::
 
-    py utils/migrate_extract_label_tetrahedra.py --dry-run PATH [PATH ...]
-    py utils/migrate_extract_label_tetrahedra.py PATH [PATH ...]
+    py utils/code_migration/migrate_extract_label_tetrahedra.py --dry-run PATH [PATH ...]
+    py utils/code_migration/migrate_extract_label_tetrahedra.py PATH [PATH ...]
 
 Each ``PATH`` is a file or a directory searched recursively.
 """

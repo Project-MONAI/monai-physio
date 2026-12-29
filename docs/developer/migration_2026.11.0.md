@@ -136,7 +136,7 @@ WorkflowConvertImageToVTK.save_combined_surfaces(surfaces, "out.vtp")
 ```
 
 **Automated conversion:**
-`py utils/migrate_process_contours.py [--dry-run] PATH [PATH ...]`
+`py utils/code_migration/migrate_process_contours.py [--dry-run] PATH [PATH ...]`
 
 It rewrites imports and the class name, and moves calls on a surface-tools
 object to `ProcessVolumetricMesh().<method>(...)`,
@@ -190,7 +190,7 @@ surface = tools.extract_label_surfaces(mask)[1]
 ProcessUSDAnatomy(stage=None).apply_anatomy_color(surface, ["lung"])
 ```
 
-**Automated conversion:** `py utils/migrate_process_contours.py --dry-run PATH`
+**Automated conversion:** `py utils/code_migration/migrate_process_contours.py --dry-run PATH`
 flags each line that uses a removed extractor or `boundary_labels`; the
 replacement depends on whether the caller wants one multi-label mesh
 (`combine_surfaces`) or one mask's surface (`[1]`).
@@ -231,7 +231,7 @@ heart_mask = segmenter.create_anatomy_group_labelmaps(result["labelmap"])["heart
 ```
 
 **Automated conversion:** None for the geometry, which changes, so regenerate
-saved outputs. `py utils/migrate_process_contours.py --dry-run PATH` flags
+saved outputs. `py utils/code_migration/migrate_process_contours.py --dry-run PATH` flags
 uses of `segmentation_masks`.
 
 ## `ProcessUSD` stage methods - take an open stage, never a path
@@ -265,7 +265,7 @@ for mesh_path in mesh_paths:
 usd_tools.save_stage(stage)
 ```
 
-**Automated conversion:** `py utils/migrate_process_contours.py --dry-run PATH`
+**Automated conversion:** `py utils/code_migration/migrate_process_contours.py --dry-run PATH`
 flags calls that pass a path string or `str(...)`.
 
 ## `EvaluateMovementLung` - scores NVSegmentCTMRI lobes

@@ -10,7 +10,7 @@ from another folder. The file that is read is not changed.
 
 Usage::
 
-    python utils/rename_usd_fields.py FILE.usd OUTPUT.usd
+    python utils/code_migration/rename_usd_fields.py FILE.usd OUTPUT.usd
 """
 
 from __future__ import annotations
