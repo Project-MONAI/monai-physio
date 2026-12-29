@@ -101,8 +101,9 @@ class _NewtonTarget:
         #: Per mesh name: the fixed color, opacity, look and texture object last
         #: sent to RTX, and whether that was in the frame the mesh was first drawn.
         self._rtx_flat: dict[str, tuple[Any, Any, Any, NDArray[np.uint8], bool]] = {}
-        #: The looks drawn with RTX so far; ``None`` is matte.
-        self._rtx_looks: list[Optional[TissueLook]] = [None]
+        #: Per mesh name: the looks it was drawn with; ``None`` is matte. Kept when
+        #: the mesh is given up, as Newton keeps the materials.
+        self._rtx_looks: dict[str, list[Optional[TissueLook]]] = {}
         #: Names drawn as colored spheres instead of colored segments with RTX.
         self._beads: set[str] = set()
 
@@ -149,13 +150,15 @@ class _NewtonTarget:
 
         ViewerRTX never sends a material again that it has sent before, and has
         one for each mesh, opacity and content of a texture. So that each
-        ``tissue`` gets a material of its own, its texture has its own width.
+        ``tissue`` of a mesh gets a material of its own, its texture has its own
+        width.
         """
         sent = self._rtx_flat.get(name)
         if sent is None or sent[:3] != (color, opacity, tissue) or sent[4]:
-            if tissue not in self._rtx_looks:
-                self._rtx_looks.append(tissue)
-            width = self._COLORMAP_ROWS + self._rtx_looks.index(tissue)
+            looks = self._rtx_looks.setdefault(name, [None])
+            if tissue not in looks:
+                looks.append(tissue)
+            width = self._COLORMAP_ROWS + looks.index(tissue)
             rgb = np.asarray(self._RTX_DEFAULT_COLOR if color is None else color)
             texture = np.empty((self._COLORMAP_ROWS, width, 3), dtype=np.uint8)
             texture[:] = (rgb * 255).astype(np.uint8)

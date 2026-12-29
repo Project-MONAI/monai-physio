@@ -430,6 +430,25 @@ class _Calls:
         self.calls.append(("points", name, colors, hidden))
 
 
+def test_rtx_textures_stay_small_with_many_tissues() -> None:
+    """Newton tells the looks of one mesh apart by the texture, and meshes by name."""
+    target = _NewtonTarget(_Calls(), rtx=True)
+    looks = [
+        TissueLook(0.5, (0.8, 0.3, 0.2), 0.001 * i, (1.0, 1.0, 1.0), 0.5, 0.5)
+        for i in range(1, 101)
+    ]
+    shapes = {
+        target._rtx_color_texture(f"mesh{i}", None, 1.0, look).shape
+        for i, look in enumerate(looks)
+    }
+    assert len(shapes) == 1
+    first, second, matte, again = (
+        target._rtx_color_texture("mesh0", None, 1.0, look).shape
+        for look in (looks[0], looks[1], None, looks[0])
+    )
+    assert len({first, second, matte}) == 3 and again == first
+
+
 def test_rtx_draws_segments_with_a_color_each_as_spheres() -> None:
     """ViewerRTX takes seconds to recolor segments, so their colors go to points."""
     ends = wp.zeros(3, dtype=wp.vec3)
