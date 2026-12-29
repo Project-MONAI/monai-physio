@@ -10,12 +10,14 @@ from typing import Any
 
 import numpy as np
 import pytest
+from pxr import Usd, UsdGeom
 
 pytest.importorskip("skimage")
 
 from monai_physio.aorta import (
     AortaFlowParameters,
     AortaProcessFlow,
+    AortaProcessFlowUSD,
     AortaProcessGeometry,
     AortaVisualizeFlowNS,
     AortaWorkflowSimulateFlow3DNS,
@@ -23,12 +25,14 @@ from monai_physio.aorta import (
 )
 from monai_physio.process_flow_boundaries import ProcessFlowBoundaries
 from monai_physio.process_volumetric_mesh import ProcessVolumetricMesh
+from monai_physio.usd_schema import attribute_name, read_attributes, read_regions
 from monai_physio.warp_flow_ns import WarpFlowNS
 
 from .test_aorta_process_flow import STROKE_ML, lv_volume_curve
 from .test_aorta_process_geometry import AORTA, BRANCH, NETGEN, arch_labelmap
 from .test_aorta_workflow_simulate_flow_3d_ns import (
     check_picture,
+    check_rerun,
     check_saved_files,
 )
 from .test_warp_flow_ns import require_cudss
@@ -61,6 +65,38 @@ def run_fsi(flow_parameters: AortaFlowParameters) -> dict[str, Any]:
         arch_labelmap(),
         inflow_m3_s=inflow,
         inflow_interval_s=interval_s,
+    )
+
+
+def check_wall_rerun(
+    result: dict[str, Any], again: dict[str, Any], domain: str, displacement: str
+) -> None:
+    """Compare the wall of a run with that of the run repeated from its file.
+
+    Args:
+        result: The first run.
+        again: The run that was started from the file of the first.
+        domain: Entry of the results that holds the meshes.
+        displacement: Entry of the frames that holds the motion of the lumen.
+    """
+    first, second = result[domain], again[domain]
+    for name in ("wall_tetrahedra", "wall_clamped", "wall_tether_faces"):
+        np.testing.assert_array_equal(second[name], first[name])
+    np.testing.assert_allclose(
+        second["wall_points_mm"], first["wall_points_mm"], rtol=0, atol=2e-5
+    )
+    for name in (
+        "meshed_wall_thickness_mm",
+        "meshed_young_modulus_pa",
+        "reference_pressure_mmhg",
+    ):
+        assert again["run"][name] == pytest.approx(result["run"][name], rel=1e-9)
+    assert again["summary"]["wall_compliance_m3_pa"] == pytest.approx(
+        result["summary"]["wall_compliance_m3_pa"], rel=1e-3
+    )
+    moved = np.asarray(result["frames"][displacement])
+    np.testing.assert_allclose(
+        again["frames"][displacement], moved, rtol=0, atol=0.02 * np.abs(moved).max()
     )
 
 
@@ -330,6 +366,75 @@ def test_saved_files_hold_the_result(
         "view_displacement.png",
         "displacement_m",
     )
+
+
+@NETGEN
+@pytest.mark.requires_gpu
+def test_a_run_is_repeated_from_its_file(
+    fsi_result: dict[str, Any], tmp_path: Path
+) -> None:
+    """The USD file alone gives the flow, the pressure and the wall motion again."""
+    path = tmp_path / "aorta_flow.usd"
+    again = check_rerun(AortaVisualizeFlowNS(), fsi_result, path)
+    check_wall_rerun(fsi_result, again, "mesh", "displacement_m")
+
+
+@NETGEN
+@pytest.mark.requires_gpu
+def test_the_file_holds_the_wall_at_rest_and_what_holds_it(
+    fsi_result: dict[str, Any], tmp_path: Path
+) -> None:
+    """The wall of the file is the one that runs, and a file without it says so."""
+    path = tmp_path / "aorta_flow.usd"
+    AortaVisualizeFlowNS().save_flow_usd(fsi_result, str(path))
+    stage = Usd.Stage.Open(str(path))
+    run = stage.GetPrimAtPath("/World/aorta_flow")
+    wall = UsdGeom.TetMesh(run.GetChild("Wall"))
+    assert wall.GetPurposeAttr().Get() == UsdGeom.Tokens.guide
+    assert len(UsdGeom.TetMesh.FindInvertedElements(wall, Usd.TimeCode.Default())) == 0
+    # The surface faces are those that OpenUSD finds, with the same winding.
+    surface = np.asarray(wall.GetSurfaceFaceVertexIndicesAttr().Get())
+    found = np.asarray(
+        UsdGeom.TetMesh.ComputeSurfaceFaces(wall, Usd.TimeCode.Default())
+    )
+
+    def turned(faces: np.ndarray) -> set[tuple[int, ...]]:
+        """The faces with their smallest corner first."""
+        return {tuple(np.roll(face, -int(np.argmin(face)))) for face in faces}
+
+    assert len(surface) == len(found) and turned(surface) == turned(found)
+    for name, kind in (("clamp", "fixed"), ("tether", "spring")):
+        condition = run.GetChild("Conditions").GetChild(name)
+        values = read_attributes(condition, "PhysioConditionAPI")
+        assert values["type"] == kind
+        assert values["applies_to"] == f"{wall.GetPath()}/{name}"
+    # The lumen moves, and its default points are those that the run started from.
+    lumen = UsdGeom.Mesh(run.GetChild("Lumen"))
+    rest = {tuple(point) for point in wall.GetPointsAttr().Get()}
+    on_wall = np.unique(
+        np.asarray(lumen.GetFaceVertexIndicesAttr().Get()).reshape(-1, 3)[
+            read_regions(lumen)["wall"]
+        ]
+    )
+    points = lumen.GetPointsAttr()
+    assert {tuple(points.Get()[int(i)]) for i in on_wall} <= rest
+    assert not {tuple(points.Get(0)[int(i)]) for i in on_wall} <= rest
+
+    # What the file says of the wall is what runs.
+    solid = stage.GetPrimAtPath("/World/aorta").GetAttribute(
+        attribute_name("PhysioMaterialAPI", "young_modulus_pa", "solid")
+    )
+    solid.Set(2.0 * solid.Get())
+    stage.Save()
+    workflow, inputs = AortaProcessFlowUSD().load_run(str(path))
+    assert isinstance(workflow, AortaWorkflowSimulateFlowFSINS)
+    assert workflow.flow_parameters.young_modulus_pa == solid.Get()
+    assert inputs["geometry"]["wall_thickness_mm"] == pytest.approx(MESHED_WALL_MM)
+
+    stage.RemovePrim(wall.GetPath())
+    stage.Save()
+    with pytest.raises(ValueError, match="lacks the mesh of the wall of its run"):
+        AortaProcessFlowUSD().load_run(str(path))
 
 
 @NETGEN

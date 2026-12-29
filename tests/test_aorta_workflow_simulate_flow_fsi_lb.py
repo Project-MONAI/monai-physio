@@ -24,8 +24,10 @@ from .test_aorta_process_geometry import AORTA, BRANCH, NETGEN, arch_labelmap
 from .test_aorta_workflow_simulate_flow_3d_lb import check_flow_usd, inflow_arguments
 from .test_aorta_workflow_simulate_flow_3d_ns import (
     check_picture,
+    check_rerun,
     check_saved_files,
 )
+from .test_aorta_workflow_simulate_flow_fsi_ns import check_wall_rerun
 from .test_warp_flow_ns import require_cudss
 
 DT_S = 0.01
@@ -156,6 +158,17 @@ def test_saved_files_hold_the_result(
         "view_pressure.png",
         "pressure_pa",
     )
+
+
+@NETGEN
+@pytest.mark.requires_gpu
+def test_a_run_is_repeated_from_its_file(
+    fsi_result: dict[str, Any], tmp_path: Path
+) -> None:
+    """The USD file alone gives the flow, the pressure and the wall motion again."""
+    path = tmp_path / "aorta_flow.usd"
+    again = check_rerun(AortaVisualizeFlowLB(), fsi_result, path)
+    check_wall_rerun(fsi_result, again, "lattice", "wall_displacement_m")
 
 
 def test_settings_are_checked() -> None:

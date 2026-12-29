@@ -2133,7 +2133,7 @@ Adapt to your data
    your patient's measurements.
 
    :meth:`~monai_physio.aorta.AortaProcessFlowUSD.load_run` starts the simulation
-   again from ``aorta_flow.usd`` alone, also that of Tutorials 20 and 22. The files of
+   again from ``aorta_flow.usd`` alone, also that of Tutorials 20-23. The files of
    Tutorials 19-23 hold the aorta and the chest CT each; set ``share_case`` in
    ``tutorials/parameters_chest_3d_ct.py`` to let them refer to one file,
    ``aorta_flow_case_chest_3d_ct/case.usd`` (:doc:`developer/usd_medical_schema`).
