@@ -80,11 +80,11 @@ mesh = meshes[1]
 ProcessUSDAnatomy(stage=None).apply_anatomy_color(mesh, ["heart"])
 ```
 
-**Automated conversion:** `py utils/migrate_extract_label_tetrahedra.py [--dry-run] PATH [PATH ...]`
+**Automated conversion:** `py utils/code_migration/migrate_extract_label_tetrahedra.py [--dry-run] PATH [PATH ...]`
 rewrites each call and appends `[1]`; it reports calls passing
 `anatomy_names` for a hand edit.  Masks whose foreground is not 1, or that may
 be empty, also need a hand edit (index by the foreground value, or use
-`.get(1)`).  Run `utils/migrate_process_contours.py` first for code still
+`.get(1)`).  Run `utils/code_migration/migrate_process_contours.py` first for code still
 using `ProcessContours`.
 
 ## Registration dependencies - published fine-tuning support

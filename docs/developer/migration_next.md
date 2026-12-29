@@ -113,20 +113,20 @@ workflow.set_colormap_primvar("vtk_point_stress_c0")
 workflow.set_colormap_primvar("physio:stress_c0")
 ```
 
-**Automated conversion:** `python utils/rename_usd_fields.py FILE.usd OUTPUT.usd`
+**Automated conversion:** `python utils/code_migration/rename_usd_fields.py FILE.usd OUTPUT.usd`
 writes a copy of a USD file with the new names. Names in your own code and commands
 need the replacement above by hand.
 
-## Aorta branch names - `wall`, `tether` and names that differ only in punctuation are refused
+## Aorta branch names - `wall`, `tether`, `clamp` and names that differ only in punctuation are refused
 
 **Change:** `AortaProcessGeometry.prepare`, and so every aorta flow workflow, raises
-`ValueError` for a key of `branch_label_ids` that is `wall` or `tether` in any case, and
-for keys that are the same once every character other than letters, digits and
+`ValueError` for a key of `branch_label_ids` that is `wall`, `tether` or `clamp` in any
+case, and for keys that are the same once every character other than letters, digits and
 underscores is an underscore, such as `LSA 1` and `LSA-1`. It applies whether or not
 the result is written to a USD file. `root`, `distal` and equal names were refused
 already.
 
-**Why:** ports, the wall and its elastic support are named prims of the USD file of a
+**Why:** ports, the wall, its elastic support and its fixed points are named prims of the USD file of a
 run. A port with the name of another one would replace it there, which would only show
 after the simulation.
 
@@ -146,3 +146,63 @@ parameters = AortaFlowParameters(flow_fractions={"lsa_1": 0.1, "lsa_2": 0.1, ...
 
 **Automated conversion:** None needed. Rename the branch, and its key in
 `flow_fractions`, by hand.
+
+## AortaVisualizeFlow.save_flow_usd - points without a time code are the shape at rest
+
+**Change:** in the USD file of a run with a moving wall, the default value of the
+`points` of `Lumen`, and of `Mesh` in a Navier-Stokes run, is the shape at rest that the
+simulation started from. It was the first saved frame. Readers without a time code get
+the default value, as `GetPointsAttr().Get()` and `ProcessUSD.load_usd_as_vtk` do. The
+time samples, and so what viewers show, are the same as before.
+
+**Why:** `AortaProcessFlowUSD.load_run` can start the simulation again from the file
+alone, and any program finds the shape at rest without a new attribute.
+
+**Before**
+
+```python
+surface = ProcessUSD().load_usd_as_vtk("aorta_flow.usd", "/World/aorta_flow")
+```
+
+**After**
+
+```python
+surface = ProcessUSD().load_usd_as_vtk(
+    "aorta_flow.usd", "/World/aorta_flow", time_code=0
+)
+```
+
+**Automated conversion:** None needed. Ask for time code 0 where the first saved frame
+is wanted. Files that were written before are not changed.
+
+## Migration scripts in utils/ - moved to `utils/code_migration/`
+
+**Change:** the scripts that convert code and files for a new release are in
+`utils/code_migration/`. Their names and arguments are the same:
+
+- `migrate_extract_label_tetrahedra.py`
+- `migrate_flow_ns.py`
+- `migrate_process_contours.py`
+- `rename_tools_to_process.py`
+- `rename_usd_fields.py`
+
+`utils/ai_agent_github_reviews.py`, `utils/setup_feature_worktree.py` and
+`utils/patches/unigradicon_augment_identity.patch` are gone, with no replacement.
+
+**Why:** the migration scripts are in one place, apart from the other utilities. AI
+agents now review pull requests and create worktrees without the removed scripts.
+
+**Before**
+
+```bash
+python utils/rename_usd_fields.py FILE.usd OUTPUT.usd
+```
+
+**After**
+
+```bash
+python utils/code_migration/rename_usd_fields.py FILE.usd OUTPUT.usd
+```
+
+**Automated conversion:** None needed. Change the path where a command or script
+names one of the five files.

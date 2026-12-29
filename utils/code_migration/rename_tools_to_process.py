@@ -12,8 +12,8 @@ fixtures, since those are a separate, intentionally unchanged, kind of name.
 
 Usage::
 
-    py utils/rename_tools_to_process.py --dry-run   # preview the diff
-    py utils/rename_tools_to_process.py              # apply
+    py utils/code_migration/rename_tools_to_process.py --dry-run   # preview the diff
+    py utils/code_migration/rename_tools_to_process.py              # apply
 
 Safe to run from any directory inside the target checkout; the file list
 comes from ``git ls-files``, so it never touches build artifacts, caches, or

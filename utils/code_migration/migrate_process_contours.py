@@ -42,8 +42,8 @@ fix those by hand.
 
 Usage::
 
-    py utils/migrate_process_contours.py --dry-run PATH [PATH ...]
-    py utils/migrate_process_contours.py PATH [PATH ...]
+    py utils/code_migration/migrate_process_contours.py --dry-run PATH [PATH ...]
+    py utils/code_migration/migrate_process_contours.py PATH [PATH ...]
 
 Each ``PATH`` is a file or a directory searched recursively.
 """

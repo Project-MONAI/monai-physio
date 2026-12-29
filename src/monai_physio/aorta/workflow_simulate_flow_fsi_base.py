@@ -12,8 +12,9 @@ from __future__ import annotations
 
 import time
 from collections.abc import Mapping
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Optional
 
+import itk
 import numpy as np
 from scipy.spatial import cKDTree
 
@@ -104,6 +105,8 @@ class AortaWorkflowSimulateFlowFSIBase(AortaWorkflowSimulateFlow3DBase):
         },
     }
     LOG_STEPS: ClassVar[int] = 20
+    #: Setting that is the grid spacing of the prepared geometry.
+    GEOMETRY_SPACING: ClassVar[str] = "geometry_spacing_mm"
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         """Initialize the workflow; see :class:`AortaWorkflowSimulateFlowBase`."""
@@ -128,6 +131,26 @@ class AortaWorkflowSimulateFlowFSIBase(AortaWorkflowSimulateFlow3DBase):
         return max(
             self.flow_parameters.wall_thickness_mm, self.MIN_WALL_CELLS * spacing_mm
         )
+
+    def _geometry_spacing_mm(self, geometry: Mapping[str, Any]) -> float:
+        """Return the grid spacing that *geometry* was prepared at.
+
+        A geometry read from a USD file has no labelmap; the setting, which is
+        from the same file, then holds the spacing.
+        """
+        labelmap = geometry.get("labelmap")
+        if labelmap is None:
+            return float(getattr(self, self.GEOMETRY_SPACING))
+        return float(labelmap.GetSpacing()[0])
+
+    def _simulate(
+        self, labelmap_image: Optional[itk.Image], *args: Any, **kwargs: Any
+    ) -> dict[str, Any]:
+        """Run the workflow, and record the spacing of the geometry it used."""
+        result = super()._simulate(labelmap_image, *args, **kwargs)
+        name = self.GEOMETRY_SPACING
+        result["settings"][name] = result["run"][name]
+        return result
 
     def _mesh(
         self, geometry: Mapping[str, Any], element_size_mm: float, **options: Any

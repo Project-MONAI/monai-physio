@@ -1,8 +1,9 @@
-=========================
-Medical USD Data Contract
-=========================
+=====================================
+USDMedical: Medical USD Data Contract
+=====================================
 
-One OpenUSD file should hold a simulation run: the anatomy, its materials, the
+**USDMedical** is a proposed OpenUSD schema for medical images, anatomy and
+simulations. One OpenUSD file should hold a simulation run: the anatomy, its materials, the
 conditions and settings that the run started from, the simulated fields, the
 source images, what each of them means, and how they are first shown. A viewer only reads the file. This page defines the prims and
 attributes for that, so that every MONAI Physio exporter writes the same thing
@@ -10,8 +11,8 @@ and any program with an OpenUSD library can read it.
 
 .. note::
 
-   This schema is a proposal under community review and can change. Comments are
-   welcome in `issue #223
+   USDMedical is a proposal under community review and can change. It is not an
+   official part of OpenUSD. Comments are welcome in `issue #223
    <https://github.com/Project-MONAI/monai-physio/issues/223>`_.
 
 :mod:`monai_physio.usd_schema` holds the names and types of all attributes and
@@ -35,9 +36,14 @@ Principles
 * Name the **physics, not the application**: a condition is a ``flow`` or a
   ``spring``, not something of the aorta, so that other organs and other kinds of
   simulation can use the same attributes.
+* USDMedical names the schema as a whole; ``physio:`` and ``Physio`` are the prefixes
+  of its attributes and API schemas, as OpenUSD's UsdPhysics uses ``physics:`` and
+  ``Physics``.
 * The schemas are **codeless**: a file is complete and readable without
   registering anything with OpenUSD.
 * Store image voxels **in the USD file**, whole and losslessly.
+* Hold in a run file **everything that is needed to run the simulation again**.
+  A case file that it refers to counts as part of it.
 * Use **one clock in seconds** for everything, and record how simulated time
   relates to the cardiac or respiratory phase of the images.
 
@@ -60,6 +66,10 @@ same in Python, in a primvar and in a ``physio:`` attribute: ``velocity_m_s``,
 ``pressure_pa``, ``density_kg_m3``. This departs from the lowerCamelCase that
 USD uses, in exchange for one name everywhere.
 
+**Shape at rest.** The points of something that moves are time samples. Their
+default value, which a reader gets without a time code, is the shape that the
+simulation started from.
+
 **Validity.** A value that is absent is unknown. Exporters never write a
 placeholder.
 
@@ -75,11 +85,13 @@ Layout of a file
          /<region>        GeomSubset: wall, inlet, outlets
        /Centerline        BasisCurves with arc length and lumen area
      /<run>               PhysioSimulationAPI
-       /Conditions/<name> PhysioConditionAPI: inflow, outlets, wall
+       /Conditions/<name> PhysioConditionAPI: inflow, outlets, wall and its supports
        /Mesh              TetMesh with velocity and pressure; PhysioFieldAPI,
                           PhysioFlowDisplayAPI
        /Lumen             Mesh with pressure, displacement and regions;
                           PhysioFieldAPI
+       /Wall              TetMesh of a moving wall at rest
+         /clamp, /tether  GeomSubset: points that are fixed, faces that springs hold
        /Centerline        BasisCurves of a 1D result
      /Images/<name>       PhysioImageAPI, PhysioDicomAPI, PhysioImageDisplayAPI
 
@@ -105,6 +117,11 @@ Geometry and fields
      - ``TetMesh``
      - Navier-Stokes meshes. Its ``purpose`` is ``guide`` when a surface shows
        its boundary, so that other viewers draw that surface only.
+   * - Moving wall
+     - ``TetMesh``
+     - The mesh at rest, with ``purpose`` ``guide``. Its points on the lumen are
+       equal, bit by bit, to those of the lumen at rest: a solver matches them.
+       ``surfaceFaceVertexIndices`` is its whole surface.
    * - Lattice volume
      - ``TetMesh``
      - Each cell whose eight corners are fluid in every frame becomes six
@@ -323,7 +340,9 @@ or a single gyrus, has its name only.
 
 **Regions** are ``GeomSubset`` prims of faces under the surface, in the family
 ``physioRegion``. Each has the name of its port, or ``wall``, and no face is in two
-regions.
+regions. The faces of a wall's mesh that springs hold are such a region too. Points are
+named by ``GeomSubset`` prims of the element type ``point``, in the family
+``physioPoints``.
 
 **Material.** ``PhysioMaterialAPI`` is applied once per kind of physics, with that
 kind as the instance. It holds the values *used for this part*, under the names of
@@ -353,7 +372,7 @@ Conditions, settings and provenance
 ===================================
 
 **Condition.** Each prim under ``Conditions`` has a ``PhysioConditionAPI``:
-``physio:condition:type``, the relationship ``applies_to`` to a region, and the
+``physio:condition:type``, the relationship ``applies_to`` to a region or to named points, and the
 values of its type:
 
 .. list-table::
@@ -378,6 +397,9 @@ values of its type:
    * - ``spring``
      - Elastic support of a moving wall
      - ``stiffness_pa_m``, with ``source`` as for a material
+   * - ``fixed``
+     - Points that do not move
+     - None
 
 **Settings and provenance.** ``PhysioSimulationAPI`` on the run holds in
 ``physio:simulation:`` the ``solver``, the ``workflow`` class, the
@@ -385,8 +407,11 @@ values of its type:
 ``heart_rate_bpm``, ``systolic_pressure_mmhg``, ``diastolic_pressure_mmhg``, and
 ``start_time_s``, the simulated time at time 0 of the file. The numerical settings
 are ``cycles``, ``dt_s``, ``frame_interval_s``, ``element_size_mm``, ``spacing_mm``,
-``precision``, ``sound_speed_m_s`` and ``smagorinsky``; a run has those that its
-workflow uses. Step-by-step records stay in ``steps.npz``, ``run.json`` and
+``precision``, ``sound_speed_m_s``, ``smagorinsky``, ``geometry_spacing_mm``,
+``margin_mm``, ``collar_mm`` and ``meshed_wall_thickness_mm``; a run has those that its
+workflow uses. A thin wall is meshed thicker than it is, with a Young's modulus that is
+lower in proportion; the material has the values of the wall itself, and
+``meshed_wall_thickness_mm`` the thickness of the mesh. Step-by-step records stay in ``steps.npz``, ``run.json`` and
 ``summary.json`` beside the USD file.
 
 Running a simulation again
@@ -410,8 +435,9 @@ the one that runs.
   from that of the first run. The mean flows and pressures agree, but the eddies in
   the flow differ in detail.
 * A 3D Navier-Stokes run starts from the mesh in the file.
-* A run with a moving wall cannot be started from its file, because the file does not
-  hold the mesh of the wall.
+* A run with a moving wall starts from the meshes of the lumen and the wall at rest. A
+  file that was written before these were part of it cannot be run again;
+  ``load_run`` says what it lacks.
 
 Sharing a case between runs
 ===========================

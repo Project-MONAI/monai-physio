@@ -148,7 +148,7 @@ pressure_mmhg = pressure_pa / ProcessFlowBoundaries.MMHG_PA
 
 The exact value differs from 133.322 in the sixth significant digit.
 
-**Automated conversion:** `python utils/migrate_flow_ns.py PATH --apply`.
+**Automated conversion:** `python utils/code_migration/migrate_flow_ns.py PATH --apply`.
 
 ## Blood-flow modules - split into general and Navier-Stokes (NS) parts
 
@@ -243,7 +243,7 @@ viewer.create_app("Flow", []).start(port=8702)
 Calls of `inlet_flow` that pass `times=`, `interval_flux=` or `sigma_s=` by
 keyword use `times_s=`, `interval_fluxes_m3_s=` and `smoothing_s=`.
 
-**Automated conversion:** `python utils/migrate_flow_ns.py PATH` previews
+**Automated conversion:** `python utils/code_migration/migrate_flow_ns.py PATH` previews
 the changes to every `.py`, `.rst` and `.md` file under PATH, and
 `--apply` writes them. In Python files it follows the syntax tree: imports
 from the old modules (with or without `as`), the names they bound where
