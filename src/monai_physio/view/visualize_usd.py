@@ -312,6 +312,8 @@ class _Mesh:
         reflected, scattered, color, scale, ratios, specular, roughness = (
             inputs[name] for name in self._TISSUE_INPUTS
         )
+        if inputs.get("enable_diffuse_transmission") is False:
+            scattered = 0.0
         total = reflected * (1.0 - scattered) + scattered
         if total <= 0.0:
             return None

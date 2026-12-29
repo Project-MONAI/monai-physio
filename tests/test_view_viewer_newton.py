@@ -13,6 +13,7 @@ import warp as wp
 from numpy.typing import NDArray
 from PIL import Image
 
+from monai_physio.process_tests import ProcessTests
 from monai_physio.view import Camera, DrawTarget, VisualizeBase
 from monai_physio.view.visualize_base import TissueLook
 
@@ -295,7 +296,7 @@ def test_rtx_starts_with_the_light_at_the_camera_and_keeps_colorings() -> None:
 
 @pytest.mark.slow
 @pytest.mark.skipif(find_spec("ovrtx") is None, reason="needs the view-rtx extra")
-def test_rtx_shows_light_through_tissue() -> None:
+def test_rtx_shows_light_through_tissue(tmp_path: Path) -> None:
     """Lit from behind, a 3 mm wall of tissue is brighter than a matte one.
 
     Without the setting that turns scattering on, RTX draws this tissue black.
@@ -319,12 +320,24 @@ def test_rtx_shows_light_through_tissue() -> None:
     strip.draw = draw  # type: ignore[method-assign]
     viewer = ViewerNewton([strip], renderer="rtx", headless=True, width=240, height=160)
 
-    def walls(light_y: float = 1.0, **how: Any) -> list[NDArray[np.float64]]:
-        """The median colors of the matte and the tissue wall."""
+    checks = ProcessTests(class_name="view_rtx_tissue", results_dir=tmp_path)
+
+    def walls(
+        picture: str, light_y: float = 1.0, **how: Any
+    ) -> list[NDArray[np.float64]]:
+        """The median colors of the matte and the tissue wall in a picture."""
         changed.clear()
         changed.update(how)
         viewer._light_direction = np.array([0.0, light_y, 0.0])
         viewer.run(frames=15)
+        viewer.screenshot(tmp_path / picture)
+        # The front again, after the other looks, differs in about 200 pixels.
+        assert checks.compare_result_to_baseline_image(
+            picture,
+            per_pixel_absolute_error_tol=10.0,
+            max_number_of_pixels_above_tol=400,
+            total_absolute_error_tol=float("inf"),
+        ), picture
         pixels = viewer.pixels()[70:90, :, :3].astype(float)
         return [
             np.median(pixels[:, middle - 10 : middle + 10], axis=(0, 1))
@@ -332,12 +345,14 @@ def test_rtx_shows_light_through_tissue() -> None:
         ]
 
     try:
-        matte, tissue = walls()
-        matte_behind, tissue_behind = walls(-1.0)
-        _, clear = walls(opacity=0.3)
-        _, tissue_again = walls()
+        matte, tissue = walls("front.png")
+        matte_behind, tissue_behind = walls("behind.png", -1.0)
+        _, clear = walls("translucent.png", opacity=0.3)
+        _, tissue_again = walls("front.png")
         _, colored = walls(
-            scalars=wp.zeros(wall.n_points, dtype=wp.float32), colormap="coolwarm"
+            "colored.png",
+            scalars=wp.zeros(wall.n_points, dtype=wp.float32),
+            colormap="coolwarm",
         )
     finally:
         viewer.close()

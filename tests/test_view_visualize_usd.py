@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Optional
 
@@ -237,6 +238,15 @@ def test_the_look_of_a_tissue_comes_from_its_omnisurface(tmp_path: Path) -> None
     assert look.depth_m == pytest.approx(0.005)
     assert look.depth_ratios == (1.0, 0.5, 0.25)
     assert (look.specular, look.roughness) == pytest.approx((0.6, 0.3))
+
+    # A material may switch scattering off; its highlights stay.
+    switch = shader.CreateInput("enable_diffuse_transmission", kinds.Bool)
+    for enabled, scattering in ((True, look.scattering), (False, 0.0)):
+        switch.Set(enabled)
+        stage.GetRootLayer().Save()
+        VisualizeUSD(path).draw(recorder)  # type: ignore[arg-type]
+        switched = recorder.meshes["/World/organ"]["tissue"]
+        assert switched == replace(look, scattering=scattering)
 
 
 def test_a_file_without_cameras_gets_a_front_view(tmp_path: Path) -> None:
