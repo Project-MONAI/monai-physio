@@ -113,7 +113,7 @@ workflow.set_colormap_primvar("vtk_point_stress_c0")
 workflow.set_colormap_primvar("physio:stress_c0")
 ```
 
-**Automated conversion:** `python utils/rename_usd_fields.py FILE.usd OUTPUT.usd`
+**Automated conversion:** `python utils/code_migration/rename_usd_fields.py FILE.usd OUTPUT.usd`
 writes a copy of a USD file with the new names. Names in your own code and commands
 need the replacement above by hand.
 

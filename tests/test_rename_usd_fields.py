@@ -13,7 +13,7 @@ from pxr import Sdf, Usd, UsdGeom
 
 from monai_physio import ConvertVTKToUSD
 
-SCRIPT = Path(__file__).parents[1] / "utils" / "rename_usd_fields.py"
+SCRIPT = Path(__file__).parents[1] / "utils" / "code_migration" / "rename_usd_fields.py"
 #: Old name of each field that the mesh below has.
 OLD_NAMES = {
     "physio:pressure": "vtk_point_pressure",

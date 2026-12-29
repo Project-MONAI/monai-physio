@@ -67,8 +67,8 @@ The script warns, and leaves the code for review, where a Python file:
 
 Usage::
 
-    python utils/migrate_flow_ns.py PATH [PATH ...]           # dry run
-    python utils/migrate_flow_ns.py PATH [PATH ...] --apply   # rewrite
+    python utils/code_migration/migrate_flow_ns.py PATH [PATH ...]           # dry run
+    python utils/code_migration/migrate_flow_ns.py PATH [PATH ...] --apply   # rewrite
 
 Every ``.py``, ``.rst`` and ``.md`` file under each PATH is scanned.  The
 dry run prints a unified diff of each file that would change; both modes

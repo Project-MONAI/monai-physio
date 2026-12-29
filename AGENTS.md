@@ -40,19 +40,6 @@ test to avoid the marker.
 3. Touch only what you must. Clean up only your own mess.
 4. Define success criteria. Loop until verified.
 
-## Developer Tool Prerequisites
-
-Non-Python tools used by contributor workflows:
-
-- **Codex CLI** (`codex`) - the default PR-review agent for
-  `ai_agent_github_reviews.py`.
-- **Claude Code CLI** (`claude`) - runs
-  `ai_agent_github_reviews.py --agent claude`.
-  Install: `winget install Anthropic.ClaudeCode`.
-- **gh CLI** (`gh`) - required by `ai_agent_github_reviews.py` to fetch PR
-  review data. Install: `winget install GitHub.cli` then `gh auth login`.
-  Not installable via pip/uv; it is a compiled Go binary.
-
 ## Common Commands
 
 Prefer the repository-local virtual environment at `.\venv` or `..\venv`. Activate it
