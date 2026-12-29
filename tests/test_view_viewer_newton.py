@@ -8,11 +8,13 @@ from typing import Any, Optional
 
 import numpy as np
 import pytest
+import pyvista as pv
 import warp as wp
 from numpy.typing import NDArray
 from PIL import Image
 
 from monai_physio.view import Camera, DrawTarget, VisualizeBase
+from monai_physio.view.visualize_base import TissueLook
 
 pytest.importorskip("newton")
 pytestmark = pytest.mark.requires_gpu
@@ -293,11 +295,66 @@ def test_rtx_starts_with_the_light_at_the_camera_and_keeps_colorings() -> None:
 
 @pytest.mark.slow
 @pytest.mark.skipif(find_spec("ovrtx") is None, reason="needs the view-rtx extra")
+def test_rtx_shows_light_through_tissue() -> None:
+    """Lit from behind, a 3 mm wall of tissue is brighter than a matte one.
+
+    Without the setting that turns scattering on, RTX draws this tissue black.
+    """
+    color = (0.8, 0.3, 0.2)
+    look = TissueLook(1.0, color, 0.005, (1.0, 0.5, 0.25), specular=0.0, roughness=0.5)
+    strip = _Strip()
+    strip.cameras["front"] = Camera((0.0, -0.3, 0.0), 90.0, 0.0)
+    wall = pv.Cube(x_length=0.06, y_length=0.003, z_length=0.1).triangulate()
+    indices = wp.array(wall.regular_faces.ravel(), dtype=wp.int32)
+    changed: dict[str, Any] = {}
+
+    def draw(target: DrawTarget) -> None:
+        for name, x, how in (
+            ("matte", -0.04, {}),
+            ("tissue", 0.04, {"tissue": look, **changed}),
+        ):
+            points = wp.array(wall.points + [x, 0.0, 0.0], dtype=wp.vec3)
+            target.log_mesh(name, points, indices, color=color, dynamic=True, **how)
+
+    strip.draw = draw  # type: ignore[method-assign]
+    viewer = ViewerNewton([strip], renderer="rtx", headless=True, width=240, height=160)
+
+    def walls(light_y: float = 1.0, **how: Any) -> list[NDArray[np.float64]]:
+        """The median colors of the matte and the tissue wall."""
+        changed.clear()
+        changed.update(how)
+        viewer._light_direction = np.array([0.0, light_y, 0.0])
+        viewer.run(frames=15)
+        pixels = viewer.pixels()[70:90, :, :3].astype(float)
+        return [
+            np.median(pixels[:, middle - 10 : middle + 10], axis=(0, 1))
+            for middle in (93, 147)
+        ]
+
+    try:
+        matte, tissue = walls()
+        matte_behind, tissue_behind = walls(-1.0)
+        _, clear = walls(opacity=0.3)
+        _, tissue_again = walls()
+        _, colored = walls(
+            scalars=wp.zeros(wall.n_points, dtype=wp.float32), colormap="coolwarm"
+        )
+    finally:
+        viewer.close()
+    assert tissue[0] > 2 * max(tissue[1:]) and tissue.sum() > 0.75 * matte.sum()
+    assert tissue_behind[0] > 1.2 * matte_behind[0]
+    assert tissue_behind[1] > 2 * matte_behind[1]
+    assert clear.max() - clear.min() < 50  # mostly the grey background
+    np.testing.assert_allclose(tissue_again, tissue, atol=4)
+    assert colored[2] > 2 * max(colored[:2])  # the blue end of coolwarm
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(find_spec("ovrtx") is None, reason="needs the view-rtx extra")
 def test_rtx_cutting_plane_and_light(tmp_path: Path) -> None:
     """With ViewerRTX the cutting plane removes half the strip and the light moves."""
-    viewer = ViewerNewton(
-        [_Strip()], renderer="rtx", headless=True, width=320, height=240
-    )
+    strip = _Strip()
+    viewer = ViewerNewton([strip], renderer="rtx", headless=True, width=320, height=240)
     try:
         viewer.run(frames=3)
         before = np.asarray(viewer.pixels(), dtype=int)
@@ -310,14 +367,26 @@ def test_rtx_cutting_plane_and_light(tmp_path: Path) -> None:
         row = height // 2
         right = (row, width // 2 + width // 8)
         assert abs(cut[right] - before[right]).sum() > 60  # the right half is gone
-        viewer.viewer.camera.orbit(60.0, 20.0)
-        viewer.viewer._camera_dirty = True
-        viewer.run(frames=3)
+
+        # A fixed color, which unlike the colors of values needs light.
+        def draw(target: DrawTarget) -> None:
+            target.log_mesh(
+                "strip",
+                strip.points,
+                strip.indices,
+                color=(0.8, 0.8, 0.8),
+                backface_culling=False,
+            )
+
+        strip.draw = draw  # type: ignore[method-assign]
+        left = (row, width // 2 - width // 8)
+        viewer._light_direction = np.array([0.0, -1.0, 0.0])  # from behind
+        viewer.run(frames=10)
         dark = np.asarray(viewer.pixels(), dtype=int)
         viewer.place_light()
-        viewer.run(frames=3)
+        viewer.run(frames=10)
         lit = np.asarray(viewer.pixels(), dtype=int)
-        assert np.abs(lit - dark).mean() > 0.1
+        assert lit[left][:3].min() > 2 * dark[left][:3].max()
     finally:
         viewer.close()
 

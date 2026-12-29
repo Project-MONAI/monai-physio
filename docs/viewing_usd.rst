@@ -226,15 +226,18 @@ With the RTX renderer the light starts at the camera. Press the spacebar to
 move the light to the camera again: it then shines along the
 camera's view direction and stays fixed while the camera moves, until the
 spacebar is pressed again, which places it at the camera's new position.
-Surfaces are drawn matte with the RTX renderer, so a highlight does not add
-white to their colors where they face the light.
+An opaque surface in its USD color that has an OmniSurface material, as the
+workflows write for anatomy, is drawn as tissue: some of the light scatters under
+it, and it has soft highlights. Every other surface is drawn matte, so that a
+highlight does not change the colors of values.
 
 By default it draws each mesh in one flat color: the prim's ``displayColor``
 if it has one, otherwise the base color of its bound material (the tissue color
 the workflows author on the OmniSurface, else the UsdPreviewSurface
-``diffuseColor``), otherwise grey. The rest of the OmniSurface material, such as
-subsurface scattering, is not shown. Use an Omniverse Kit application, below,
-to see it. Tetrahedral meshes (``UsdGeomTetMesh``) are shown by their surface.
+``diffuseColor``), otherwise grey. The RTX renderer also shows the subsurface
+scattering and the highlights of the OmniSurface material, at the brightness of
+the flat color; an Omniverse Kit application, below, shows the material as it is
+written. Tetrahedral meshes (``UsdGeomTetMesh``) are shown by their surface.
 A mesh the file marks ``doubleSided`` is drawn from both sides; any other
 mesh shows only the side its triangles face, which follows the ``orientation``
 of the mesh and a mirroring transform.
