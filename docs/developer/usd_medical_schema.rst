@@ -1,8 +1,9 @@
-=========================
-Medical USD Data Contract
-=========================
+=====================================
+USDMedical: Medical USD Data Contract
+=====================================
 
-One OpenUSD file should hold a simulation run: the anatomy, its materials, the
+**USDMedical** is a proposed OpenUSD schema for medical images, anatomy and
+simulations. One OpenUSD file should hold a simulation run: the anatomy, its materials, the
 conditions and settings that the run started from, the simulated fields, the
 source images, what each of them means, and how they are first shown. A viewer only reads the file. This page defines the prims and
 attributes for that, so that every MONAI Physio exporter writes the same thing
@@ -10,8 +11,8 @@ and any program with an OpenUSD library can read it.
 
 .. note::
 
-   This schema is a proposal under community review and can change. Comments are
-   welcome in `issue #223
+   USDMedical is a proposal under community review and can change. It is not an
+   official part of OpenUSD. Comments are welcome in `issue #223
    <https://github.com/Project-MONAI/monai-physio/issues/223>`_.
 
 :mod:`monai_physio.usd_schema` holds the names and types of all attributes and
@@ -35,6 +36,9 @@ Principles
 * Name the **physics, not the application**: a condition is a ``flow`` or a
   ``spring``, not something of the aorta, so that other organs and other kinds of
   simulation can use the same attributes.
+* USDMedical names the schema as a whole; ``physio:`` and ``Physio`` are the prefixes
+  of its attributes and API schemas, as OpenUSD's UsdPhysics uses ``physics:`` and
+  ``Physics``.
 * The schemas are **codeless**: a file is complete and readable without
   registering anything with OpenUSD.
 * Store image voxels **in the USD file**, whole and losslessly.
