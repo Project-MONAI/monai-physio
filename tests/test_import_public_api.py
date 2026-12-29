@@ -43,7 +43,7 @@ def test_the_lists_of_a_lazy_package_agree(name: str) -> None:
         if isinstance(node, ast.ImportFrom)
         for alias in node.names
     }
-    assert seen == package._HOMES
+    assert seen == package._MODULE_OF
     # monai_physio.view imports these at once.
     at_once = {"launch", "launch_command", "prepare"}
     assert set(package.__all__) - set(seen) <= at_once

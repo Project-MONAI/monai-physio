@@ -15,21 +15,21 @@ from importlib.util import find_spec
 from typing import Any
 
 
-def lazy_attribute(package: str, homes: Mapping[str, str], name: str) -> Any:
+def lazy_attribute(package: str, module_of: Mapping[str, str], name: str) -> Any:
     """Import and return an attribute that a package does not have yet.
 
     The attribute is kept in the package, so this is called once for each.
 
     Args:
         package: Name of the package.
-        homes: Public name -> module of the package that defines it.
+        module_of: Public name -> module of the package that defines it.
         name: A public name, or a module of the package.
 
     Raises:
         AttributeError: If the name is neither.
     """
-    if name in homes:
-        value = getattr(import_module(f"{package}.{homes[name]}"), name)
+    if name in module_of:
+        value = getattr(import_module(f"{package}.{module_of[name]}"), name)
     elif not name.startswith("_") and find_spec(f"{package}.{name}") is not None:
         value = import_module(f"{package}.{name}")
     else:

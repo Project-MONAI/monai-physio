@@ -28,7 +28,7 @@ if TYPE_CHECKING:
     from .visualize_image_usd import VisualizeImageUSD
 
 #: Public name -> module that defines it, as in the imports above.
-_HOMES = {
+_MODULE_OF = {
     "Camera": "visualize_base",
     "DrawTarget": "visualize_base",
     "RecordUSD": "record_usd",
@@ -58,7 +58,7 @@ __all__ = [
 if not TYPE_CHECKING:
 
     def __getattr__(name: str) -> Any:
-        return lazy_attribute(__name__, _HOMES, name)
+        return lazy_attribute(__name__, _MODULE_OF, name)
 
 
 def __dir__() -> list[str]:
