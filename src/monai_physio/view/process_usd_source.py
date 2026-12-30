@@ -14,11 +14,12 @@ import time
 from pathlib import Path
 from typing import Any, Optional, Union
 
+import numpy as np
 from pxr import Sdf, Usd, UsdUtils
 
 from ..monai_physio_base import MONAIPhysioBase
 from ..usd_schema import read_attributes
-from .visualize_base import VisualizeBase
+from .visualize_base import Camera, VisualizeBase
 from .visualize_flow_usd import VisualizeFlowUSD
 from .visualize_image_usd import VisualizeImageUSD
 from .visualize_usd import VisualizeUSD
@@ -89,8 +90,9 @@ class ProcessUSDSource(MONAIPhysioBase):
 
         Returns:
             A :class:`VisualizeUSD` of its surfaces, if it has any, a
-            :class:`VisualizeFlowUSD` for each tetrahedral mesh with a velocity
-            and a :class:`VisualizeImageUSD` for each image.
+            :class:`VisualizeFlowUSD` for each tetrahedral mesh or grid with a
+            velocity or displacement and a :class:`VisualizeImageUSD` for each image.
+            A field that cannot be shown is left out, with a warning.
 
         Raises:
             ValueError: If the file has none of these.
@@ -100,11 +102,22 @@ class ProcessUSDSource(MONAIPhysioBase):
         copy = self._snapshot()
         stage = Usd.Stage.Open(str(copy))
         images = VisualizeImageUSD.image_prims(copy)
-        layers: list[VisualizeBase] = []
-        if VisualizeUSD.drawn_prims(stage) or not images:
-            layers.append(VisualizeUSD(copy, loop=loop))
+        flows: list[VisualizeFlowUSD] = []
         for prim_path in VisualizeFlowUSD.flow_prims(copy):
-            layers.append(VisualizeFlowUSD(copy, prim_path, loop=loop))
+            try:
+                flows.append(VisualizeFlowUSD(copy, prim_path, loop=loop))
+            except ValueError as error:
+                self.log_warning("Not shown: %s", error)
+        layers: list[VisualizeBase] = []
+        if VisualizeUSD.drawn_prims(stage) or not (images or flows):
+            layers.append(VisualizeUSD(copy, loop=loop))
+        elif flows and not images:
+            # Nothing else in the file offers a view.
+            lower, upper = zip(*(flow.bounds() for flow in flows))
+            flows[0].cameras["front"] = Camera.framing(
+                np.min(lower, axis=0), np.max(upper, axis=0)
+            )
+        layers += flows
         for prim_path in images:
             layers.append(VisualizeImageUSD(copy, prim_path, loop=loop))
         world = stage.GetDefaultPrim() or stage.GetPrimAtPath("/World")

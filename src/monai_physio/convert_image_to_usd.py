@@ -11,8 +11,6 @@ see :class:`monai_physio.view.VisualizeImageUSD`.
 from __future__ import annotations
 
 import logging
-import os
-import traceback
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, ClassVar, Optional, Union
@@ -22,12 +20,11 @@ import numpy as np
 from numpy.typing import NDArray
 from pxr import Gf, Sdf, Usd, UsdGeom, Vt
 
-from .convert_vtk_to_usd import sanitize_primvar_name
-from .monai_physio_base import MONAIPhysioBase
-from .usd_schema import SCHEMA_VERSION, SCHEMAS, read_attributes, write_attributes
+from .convert_to_usd_base import ConvertToUSDBase
+from .usd_schema import SCHEMAS, write_attributes
 
 
-class ConvertImageToUSD(MONAIPhysioBase):
+class ConvertImageToUSD(ConvertToUSDBase):
     """Write one 3D image, or one 4D image given as its phases, into a USD file.
 
     The voxels are stored losslessly. Binary USD files compress arrays of whole
@@ -46,6 +43,7 @@ class ConvertImageToUSD(MONAIPhysioBase):
         >>> convert.add_to_usd("aorta_flow.usd")
     """
 
+    GROUP = "Images"
     #: DICOM tag -> attribute of ``PhysioDicomAPI`` it is copied to.
     DICOM_TAGS: ClassVar[Mapping[str, str]] = {
         "0008|0060": "modality",
@@ -75,10 +73,6 @@ class ConvertImageToUSD(MONAIPhysioBase):
     _PHASE_DETAILS = ("trigger_time_ms", "nominal_percentage_of_cardiac_phase")
     #: Orientations of the slices that a viewer shows.
     PLANES = ("axial", "coronal", "sagittal")
-    #: LPS millimetres to the Y-up metres of the USD files.
-    _LPS_MM_TO_USD: ClassVar[NDArray[np.float64]] = np.array(
-        [[1e-3, 0, 0, 0], [0, 0, 1e-3, 0], [0, -1e-3, 0, 0], [0, 0, 0, 1]]
-    )
 
     def __init__(
         self,
@@ -99,7 +93,7 @@ class ConvertImageToUSD(MONAIPhysioBase):
                 more than one phase. See :meth:`phase_times`.
             log_level: Logging level.
         """
-        super().__init__(class_name=self.__class__.__name__, log_level=log_level)
+        super().__init__(name, log_level)
         if not images:
             raise ValueError("At least one image is required")
         if times_s is None and len(images) > 1:
@@ -108,7 +102,6 @@ class ConvertImageToUSD(MONAIPhysioBase):
             raise ValueError(f"{len(images)} images but {len(times_s)} times")
         if times_s is not None and len(set(times_s)) != len(times_s):
             raise ValueError("The phases need different times")
-        self.name = sanitize_primvar_name(name)
         self.images = list(images)
         self.times_s = None if times_s is None else [float(t) for t in times_s]
         self.phase_percent: Optional[list[float]] = None
@@ -244,72 +237,12 @@ class ConvertImageToUSD(MONAIPhysioBase):
                 details[name] = text
         return details
 
-    @classmethod
-    def _index_to_usd(cls, image: itk.Image) -> NDArray[np.float64]:
-        """The matrix from voxel indices ``(i, j, k, 1)`` to the USD frame."""
-        grid = np.eye(4)
-        grid[:3, :3] = itk.array_from_matrix(image.GetDirection()) @ np.diag(
-            np.asarray(image.GetSpacing())
-        )
-        # The first stored voxel, which in an extracted region is not at index 0.
-        start = image.GetBufferedRegion().GetIndex()
-        grid[:3, 3] = np.asarray(image.TransformIndexToPhysicalPoint(start))
-        return np.asarray(cls._LPS_MM_TO_USD @ grid)
-
-    def add_to_usd(self, usd_file: Union[str, Path]) -> str:
-        """Add the image to a USD file, which is created if it does not exist.
-
-        An image of the same name in the file is replaced. The file is then written
-        anew, so that nothing of the replaced image stays in it, and takes the place
-        of the old one when it is complete.
-
-        Returns:
-            The path of the file.
-        """
-        path = str(usd_file)
-        self._check_phases()
-        if Path(path).exists():
-            without = self._without_image(path)
-            if without is None:
-                self._write(Usd.Stage.Open(path))
-                return path
-            try:
-                self._write(Usd.Stage.Open(without))
-            except BaseException as error:
-                # The frames of the error keep the stage, and so the file, open.
-                traceback.clear_frames(error.__traceback__)
-                os.remove(without)
-                raise
-            os.replace(without, path)
-            return path
-        stage = Usd.Stage.CreateNew(path)
-        UsdGeom.SetStageMetersPerUnit(stage, 1.0)
-        UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.y)
-        stage.SetDefaultPrim(UsdGeom.Xform.Define(stage, "/World").GetPrim())
-        # One time code per second, unless the caller sets another rate.
-        stage.SetTimeCodesPerSecond(1.0)
-        self._write(stage)
-        return path
-
-    def _without_image(self, path: str) -> Optional[str]:
-        """Write a copy of a file without its image of this name, if it has one."""
-        # Not the layer that others in this process may have open.
-        layer = Sdf.Layer.OpenAsAnonymous(path)
-        images = layer.GetPrimAtPath("/World/Images")
-        if not images or self.name not in images.nameChildren:
-            return None
-        del images.nameChildren[self.name]
-        # A saved layer keeps the space of what was removed; an exported one does not.
-        copy = f"{path}.tmp{Path(path).suffix}"
-        layer.Export(copy)
-        return copy
-
     @staticmethod
     def _read(source: Union[itk.Image, str, Path]) -> Any:
         """Return an image, read from its file if need be."""
         return itk.imread(str(source)) if isinstance(source, (str, Path)) else source
 
-    def _check_phases(self) -> None:
+    def check(self) -> None:
         """Read every phase once, so that a wrong one is found before writing.
 
         Raises:
@@ -333,33 +266,9 @@ class ConvertImageToUSD(MONAIPhysioBase):
             elif kind != first[1]:
                 raise ValueError("The phases of the image have different types")
 
-    def write(self, stage: Usd.Stage) -> Usd.Prim:
-        """Add the image to a stage as ``/World/Images/<name>`` and save it.
-
-        It replaces an image of the same name, whose voxels stay in the file,
-        unused; :meth:`add_to_usd` removes them.
-
-        Returns:
-            The prim of the image.
-        """
-        self._check_phases()
-        return self._write(stage)
-
     def _write(self, stage: Usd.Stage) -> Usd.Prim:
         """Write the checked phases."""
-        if (
-            UsdGeom.GetStageUpAxis(stage) != UsdGeom.Tokens.y
-            or UsdGeom.GetStageMetersPerUnit(stage) != 1.0
-        ):
-            raise ValueError("The stage must be in metres with Y up")
-        world = stage.DefinePrim("/World", "Xform")
-        if "schema_version" not in read_attributes(world, "PhysioSceneAPI"):
-            write_attributes(
-                world, "PhysioSceneAPI", {"schema_version": SCHEMA_VERSION}
-            )
-        stage.DefinePrim("/World/Images", "Scope")
-        path = f"/World/Images/{self.name}"
-        stage.RemovePrim(path)
+        path = self._clear_place(stage)
         xform = UsdGeom.Xform.Define(stage, path)
         prim = xform.GetPrim()
         rate = stage.GetTimeCodesPerSecond()
@@ -372,7 +281,8 @@ class ConvertImageToUSD(MONAIPhysioBase):
                 xform.AddTransformOp().Set(Gf.Matrix4d(grid.T.tolist()))
                 # The image stays where the patient is, at all times, in a scene that
                 # moves what is in /World.
-                if UsdGeom.Xformable(world).GetOrderedXformOps():
+                world = UsdGeom.Xformable(stage.GetPrimAtPath("/World"))
+                if world.GetOrderedXformOps():
                     xform.SetResetXformStack(True)
                 self._write_constant(prim, image, voxels)
             time = None if self.times_s is None else self.times_s[index] * rate
@@ -384,11 +294,7 @@ class ConvertImageToUSD(MONAIPhysioBase):
             # Phase by phase, so that only one is in memory.
             stage.Save()
         if self.times_s is not None:
-            codes = [time_s * rate for time_s in self.times_s]
-            if stage.HasAuthoredTimeCodeRange():
-                codes += [stage.GetStartTimeCode(), stage.GetEndTimeCode()]
-            stage.SetStartTimeCode(min(codes))
-            stage.SetEndTimeCode(max(codes))
+            self._extend_time_range(stage, [time * rate for time in self.times_s])
             stage.Save()
         self.log_info("Wrote %d phase(s) of %s", len(self.images), self.name)
         return prim

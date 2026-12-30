@@ -206,3 +206,34 @@ python utils/code_migration/rename_usd_fields.py FILE.usd OUTPUT.usd
 
 **Automated conversion:** None needed. Change the path where a command or script
 names one of the five files.
+
+## WorkflowConvertVTKToUSD, monai-physio-convert-vtk-to-usd - velocity and displacement are written as fields
+
+**Change:** an image (`ImageData`) or a mesh of tetrahedra with a point array of vectors
+named `velocity` or `displacement`, or so and with a unit at the end, such as
+`velocity_mm_s`, now also gives a field, at `/World/Fields/<project name>`. An image with
+such an array no longer gives the surface of its box. Other input, including every
+surface mesh, is converted as before, and so is one whose field cannot be written, with a
+warning.
+
+**Why:** `monai-physio-view` draws arrows, streamlines or particles from the field, as
+its user chooses. The surface of a box shows nothing of a flow or motion inside it.
+
+**Before**
+
+```python
+workflow = WorkflowConvertVTKToUSD()
+workflow.process([flow_image], "flow", "output")  # the surface of the box
+```
+
+**After**
+
+```python
+workflow = WorkflowConvertVTKToUSD()
+workflow.process([flow_image], "flow", "output")  # the field
+
+workflow.set_export_fields(False)  # as before; --no-fields on the command line
+workflow.process([flow_image], "flow", "output")
+```
+
+**Automated conversion:** None needed.

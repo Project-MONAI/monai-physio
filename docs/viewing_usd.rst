@@ -383,11 +383,12 @@ An unknown ``--color-by`` name prints the names the file offers.
 Showing a flow field
 --------------------
 
-A tetrahedral mesh that carries a per-point vector whose name starts with
-``velocity`` gets a row in the tree of the *Scene* section, named after the
-mesh and marked *(flow)*. Select that row for the controls below; its
-checkbox shows the flow as streamlines, or hides it. Tutorials 20 to 23 write such a
-file, ``aorta_flow.usd``, with
+A tetrahedral mesh or a regular grid that carries a per-point vector whose name
+starts with ``velocity`` gets a row in the tree of the *Scene* section, named after
+it and marked *(flow)*. Select that row for the controls below; its
+checkbox shows the flow as particles, or hides it. A displacement is shown in the same
+way; see `Showing a motion field`_.
+Tutorials 20 to 23 write such a file, ``aorta_flow.usd``, with
 :meth:`~monai_physio.aorta.AortaVisualizeFlow.save_flow_usd`: the lumen of
 the aorta with the blood velocity (``velocity_m_s``, metres per second, in the
 axes of the file) and pressure (``pressure_pa``) at its points for every saved
@@ -423,14 +424,15 @@ not be enabled for that: its rectangle is shown while a flow field is seeded on
 it. The seeds come from the lumen of the first frame that is shown, so that they
 do not jump when the wall moves; a plane that misses the lumen of that frame
 shows no flow in the other frames either, also where the lumen has moved onto
-it. A plane that does not cross the lumen gives no seeds, and no flow is
+it. A field on a grid gets new seeds when its region changes by about half or more.
+A plane that does not cross the lumen gives no seeds, and no flow is
 drawn. Everything is colored by speed through *colormap* over the range from
 zero to *max speed*, shown on a second scalar bar; the default maximum is the
 99th percentile of the speeds at the mesh points over all frames.
 
-*Cut face* fills the cross-section of the mesh with the cutting plane and colors it by
-a field of the mesh that is chosen in *colored by*, such as the speed or the
-pressure. It takes the place of the rectangle of the plane, and it can be combined
+*Cut face* fills the cross-section of a tetrahedral mesh with the cutting plane and
+colors it by a field of the mesh that is chosen in *colored by*, such as the speed or
+the pressure. A field on a regular grid has no cut face. It takes the place of the rectangle of the plane, and it can be combined
 with any of the drawings above, for example with arrows seeded on the plane. From
 Python, :meth:`RecordUSD.show_cut <monai_physio.view.RecordUSD.show_cut>` shows it in
 a picture or a movie.
@@ -439,7 +441,9 @@ What to know when reading these pictures:
 
 - The velocity is sampled on the GPU onto a regular grid with 192 points
   along the longest side of the mesh (about 1.4 mm for the Tutorial 21
-  aorta), from the linear interpolant of the point values in each tetrahedron.
+  aorta), from the linear interpolant of the point values in each tetrahedron, or
+  the trilinear one of a velocity that is on a grid already, without the points of
+  that grid whose velocity is zero.
   Detail finer than the grid is not shown, and the quadratic part of the
   solver's velocity (its mid-edge values) is not in the file.
 - Streamlines, particles and trails follow the velocity of the frame that is
@@ -484,6 +488,47 @@ From Python, a flow is one more layer of the viewer::
     flow = VisualizeFlowUSD("aorta_flow.usd")
     flow.set_mode("streamlines")
     ViewerNewton([VisualizeUSD("aorta_flow.usd"), flow], renderer="gl").run()
+
+Showing a motion field
+----------------------
+
+A displacement [m] at the points of a tetrahedral mesh or a regular grid, named
+``displacement_m``, gets a row marked *(motion)*, with the controls of a flow and these
+differences. A mesh or grid that has a velocity too is shown as a flow only.
+
+- It is drawn as *arrows* at first, each from a point at rest to where the displacement
+  takes it. *length (x)* makes them longer than the motion is. The seeds are where the
+  arrows start, or where they end on a mesh whose points move by the displacement.
+  Points that do not change over time are taken as those at rest.
+- It can be drawn as *streamlines*, but not as *particles*, which need a velocity.
+- It is colored by its length in millimetres, over the range from zero to *max
+  displacement (mm)*, with a scalar bar of its own.
+
+``--flow`` and the ``flow`` command apply to every flow and motion field that can be
+shown in that way.
+
+:class:`~monai_physio.ConvertFieldsToUSD` adds such a field to a file, for example the
+displacement fields [mm] of an image registration, one per phase::
+
+    from monai_physio import ConvertFieldsToUSD
+
+    motion = ConvertFieldsToUSD("motion", ["phase0.mha", "phase1.mha"], [0.0, 0.5])
+    motion.add_to_usd("beating_heart.usd")
+
+The vector at a point must lead to where that point of the body is in the phase. With
+the reference image as the fixed image and the phase as the moving one, this is the
+``fixed_to_moving_transform`` of a registration, sampled on the grid of the reference
+with :meth:`ProcessTransforms.convert_transform_to_displacement_field
+<monai_physio.ProcessTransforms.convert_transform_to_displacement_field>`; see
+:doc:`developer/transform_conventions`.
+
+A zero vector at a grid point means that the point is outside the field: nothing is
+drawn there. Any other vector is inside, however short it is. Outside the organ, a
+registration leaves small vectors that take most of the seeds, so set the field to zero
+there with a mask of the organ.
+
+``monai-physio-convert-vtk-to-usd`` writes the velocity and displacement arrays of VTK
+images and tetrahedral meshes as such fields (:doc:`cli_scripts/vtk_to_usd`).
 
 Showing a medical image
 -----------------------

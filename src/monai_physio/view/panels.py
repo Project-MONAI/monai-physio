@@ -312,13 +312,15 @@ class ViewerPanels:
 
     def _flow_row(self, layer: VisualizeFlowUSD, flags: int) -> bool:
         """Draw the checkbox and the tree row of a flow field; return whether
-        the row was clicked. Checking the box shows particles."""
+        the row was clicked. Checking the box shows particles, or the arrows of a
+        displacement."""
         changed, shown = self.imgui.checkbox("##visible", layer.mode != "none")
         if changed:
-            layer.set_mode("particles" if shown else "none")
+            layer.set_mode(layer.modes[-1] if shown else "none")
         self.imgui.same_line()
         label = layer.name.rsplit("/", 1)[-1]
-        self.imgui.tree_node_ex(f"{label} (flow)##flow", flags)
+        kind = "flow" if layer.quantity == "velocity" else "motion"
+        self.imgui.tree_node_ex(f"{label} ({kind})##flow", flags)
         return bool(self.imgui.is_item_clicked())
 
     def _image_row(self, layer: VisualizeImage, flags: int) -> bool:
@@ -589,20 +591,21 @@ class ViewerPanels:
         while a speed is shown, how it is colored."""
         with self._box("Flow"):
             self._flow_drawing(layer)
-        with self._box("Cut face"):
-            fields = ["none", *layer.cut_fields]
-            changed, picked = self.imgui.combo(
-                "colored by", fields.index(layer.cut_face or "none"), fields
-            )
-            if changed:
-                layer.set_cut_face(fields[picked] if picked else "")
+        if layer.cut_fields:
+            with self._box("Cut face"):
+                fields = ["none", *layer.cut_fields]
+                changed, picked = self.imgui.combo(
+                    "colored by", fields.index(layer.cut_face or "none"), fields
+                )
+                if changed:
+                    layer.set_cut_face(fields[picked] if picked else "")
         if layer.shows_speed:
             with self._box("Color"):
                 self._flow_color(layer)
 
     def _flow_drawing(self, layer: VisualizeFlowUSD) -> None:
         """How the velocity field of a flow layer is shown, and its parameters."""
-        modes = list(layer.MODES)
+        modes = list(layer.modes)
         changed, picked = self.imgui.combo("show", modes.index(layer.mode), modes)
         if changed:
             layer.set_mode(modes[picked])
@@ -628,11 +631,17 @@ class ViewerPanels:
             counted, count = self.imgui.slider_int(
                 "arrows", layer.arrow_count, 10, 20000
             )
-            sized, scale = self.imgui.slider_float(
-                "length (mm per m/s)", 1e3 * layer.arrow_scale_s, 0.1, size_mm
-            )
+            if layer.quantity == "velocity":
+                sized, scale = self.imgui.slider_float(
+                    "length (mm per m/s)", 1e3 * layer.arrow_scale_s, 0.1, size_mm
+                )
+                scale *= 1e-3
+            else:
+                sized, scale = self.imgui.slider_float(
+                    "length (x)", layer.arrow_scale_s, 0.1, 20.0
+                )
             if counted or sized:
-                layer.set_arrows(count, 1e-3 * scale)
+                layer.set_arrows(count, scale)
         else:
             counted, count = self.imgui.slider_int(
                 "particles", layer.particle_count, 100, 200000
@@ -655,11 +664,12 @@ class ViewerPanels:
         changed, picked = self.imgui.combo("colormap", maps.index(layer.colormap), maps)
         if changed:
             layer.set_colormap(maps[picked])
+        label, _, factor = layer.QUANTITIES[layer.quantity]
         changed, speed = self.imgui.input_float(
-            "max speed (m/s)", layer.speed_limits()[1]
+            f"max {label}", factor * layer.speed_limits()[1]
         )
         if changed and speed > 0.0:
-            layer.set_speed_limit(speed)
+            layer.set_speed_limit(speed / factor)
 
     def time(self, viewer: ViewerBase, title: str = "Time") -> None:
         """Scrub, play and step the clock of a viewer, like a music player.

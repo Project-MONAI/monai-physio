@@ -140,6 +140,111 @@ def test_tetrahedra_are_sampled_as_their_linear_interpolant() -> None:
     assert not velocity[~inside].any()
 
 
+def _oblique_grid() -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Indices of a 9 x 8 x 7 grid, and its matrix to positions [m].
+
+    It is turned about every axis, has other spacings along each, and lies inside
+    the cube of the tracers.
+    """
+    a, b = np.deg2rad(25.0), np.deg2rad(40.0)
+    about_z = [[np.cos(a), -np.sin(a), 0], [np.sin(a), np.cos(a), 0], [0, 0, 1]]
+    about_x = [[1, 0, 0], [0, np.cos(b), -np.sin(b)], [0, np.sin(b), np.cos(b)]]
+    to_world = np.eye(4)
+    to_world[:3, :3] = (
+        np.array(about_z) @ np.array(about_x) @ np.diag([0.1, 0.13, 0.15])
+    )
+    to_world[:3, 3] = -to_world[:3, :3] @ [4.0, 3.5, 3.0]
+    index = np.stack(np.meshgrid(*map(np.arange, (9, 8, 7)), indexing="ij"), axis=-1)
+    return index.astype(np.float64), to_world
+
+
+def test_an_oblique_grid_is_sampled_as_its_trilinear_interpolant() -> None:
+    """A linear velocity is exact in the grid; there is none outside of it."""
+    gradient = np.array([[1.0, 2.0, 0.0], [0.0, -1.0, 3.0], [0.5, 0.0, 1.0]])
+    offset = np.array([5.0, -6.0, 7.0])
+    index, to_world = _oblique_grid()
+    points = index @ to_world[:3, :3].T + to_world[:3, 3]
+    values = (points @ gradient.T + offset).astype(np.float32)
+    to_index = np.asarray(np.linalg.inv(to_world), dtype=np.float64)
+    tracers = ProcessFlowTracers(ORIGIN, SPACING)
+    tracers.load_grid(values, to_index, (N, N, N))
+    assert tracers.velocity is not None and tracers.mask is not None
+    velocity = tracers.velocity.numpy()  # type: ignore[attr-defined]
+    mask = tracers.mask.numpy() > 0.5  # type: ignore[attr-defined]
+
+    xyz = _grid()
+    where = xyz @ to_index[:3, :3].T + to_index[:3, 3]
+    last = np.array(index.shape[:3]) - 1
+    # How far a point is outside the outermost points of the grid, in spacings.
+    beyond = np.maximum(-where, where - last).max(axis=-1)
+    inside = beyond < -1e-3
+    assert inside.sum() > 5000
+    np.testing.assert_allclose(
+        velocity[inside], xyz[inside] @ gradient.T + offset, atol=2e-5
+    )
+    np.testing.assert_array_equal(
+        mask[np.abs(beyond - 0.5) > 1e-3], (beyond < 0.5)[np.abs(beyond - 0.5) > 1e-3]
+    )
+    assert not velocity[~mask].any()
+
+    # A point without a velocity is outside the lumen, and so is what is near it.
+    hole = np.array([4, 3, 3])
+    values[tuple(hole)] = 0.0
+    tracers.load_grid(values, to_index, (N, N, N))
+    near = (np.abs(where - hole) < 0.499).all(axis=-1)
+    away = (np.abs(where - hole) > 0.501).any(axis=-1)
+    assert near.any()
+    emptied = tracers.mask.numpy() > 0.5  # type: ignore[attr-defined]
+    assert not emptied[near].any()
+    np.testing.assert_array_equal(emptied[away], mask[away])
+
+
+def test_the_edge_of_a_field_on_a_grid_keeps_its_values() -> None:
+    """Zero vectors are outside the field, and are not blended into it."""
+    index, to_world = _oblique_grid()
+    values = np.zeros((*index.shape[:3], 3), np.float32)
+    values[3:, :5] = [1.0, -2.0, 3.0]
+    # Its square is zero in single precision.
+    values[0, 0, 0] = [0.0, 1e-30, 0.0]
+    tracers = ProcessFlowTracers(ORIGIN, SPACING)
+    to_index = np.asarray(np.linalg.inv(to_world), dtype=np.float64)
+    tracers.load_grid(values, to_index, (N, N, N))
+    assert tracers.velocity is not None and tracers.mask is not None
+    velocity = tracers.velocity.numpy()  # type: ignore[attr-defined]
+    mask = tracers.mask.numpy() > 0.5  # type: ignore[attr-defined]
+    where = _grid() @ to_index[:3, :3].T + to_index[:3, 3]
+    small = (np.abs(where) < 0.499).all(axis=-1)
+    assert small.any() and mask[small].all()
+    np.testing.assert_allclose(velocity[small][:, 1], 1e-30)
+    large = mask & (where[..., 0] > 1.0)
+    assert (where[large][:, 0] < 3.0).any()
+    np.testing.assert_allclose(
+        velocity[large], [[1.0, -2.0, 3.0]] * int(large.sum()), rtol=1e-6
+    )
+
+
+def test_the_last_grid_point_has_its_own_value() -> None:
+    velocity = np.zeros((N, N, N, 3), np.float32)
+    velocity[-1, -1, -1] = [0.0, 0.0, 1000.0]
+    tracers = _tracers(velocity)
+    corner = tracers.seeds(np.array([[1.0, 1.0, 1.0]], np.float32))
+    np.testing.assert_allclose(
+        tracers.arrows(corner, 1.0).numpy() - corner.numpy(),
+        [[0, 0, 1000.0]],
+        rtol=1e-6,
+    )
+
+
+def test_a_grid_of_another_shape_is_rejected() -> None:
+    tracers = ProcessFlowTracers(ORIGIN, SPACING)
+    good = np.ones((2, 2, 2, 3), np.float32)
+    for values in (good[..., 0], good[..., :2], good[:1]):
+        with pytest.raises(ValueError, match="values must have shape"):
+            tracers.load_grid(values, np.eye(4), (N, N, N))
+    with pytest.raises(ValueError, match="dimensions"):
+        tracers.load_grid(good, np.eye(4), (N, 1, N))
+
+
 def test_colors_and_arrows_follow_the_speed() -> None:
     """The speed picks the lookup color; an arrow is the velocity times the scale."""
     velocity = np.zeros((N, N, N, 3), np.float32)

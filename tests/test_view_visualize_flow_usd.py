@@ -4,14 +4,17 @@ from __future__ import annotations
 
 from importlib.util import find_spec
 from pathlib import Path
-from typing import Any
+from typing import Any, Union
 
 import numpy as np
 import pytest
+import pyvista as pv
 import warp as wp
 from matplotlib import colormaps
 from pxr import Sdf, Usd, UsdGeom, Vt
 
+from monai_physio import ConvertFieldsToUSD
+from monai_physio.view.visualize_base import Camera
 from monai_physio.view.visualize_flow_usd import VisualizeFlowUSD
 from monai_physio.view.visualize_usd import VisualizeUSD
 
@@ -145,7 +148,7 @@ def test_only_tetrahedra_with_a_vertex_velocity_are_flows(tmp_path: Path) -> Non
     plain = tmp_path / "plain.usda"
     stage.GetRootLayer().Export(str(plain))
     assert VisualizeFlowUSD.flow_prims(plain) == []
-    with pytest.raises(ValueError, match="No tetrahedral mesh with a velocity"):
+    with pytest.raises(ValueError, match="No tetrahedral mesh or grid with"):
         VisualizeFlowUSD(plain)
     with pytest.raises(FileNotFoundError):
         VisualizeFlowUSD.flow_prims(tmp_path / "missing.usda")
@@ -440,7 +443,7 @@ def test_the_command_shows_a_flow_or_says_that_the_file_has_none(
     stage.GetRootLayer().Export(str(plain))
     monkeypatch.setattr("sys.argv", ["monai-physio-view", str(plain), *arguments])
     assert main() == 1
-    assert "--flow needs a tetrahedral mesh with a velocity" in capsys.readouterr().err
+    assert "has no field that is shown as" in capsys.readouterr().err
     # Asking for no flow is fine for a file that has none.
     none = ["--flow", "none", "--screenshot", str(image)]
     monkeypatch.setattr("sys.argv", ["monai-physio-view", str(plain), *none])
@@ -755,3 +758,433 @@ def test_only_scalars_and_3d_vectors_color_the_cut_face(tmp_path: Path) -> None:
     stage.GetRootLayer().Save()
     fields = VisualizeFlowUSD(path).cut_fields
     assert set(fields) == {"velocity_m_s", "pressure_pa", "label"}
+
+
+#: Turns and shears a position into a velocity [m/s per mm].
+_GRADIENT = np.array([[0.0, -0.010, 0.002], [0.010, 0.0, 0.0], [0.003, 0.0, 0.004]])
+
+
+def _oblique_grid() -> pv.ImageData:
+    """An oblique 80 x 60 x 40 mm grid of 4 x 3 x 5 mm spacing, in LPS."""
+    a = np.deg2rad(30.0)
+    grid = pv.ImageData(dimensions=(21, 21, 9), spacing=(4.0, 3.0, 5.0))
+    grid.origin = (-30.0, 10.0, 5.0)
+    grid.direction_matrix = np.array(
+        [[np.cos(a), 0, np.sin(a)], [0, 1, 0], [-np.sin(a), 0, np.cos(a)]]
+    )
+    return grid
+
+
+#: How far the cell of a grid point reaches along x, y and z.
+_HALF_CELL_MM = 0.5 * np.abs(_oblique_grid().direction_matrix) @ [4.0, 3.0, 5.0]
+
+
+def _velocity(points: Any) -> Any:
+    """A velocity [m/s] that is linear in the position [LPS mm], nowhere zero."""
+    return np.asarray(points, dtype=np.float64) @ _GRADIENT.T + [2.0, 1.0, 3.0]
+
+
+def _write_field(
+    path: Path, mesh: Union[pv.ImageData, pv.UnstructuredGrid], name: str, values: Any
+) -> Path:
+    """Write one frame of a field to ``/World/Fields/field`` of a new file."""
+    mesh.point_data.clear()
+    mesh.point_data[name] = np.asarray(values, dtype=np.float32)
+    return Path(ConvertFieldsToUSD("field", [mesh]).add_to_usd(path))
+
+
+def _lps_mm(points: Any) -> Any:
+    """World positions [m, Z up] of the viewer as LPS millimetres."""
+    # LPS (x, y, z) is (x, z, -y) in the Y-up file, and (x, y, z) in the viewer.
+    return 1e3 * np.asarray(points, dtype=np.float64)
+
+
+def test_a_grid_and_tetrahedra_of_one_velocity_are_drawn_alike(tmp_path: Path) -> None:
+    """Both give the analytic velocity at their arrows and along streamlines."""
+    grid = _oblique_grid()
+    tetrahedra = grid.cast_to_unstructured_grid().triangulate()
+    for field in ("grid", "tetrahedra"):
+        mesh = grid if field == "grid" else tetrahedra
+        path = _write_field(
+            tmp_path / f"{field}.usd", mesh, "velocity_m_s", _velocity(mesh.points)
+        )
+        flow = VisualizeFlowUSD(path)
+        assert (flow.quantity, flow.mode) == ("velocity", "particles")
+        assert flow.cut_fields == ([] if field == "grid" else ["velocity_m_s"])
+        lower, upper = flow.bounds()
+        # A grid point stands for the cell around it.
+        margin = _HALF_CELL_MM if field == "grid" else 0.0
+        np.testing.assert_allclose(
+            _lps_mm(lower), mesh.points.min(axis=0) - margin, atol=1e-3
+        )
+        np.testing.assert_allclose(
+            _lps_mm(upper), mesh.points.max(axis=0) + margin, atol=1e-3
+        )
+        speeds = np.linalg.norm(_velocity(mesh.points), axis=1)
+        assert flow.speed_limits()[1] == pytest.approx(
+            np.percentile(speeds, 99.0), rel=1e-5
+        )
+
+        def deep(points: Any) -> Any:
+            """Whether positions are half a spacing or more inside the grid."""
+            turned = (_lps_mm(points) - grid.origin) @ grid.direction_matrix
+            index = turned / grid.spacing
+            return ((index > 0.5) & (index < np.array([19.5, 19.5, 7.5]))).all(axis=1)
+
+        flow.set_mode("arrows")
+        flow.set_arrows(500, 0.001)
+        arrows = _draw(flow)["flow/World/Fields/field/arrows"]
+        inside = deep(arrows["starts"])
+        assert inside.sum() > 300
+        np.testing.assert_allclose(
+            1e3 * (arrows["ends"] - arrows["starts"])[inside],
+            _velocity(_lps_mm(arrows["starts"]))[inside],
+            atol=2e-4,
+        )
+        flow.set_mode("streamlines")
+        flow.set_streamlines(50, 0.02)
+        lines = _draw(flow)["flow/World/Fields/field/streamlines"]
+        delta = lines["ends"] - lines["starts"]
+        length = np.linalg.norm(delta, axis=1)
+        moving = deep(lines["starts"]) & deep(lines["ends"]) & (length > 0)
+        assert moving.sum() > 500
+        along = _velocity(_lps_mm(0.5 * (lines["starts"] + lines["ends"])))
+        along /= np.linalg.norm(along, axis=1, keepdims=True)
+        np.testing.assert_allclose(
+            (delta / np.maximum(length, 1e-9)[:, None])[moving],
+            along[moving],
+            atol=2e-3,
+        )
+
+
+def test_a_placed_grid_turns_its_vectors_with_what_it_is_placed_in(
+    tmp_path: Path,
+) -> None:
+    """The vectors are along the axes of the parent, not along those of the grid."""
+    grid = _oblique_grid()
+    velocity = np.tile([0.0, 2.0, 0.0], (grid.n_points, 1))
+    path = _write_field(tmp_path / "f.usd", grid, "velocity_m_s", velocity)
+    stage = Usd.Stage.Open(str(path))
+    # A quarter turn about the Y axis of the file, the superior direction.
+    UsdGeom.Xformable(stage.GetPrimAtPath("/World")).AddRotateYOp().Set(90.0)
+    stage.GetRootLayer().Save()
+    flow = VisualizeFlowUSD(path)
+    flow.set_mode("arrows")
+    flow.set_arrows(20, 0.01)
+    arrows = _draw(flow)["flow/World/Fields/field/arrows"]
+    # Posterior is -z of the file, which the quarter turn takes to -x.
+    np.testing.assert_allclose(
+        arrows["ends"] - arrows["starts"], [[-0.02, 0.0, 0.0]] * 20, atol=1e-6
+    )
+
+
+def test_a_displacement_is_drawn_as_arrows_of_its_own_length(tmp_path: Path) -> None:
+    """It has a scale in millimetres, and no particles."""
+    grid = _oblique_grid()
+    motion = np.zeros((grid.n_points, 3))
+    part = np.asarray(grid.points)[:, 1] > 30.0
+    motion[part] = [6.0, 0.0, 8.0]
+    path = _write_field(tmp_path / "motion.usd", grid, "displacement_mm", motion)
+    flow = VisualizeFlowUSD(path)
+    assert (flow.quantity, flow.mode) == ("displacement", "arrows")
+    assert flow.modes == ("none", "streamlines", "arrows") and flow.cut_fields == []
+    with pytest.raises(ValueError, match="mode must be one of"):
+        flow.set_mode("particles")
+    label, colormap, limits = flow.legend()
+    assert (label, colormap) == ("displacement (mm)", "viridis")
+    assert limits == pytest.approx((0.0, 10.0))
+    arrows = _draw(flow)["flow/World/Fields/field/arrows"]
+    starts = _lps_mm(arrows["starts"])
+    # Points without a displacement are outside the field; its cells end half a
+    # spacing of 3 mm before the first point with one, at 31 mm.
+    assert starts[:, 1].min() > 29.5
+    assert (starts[:, 1] < 31.0).any()
+    np.testing.assert_allclose(
+        _lps_mm(arrows["ends"] - arrows["starts"]), [[6.0, 0.0, 8.0]] * 1500, atol=1e-3
+    )
+
+
+def test_one_grid_point_with_a_value_is_a_field(tmp_path: Path) -> None:
+    """It fills the cell around the point."""
+    grid = _oblique_grid()
+    motion = np.zeros((grid.n_points, 3))
+    index = grid.find_closest_point(grid.center)
+    motion[index] = [0.0, 0.0, 5.0]
+    path = _write_field(tmp_path / "motion.usd", grid, "displacement_mm", motion)
+    flow = VisualizeFlowUSD(path)
+    lower, upper = flow.bounds()
+    np.testing.assert_allclose(_lps_mm(upper - lower), 2.0 * _HALF_CELL_MM, atol=1e-3)
+    arrows = _draw(flow)["flow/World/Fields/field/arrows"]
+    turned = (_lps_mm(arrows["starts"]) - grid.points[index]) @ grid.direction_matrix
+    assert (np.abs(turned / grid.spacing) < 0.5 + 1e-3).all()
+    np.testing.assert_allclose(
+        _lps_mm(arrows["ends"] - arrows["starts"]), [[0.0, 0.0, 5.0]] * 1500, atol=1e-3
+    )
+
+
+def test_a_grid_is_hidden_while_it_is_zero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first and the last frame are; they are read once, not at each drawing."""
+    grid = _oblique_grid()
+    frames = []
+    for scale in (0.0, 1.0, 0.0):
+        grid.point_data["velocity_m_s"] = scale * _velocity(grid.points)
+        frames.append(grid.copy())
+    convert = ConvertFieldsToUSD("field", frames, [0.0, 1.0, 2.0])
+    flow = VisualizeFlowUSD(Path(convert.add_to_usd(tmp_path / "flow.usd")))
+    speeds = np.linalg.norm(_velocity(grid.points), axis=1)
+    assert flow.speed_limits()[1] == pytest.approx(np.percentile(speeds, 99.0))
+    np.testing.assert_allclose(
+        _lps_mm(flow.bounds()[1]), grid.points.max(axis=0) + _HALF_CELL_MM, atol=1e-3
+    )
+    read: list[int] = []
+    sample = flow._sample
+
+    def count_reads() -> Any:
+        read.append(flow.index)
+        return sample()
+
+    monkeypatch.setattr(flow, "_sample", count_reads)
+    for mode in ("particles", "streamlines", "arrows"):
+        flow.set_mode(mode)
+        name = f"flow/World/Fields/field/{mode}"
+        for index, hidden in enumerate((True, False, True)):
+            flow.set_time(index)
+            for _ in range(2):
+                drawn = _draw(flow).get(name)
+                assert (drawn is None or drawn["hidden"]) == hidden
+    assert read == [0, 1, 2] * 3
+
+
+def _arrows_of_frames(convert: ConvertFieldsToUSD, path: Path) -> list[Any]:
+    """The arrows drawn at each frame of a field."""
+    flow = VisualizeFlowUSD(Path(convert.add_to_usd(path)))
+    flow.set_mode("arrows")
+    drawn = []
+    for index in range(flow.frame_count):
+        flow.set_time(index)
+        drawn.append(_draw(flow)["flow/World/Fields/field/arrows"])
+    return drawn
+
+
+def test_seeds_follow_the_field_of_a_grid(tmp_path: Path) -> None:
+    """They stay while the field is much the same, and else fill the new one."""
+    grid = _oblique_grid()
+    count = grid.dimensions[0]
+    i = np.arange(grid.n_points) % count
+    # First and last point with a value along i: the field moves, shrinks and grows.
+    spans = [(0, 7), (2, 9), (5, 12), (0, count - 1), (8, 12), (0, count - 1)]
+    frames = []
+    for first, last in spans:
+        moving = ((i >= first) & (i <= last))[:, None] * np.array([0.0, 0.0, 5.0])
+        grid.point_data["displacement_mm"] = moving
+        frames.append(grid.copy())
+    convert = ConvertFieldsToUSD("field", frames, list(range(len(spans))))
+    drawn = _arrows_of_frames(convert, tmp_path / "motion.usd")
+    np.testing.assert_array_equal(drawn[0]["starts"], drawn[1]["starts"])
+    del drawn[1], spans[1]
+    for arrows, span in zip(drawn, spans):
+        assert (arrows["starts"] != arrows["ends"]).any(axis=1).all()
+        turned = (_lps_mm(arrows["starts"]) - grid.origin) @ grid.direction_matrix
+        along = turned[:, 0] / grid.spacing[0]
+        # The field reaches half a cell farther than its points.
+        np.testing.assert_allclose((along.min(), along.max()), span, atol=0.6)
+
+
+def test_seeds_of_a_mesh_stay_when_it_moves(tmp_path: Path) -> None:
+    """Its wall moves through them, also if it leaves them all."""
+    mesh = _oblique_grid().cast_to_unstructured_grid().triangulate()
+    mesh.point_data["velocity_m_s"] = _velocity(mesh.points)
+    moved = mesh.copy()
+    moved.points = moved.points + np.array([0.0, 200.0, 0.0])
+    convert = ConvertFieldsToUSD("field", [mesh, moved], [0.0, 1.0])
+    first, second = _arrows_of_frames(convert, tmp_path / "flow.usd")
+    np.testing.assert_array_equal(first["starts"], second["starts"])
+    assert (first["starts"] != first["ends"]).any()
+    np.testing.assert_array_equal(second["starts"], second["ends"])
+
+
+def _write_moving_box(path: Path, *, field: str, at_rest: bool) -> Path:
+    """Write tetrahedra that move along +x, 0.1 m at time code 1.
+
+    The displacement is a primvar *field*. The points without a time are those at
+    rest, or else those of the last frame.
+    """
+    stage = Usd.Stage.Open(str(write_flow_stage(path)))
+    mesh = UsdGeom.TetMesh(stage.GetPrimAtPath(PRIM))
+    points = np.array(mesh.GetPointsAttr().Get())
+    primvars = UsdGeom.PrimvarsAPI(mesh)
+    primvars.RemovePrimvar("physio:velocity_m_s")
+    primvar = primvars.CreatePrimvar(
+        f"physio:{field}", Sdf.ValueTypeNames.Vector3fArray, UsdGeom.Tokens.vertex
+    )
+    for frame in range(2):
+        motion = np.tile(np.array([0.1 * frame, 0.0, 0.0], np.float32), (8, 1))
+        mesh.GetPointsAttr().Set(Vt.Vec3fArray.FromNumpy(points + motion), frame)
+        primvar.Set(Vt.Vec3fArray.FromNumpy(motion), frame)
+    if not at_rest:
+        mesh.GetPointsAttr().Set(Vt.Vec3fArray.FromNumpy(points + motion))
+    stage.GetRootLayer().Save()
+    return path
+
+
+def test_arrows_of_a_displacement_end_at_the_points_it_moved(tmp_path: Path) -> None:
+    """They start at them if the points do not follow the displacement."""
+    for at_rest in (True, False):
+        path = tmp_path / f"{at_rest}.usda"
+        _write_moving_box(path, field="displacement_m", at_rest=at_rest)
+        flow = VisualizeFlowUSD(path)
+        flow.set_time(1)
+        arrows = _draw(flow)[f"{NAME}/arrows"]
+        motion = arrows["ends"] - arrows["starts"]
+        np.testing.assert_allclose(motion, [[0.1, 0.0, 0.0]] * 1500, atol=1e-5)
+        inner = arrows["ends" if at_rest else "starts"]
+        assert inner[:, 0].min() >= 0.1 - 1e-6 and inner[:, 0].max() <= 1.1 + 1e-6
+        outer = arrows["starts" if at_rest else "ends"]
+        assert (outer[:, 0].min() < 0.1) == at_rest
+        # Longer arrows keep the end that is in the mesh.
+        flow.set_arrows(1500, 2.0)
+        longer = _draw(flow)[f"{NAME}/arrows"]
+        np.testing.assert_array_equal(longer["ends" if at_rest else "starts"], inner)
+
+
+def test_a_displacement_in_another_unit_is_not_shown(tmp_path: Path) -> None:
+    """It would be drawn a thousand times too long."""
+    path = tmp_path / "motion.usda"
+    _write_moving_box(path, field="displacement_mm", at_rest=True)
+    assert VisualizeFlowUSD.flow_prims(path) == []
+
+
+def test_a_field_that_cannot_be_shown_is_left_out(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The rest of the file opens, and a warning names the field."""
+    from monai_physio.view.process_usd_source import ProcessUSDSource
+
+    grid = _oblique_grid()
+    path = tmp_path / "fields.usd"
+    for name in ("zero", "gap", "short", "good"):
+        grid.point_data["velocity_m_s"] = _velocity(grid.points)
+        ConvertFieldsToUSD(name, [grid]).add_to_usd(path)
+    stage = Usd.Stage.Open(str(path))
+    for name, value in (("zero", 0.0), ("gap", np.nan)):
+        prim = stage.GetPrimAtPath(f"/World/Fields/{name}")
+        primvar = UsdGeom.PrimvarsAPI(prim).GetPrimvar("physio:velocity_m_s")
+        values = np.full((grid.n_points, 3), value, np.float32)
+        primvar.Set(Vt.Vec3fArray.FromNumpy(values))
+    prim = stage.GetPrimAtPath("/World/Fields/short")
+    primvar = UsdGeom.PrimvarsAPI(prim).GetPrimvar("physio:velocity_m_s")
+    primvar.Set(primvar.Get()[:-1])
+    stage.GetRootLayer().Save()
+    source = ProcessUSDSource(path)
+    source.logger.addHandler(caplog.handler)
+    try:
+        (shown,) = source.layers()
+    finally:
+        source.logger.removeHandler(caplog.handler)
+        source.close()
+    assert isinstance(shown, VisualizeFlowUSD)
+    assert shown.name == "/World/Fields/good" and list(shown.cameras) == ["front"]
+    assert "/World/Fields/zero" in caplog.text and "no points" in caplog.text
+    assert "/World/Fields/gap" in caplog.text and "not finite" in caplog.text
+    assert "/World/Fields/short does not have one vector per grid point" in caplog.text
+
+
+def test_the_first_view_holds_all_fields(tmp_path: Path) -> None:
+    from monai_physio.view.process_usd_source import ProcessUSDSource
+
+    path = tmp_path / "fields.usd"
+    for name, x in (("left", -500.0), ("right", 500.0)):
+        grid = _oblique_grid()
+        grid.origin = (x, 0.0, 0.0)
+        grid.point_data["displacement_mm"] = _velocity(grid.points)
+        ConvertFieldsToUSD(name, [grid]).add_to_usd(path)
+    source = ProcessUSDSource(path)
+    try:
+        layers = source.layers()
+    finally:
+        source.close()
+    boxes = [layer.bounds() for layer in layers if isinstance(layer, VisualizeFlowUSD)]
+    camera = layers[0].cameras["front"]
+    assert camera == Camera.framing(
+        np.minimum(boxes[0][0], boxes[1][0]), np.maximum(boxes[0][1], boxes[1][1])
+    )
+
+
+def test_a_field_of_another_quantity_keeps_its_own_look(tmp_path: Path) -> None:
+    """Particles, and a length per speed, mean nothing for a displacement."""
+    grid = _oblique_grid()
+    paths = {
+        name: _write_field(tmp_path / f"{name}.usd", grid, name, _velocity(grid.points))
+        for name in ("velocity_m_s", "displacement_mm")
+    }
+    before = VisualizeFlowUSD(paths["velocity_m_s"])
+    before.set_arrows(77, 0.123)
+    after = VisualizeFlowUSD(paths["displacement_mm"])
+    after.adopt(before)
+    assert after.drawing_name == before.drawing_name
+    assert (after.mode, after.colormap) == ("arrows", "viridis")
+    assert (after.arrow_count, after.arrow_scale_s) == (1500, 1.0)
+
+
+def test_a_file_of_fields_only_opens_with_a_view_of_them(tmp_path: Path) -> None:
+    """``flow`` and ``--flow`` change the fields that can be shown that way."""
+    pytest.importorskip("newton")
+    from monai_physio.view.process_usd_source import ProcessUSDSource
+    from monai_physio.view.viewer_newton import ViewerNewton
+
+    grid = _oblique_grid()
+    path = tmp_path / "fields.usd"
+    for name, array in (("flow", "velocity_m_s"), ("motion", "displacement_mm")):
+        grid.point_data.clear()
+        grid.point_data[array] = _velocity(grid.points).astype(np.float32)
+        ConvertFieldsToUSD(name, [grid]).add_to_usd(path)
+    source = ProcessUSDSource(path)
+    layers = source.layers()
+    assert [type(layer) for layer in layers] == [VisualizeFlowUSD] * 2
+    assert list(layers[0].cameras) == ["front"]
+    viewer = ViewerNewton(layers, headless=True, width=200, height=150)
+    try:
+        flow, motion = viewer.layers
+        assert isinstance(flow, VisualizeFlowUSD)
+        assert isinstance(motion, VisualizeFlowUSD)
+        viewer.run(frames=1)
+        shown = viewer.pixels()[..., :3].astype(int)
+        # No mesh places the cutting plane, so the fields do.
+        flow.set_seeding("cutting plane")
+        viewer.run(frames=1)
+        middle = _lps_mm(viewer.cutting_plane.center)
+        np.testing.assert_allclose(middle, grid.center, atol=1e-3)
+        flow.set_seeding("whole lumen")
+        viewer.command({"command": "flow", "mode": "streamlines"})
+        assert (flow.mode, motion.mode) == ("streamlines", "streamlines")
+        viewer.command({"command": "flow", "mode": "particles"})
+        assert (flow.mode, motion.mode) == ("particles", "streamlines")
+        viewer.command({"command": "flow", "mode": "none"})
+        viewer.run(frames=1)
+        empty = viewer.pixels()[..., :3].astype(int)
+        assert (np.abs(shown - empty).max(axis=2) > 8).mean() > 0.05
+    finally:
+        viewer.close()
+
+
+def test_the_command_names_what_a_displacement_cannot_be_shown_as(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    pytest.importorskip("newton")
+    from monai_physio.cli.view import main
+
+    grid = _oblique_grid()
+    path = _write_field(
+        tmp_path / "motion.usd", grid, "displacement_mm", _velocity(grid.points)
+    )
+    image = tmp_path / "motion.png"
+    for mode, status in (("particles", 1), ("streamlines", 0)):
+        arguments = [str(path), "--flow", mode, "--screenshot", str(image)]
+        monkeypatch.setattr("sys.argv", ["monai-physio-view", *arguments])
+        assert main() == status
+        assert image.is_file() == (status == 0)
+    assert "has no field that is shown as particles" in capsys.readouterr().err

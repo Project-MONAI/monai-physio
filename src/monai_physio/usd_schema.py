@@ -6,8 +6,9 @@ in attributes of the namespace ``physio:``, grouped into applied API schemas.
 :data:`SCHEMAS` names every attribute and its type; :func:`write_attributes` and
 :func:`read_attributes` are the only code that forms their full names.
 :func:`write_part`, :func:`write_regions` and :func:`write_material` say what a
-prim is, name pieces of its surface and give its physical properties. The meaning
-of each attribute is described in ``docs/developer/usd_medical_schema.rst``.
+prim is, name pieces of its surface and give its physical properties, and
+:func:`describe_fields` what its fields are. The meaning of each attribute is
+described in ``docs/developer/usd_medical_schema.rst``.
 
 A value that is absent is unknown: exporters write no placeholders.
 """
@@ -20,7 +21,7 @@ from typing import Any, Optional, Union
 
 import numpy as np
 from numpy.typing import NDArray
-from pxr import Sdf, Tf, Usd, UsdGeom, Vt
+from pxr import Gf, Sdf, Tf, Usd, UsdGeom, Vt
 
 from .anatomy_codes import snomed_ct_codes
 from .anatomy_taxonomy import Tissue, TissueProperty
@@ -59,6 +60,7 @@ SCHEMAS: Mapping[str, Mapping[str, Optional[Sdf.ValueTypeName]]] = {
         "colormap": _Type.String,
         "display_range": _Type.Double2,
     },
+    "PhysioGridAPI": {"dimensions": _Type.Int3},
     "PhysioAnatomyAPI": {
         "label_id": _Type.Int,
         "source_image": None,
@@ -178,6 +180,48 @@ SCHEMAS: Mapping[str, Mapping[str, Optional[Sdf.ValueTypeName]]] = {
     },
 }
 
+#: Field -> what it is, by the names of ``PhysioFieldAPI``.
+FIELDS: Mapping[str, Mapping[str, str]] = {
+    "velocity_m_s": {
+        "quantity": "velocity",
+        "unit": "m/s",
+        "rank": "vector",
+        "colormap": "turbo",
+    },
+    "mean_velocity_m_s": {
+        "quantity": "velocity",
+        "unit": "m/s",
+        "rank": "scalar",
+        "colormap": "turbo",
+    },
+    "pressure_pa": {
+        "quantity": "pressure",
+        "unit": "Pa",
+        "rank": "scalar",
+        "colormap": "plasma",
+    },
+    "displacement_m": {
+        "quantity": "displacement",
+        "unit": "m",
+        "rank": "vector",
+        "colormap": "viridis",
+    },
+    "flow_m3_s": {
+        "quantity": "flow_rate",
+        "unit": "m3/s",
+        "rank": "scalar",
+        "colormap": "turbo",
+    },
+}
+
+
+#: Quantity of a field -> how it can be drawn, the values of the ``mode`` of
+#: ``PhysioFlowDisplayAPI``; the last one is shown when a file names none.
+FLOW_MODES: Mapping[str, tuple[str, ...]] = {
+    "velocity": ("none", "streamlines", "arrows", "particles"),
+    "displacement": ("none", "streamlines", "arrows"),
+}
+
 
 def attribute_name(schema: str, name: str, instance: str = "") -> str:
     """Return the full name of an attribute, such as ``physio:image:voxels``.
@@ -248,6 +292,22 @@ def read_attributes(
         if value is not None:
             values[name] = value
     return values
+
+
+def describe_fields(prim: Usd.Prim, *names: str) -> None:
+    """Say what fields of :data:`FIELDS` that a prim has are, and the range of the
+    scalar ones over their time samples."""
+    for name in names:
+        values: dict[str, Any] = dict(FIELDS[name])
+        primvar = UsdGeom.PrimvarsAPI(prim).GetPrimvar(f"{FIELD_PREFIX}{name}")
+        samples = primvar.GetAttr().GetTimeSamples()
+        if values["rank"] == "scalar" and samples:
+            frames = [np.asarray(primvar.Get(time)) for time in samples]
+            values["display_range"] = Gf.Vec2d(
+                min(float(frame.min()) for frame in frames),
+                max(float(frame.max()) for frame in frames),
+            )
+        write_attributes(prim, "PhysioFieldAPI", values, instance=name)
 
 
 def write_labels(prim: Usd.Prim, vocabulary: str, labels: Sequence[str]) -> None:

@@ -21,7 +21,7 @@ from ..convert_vtk_to_usd import (
     create_primvar,
     lps_points_to_usd,
 )
-from ..usd_schema import write_attributes
+from ..usd_schema import describe_fields, write_attributes
 from .visualize_flow import AortaVisualizeFlow, FlowLumen
 from .workflow_simulate_flow_base import AortaWorkflowSimulateFlowBase
 
@@ -115,8 +115,8 @@ class AortaVisualizeFlowNS(AortaVisualizeFlow):
                     GenericArray(name, row, 1, DataType.FLOAT),
                     float(index),
                 )
-        self._describe_fields(curves.GetPrim(), *fields)
-        self._describe_fields(
+        describe_fields(curves.GetPrim(), *fields)
+        describe_fields(
             stage.GetPrimAtPath(f"/World/{self.USD_NAME}/Mesh"),
             "mean_velocity_m_s",
             "pressure_pa",

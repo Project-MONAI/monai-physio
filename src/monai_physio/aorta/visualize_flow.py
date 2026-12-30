@@ -18,7 +18,7 @@ from typing import Any, ClassVar, NamedTuple, Optional
 
 import numpy as np
 import pyvista as pv
-from pxr import Gf, Usd, UsdGeom
+from pxr import Usd, UsdGeom
 from scipy.spatial import cKDTree
 
 from ..convert_vtk_to_usd import (
@@ -34,7 +34,7 @@ from ..convert_vtk_to_usd import (
 )
 from ..monai_physio_base import MONAIPhysioBase
 from ..process_flow_boundaries import ProcessFlowBoundaries
-from ..usd_schema import FIELD_PREFIX, SCHEMA_VERSION, write_attributes
+from ..usd_schema import SCHEMA_VERSION, describe_fields, write_attributes
 from .process_flow_usd import AortaProcessFlowUSD
 from .workflow_simulate_flow_base import AortaWorkflowSimulateFlowBase
 
@@ -61,39 +61,6 @@ class AortaVisualizeFlow(MONAIPhysioBase):
     USD_NAME = "aorta_flow"
     #: Solver of the results, as named in a USD file.
     SOLVER: ClassVar[str]
-    #: What the fields of a USD file are; see ``PhysioFieldAPI``.
-    USD_FIELDS: ClassVar[Mapping[str, Mapping[str, str]]] = {
-        "velocity_m_s": {
-            "quantity": "velocity",
-            "unit": "m/s",
-            "rank": "vector",
-            "colormap": "turbo",
-        },
-        "mean_velocity_m_s": {
-            "quantity": "velocity",
-            "unit": "m/s",
-            "rank": "scalar",
-            "colormap": "turbo",
-        },
-        "pressure_pa": {
-            "quantity": "pressure",
-            "unit": "Pa",
-            "rank": "scalar",
-            "colormap": "plasma",
-        },
-        "displacement_m": {
-            "quantity": "displacement",
-            "unit": "m",
-            "rank": "vector",
-            "colormap": "viridis",
-        },
-        "flow_m3_s": {
-            "quantity": "flow_rate",
-            "unit": "m3/s",
-            "rank": "scalar",
-            "colormap": "turbo",
-        },
-    }
     #: USD color of the lumen surface.
     LUMEN_COLOR = (0.796, 0.839, 0.886)
 
@@ -365,7 +332,7 @@ class AortaVisualizeFlow(MONAIPhysioBase):
         mesh = stage.GetPrimAtPath(f"/World/{self.USD_NAME}/Mesh")
         UsdGeom.TetMesh(mesh).CreatePurposeAttr(UsdGeom.Tokens.guide)
         self._set_rest_shape(UsdGeom.TetMesh(mesh), points_mm)
-        self._describe_fields(mesh, *grids[0].point_data.keys())
+        describe_fields(mesh, *grids[0].point_data.keys())
         write_attributes(
             mesh,
             "PhysioFlowDisplayAPI",
@@ -472,24 +439,10 @@ class AortaVisualizeFlow(MONAIPhysioBase):
         )
         self._set_rest_shape(surface, lumen.points_mm)
         self._set_lumen_look(surface, 1.0)
-        self._describe_fields(surface.GetPrim(), *names)
+        describe_fields(surface.GetPrim(), *names)
         # The tetrahedra are not drawn, so the camera is placed anew.
         add_framing_camera(stage)
         return surface, np.asarray(lumen.regions, dtype=np.int32)
-
-    def _describe_fields(self, prim: Usd.Prim, *names: str) -> None:
-        """Say what the fields of a prim are, and the range of the scalar ones."""
-        for name in names:
-            values: dict[str, Any] = dict(self.USD_FIELDS[name])
-            primvar = UsdGeom.PrimvarsAPI(prim).GetPrimvar(f"{FIELD_PREFIX}{name}")
-            samples = primvar.GetAttr().GetTimeSamples()
-            if values["rank"] == "scalar" and samples:
-                frames = [np.asarray(primvar.Get(time)) for time in samples]
-                values["display_range"] = Gf.Vec2d(
-                    min(float(frame.min()) for frame in frames),
-                    max(float(frame.max()) for frame in frames),
-                )
-            write_attributes(prim, "PhysioFieldAPI", values, instance=name)
 
     def _write_run(
         self,

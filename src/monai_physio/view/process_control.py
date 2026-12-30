@@ -22,7 +22,8 @@ The commands, by their ``"command"`` name, and their values:
   none); optionally ``surface`` (a prim path; every surface when omitted),
   ``colormap`` and ``range`` (lower and upper limit).
 - ``flow``: ``mode``, ``"none"``, ``"streamlines"``, ``"arrows"`` or
-  ``"particles"``.
+  ``"particles"``, for every velocity and displacement field that can be shown that
+  way; a displacement has no particles.
 - ``cut``: ``axis``, ``"x"``, ``"y"`` or ``"z"`` to cut there, or ``null`` to
   stop cutting; optionally ``offset`` [m].
 - ``open``: ``path``, a USD file to show in place of the shown one.

@@ -5,11 +5,14 @@ Implements the pipeline from the Convert_VTK_To_USD experiment notebooks:
 take one or more meshes, optionally split by connectivity or cell type,
 convert to USD, then apply a chosen appearance (solid color, anatomic material,
 or colormap from a primvar with auto or specified intensity range).
+Velocity and displacement fields on images and tetrahedra are kept as fields.
 """
 
 import logging
 import re
+from collections import Counter
 from collections.abc import Mapping, Sequence
+from itertools import compress, pairwise
 from pathlib import Path
 from typing import Any, Literal, Optional, Union
 
@@ -17,7 +20,8 @@ import numpy as np
 import pyvista as pv
 import vtk
 
-from .convert_vtk_to_usd import ConvertVTKToUSD
+from .convert_fields_to_usd import ConvertFieldsToUSD
+from .convert_vtk_to_usd import ConvertVTKToUSD, valid_prim_name
 from .monai_physio_base import MONAIPhysioBase
 from .process_usd import ProcessUSD
 from .process_usd_anatomy import ProcessUSDAnatomy
@@ -30,6 +34,10 @@ class WorkflowConvertVTKToUSD(MONAIPhysioBase):
     """
     Workflow to convert one or more meshes to USD with configurable
     splitting and appearance (solid color, anatomic material, or colormap).
+
+    A velocity or displacement on an image, or on a mesh of tetrahedra, is also
+    written as a field, from which a viewer draws arrows, streamlines or
+    particles; see :meth:`set_export_fields`.
     """
 
     def __init__(
@@ -61,6 +69,8 @@ class WorkflowConvertVTKToUSD(MONAIPhysioBase):
         self.frames_per_second = 60.0
         self.extract_surface = True
         self.static_merge = False
+        self.export_fields = True
+        self.field: Optional[tuple[str, str, float]] = None
         self.appearance: AppearanceKind = "solid"
         self.solid_color: tuple[float, float, float] = (0.8, 0.8, 0.8)
         self.anatomy_type: Optional[str] = None
@@ -128,6 +138,41 @@ class WorkflowConvertVTKToUSD(MONAIPhysioBase):
             static_merge: Whether to. Default: False
         """
         self.static_merge = static_merge
+
+    def set_export_fields(self, export_fields: bool) -> None:
+        """Write velocity and displacement fields as fields.
+
+        This concerns images (``ImageData``) and meshes of tetrahedra only, with
+        point arrays that are named as :attr:`ConvertFieldsToUSD.QUANTITIES` says,
+        such as ``velocity_m_s`` or ``displacement_mm``, or as :meth:`set_field`
+        does. The field becomes ``/World/Fields/{usd_project_name}``, or one per
+        mesh in a static merge. The surface of tetrahedra is converted as without
+        this option, but not that of an image with a field, which is only a box.
+
+        Args:
+            export_fields: Whether to. Default: True
+        """
+        self.export_fields = export_fields
+
+    def set_field(self, array: str, quantity: str, factor: float = 1.0) -> None:
+        """Name the point array of vectors that is a velocity or displacement.
+
+        Args:
+            array: Name of the array, which can be any.
+            quantity: "velocity" or "displacement".
+            factor: What the values are multiplied by to get m/s or m.
+
+        Raises:
+            ValueError: If the quantity is not one of the two, or the factor is not
+                positive.
+        """
+        if quantity not in ("velocity", "displacement"):
+            raise ValueError(
+                f"quantity must be 'velocity' or 'displacement', got {quantity}"
+            )
+        if not factor > 0:
+            raise ValueError(f"factor must be > 0, got {factor}")
+        self.field = (array, quantity, factor)
 
     def set_appearance(self, appearance: AppearanceKind) -> None:
         """Choose how the meshes are colored: "solid", "anatomy" or "colormap".
@@ -335,6 +380,93 @@ class WorkflowConvertVTKToUSD(MONAIPhysioBase):
         group = object_groups.get(object_name)
         return [object_name] if group is None else [object_name, group]
 
+    def _make_field(
+        self,
+        name: str,
+        meshes: Sequence[Union[pv.DataSet, vtk.vtkDataSet]],
+        times_s: Optional[Sequence[float]] = None,
+    ) -> Optional[ConvertFieldsToUSD]:
+        """Prepare the field of an object, if it has one that can be written.
+
+        Args:
+            name: Name of the field in the scene.
+            meshes: The object at each time.
+            times_s: Time of each mesh, if there is more than one.
+
+        Raises:
+            ValueError: If the array of :meth:`set_field` cannot be written. Other
+                arrays only cause a warning.
+        """
+        array = None if self.field is None else self.field[0]
+        given = [mesh for mesh in map(self._as_pyvista, meshes) if mesh is not None]
+        able = [mesh for mesh in given if ConvertFieldsToUSD.can_hold_field(mesh)]
+        chosen = array is not None and any(array in mesh.point_data for mesh in able)
+        if not chosen and not any(map(ConvertFieldsToUSD.has_field, able)):
+            return None
+        try:
+            field = ConvertFieldsToUSD(name, meshes, times_s, log_level=self.log_level)
+            if chosen and self.field is not None:
+                array, quantity, factor = self.field
+                field.set_field(quantity, factor, array)
+            field.check()
+        except (TypeError, ValueError) as error:
+            if chosen:
+                raise
+            self.log_warning("Writing no field for %s: %s", name, error)
+            return None
+        return field
+
+    def _names_of_objects(self) -> list[str]:
+        """The name of each mesh of a static merge, as its prims get it."""
+        if self.object_names is not None:
+            return self.object_names
+        project = valid_prim_name(self.usd_project_name)
+        return [
+            name or f"{project}_{index}"
+            for index, (name, _) in enumerate(self._read_object_annotations())
+        ]
+
+    def _make_fields(
+        self, names: Sequence[str], times_s: Optional[Sequence[float]]
+    ) -> list[Optional[ConvertFieldsToUSD]]:
+        """Return the field that each input mesh is written to, if any.
+
+        Args:
+            names: Name of each mesh of a static merge, or of the one object that
+                the meshes of a time series are.
+            times_s: Time of each mesh of a time series of several.
+
+        Raises:
+            ValueError: If no mesh has the array of :meth:`set_field`, or two
+                fields would have one name.
+        """
+        if not self.export_fields:
+            return [None] * len(self.input_meshes)
+        if self.field is not None:
+            array = self.field[0]
+            meshes = [self._as_pyvista(mesh) for mesh in self.input_meshes]
+            if not any(
+                mesh is not None
+                and array in mesh.point_data
+                and ConvertFieldsToUSD.has_field(mesh, array)
+                for mesh in meshes
+            ):
+                raise ValueError(
+                    f"No image or mesh of tetrahedra has the vectors {array}"
+                )
+        if not self.static_merge:
+            field = self._make_field(names[0], self.input_meshes, times_s)
+            return [field] * len(self.input_meshes)
+        fields = [
+            self._make_field(name, [mesh])
+            for name, mesh in zip(names, self.input_meshes)
+        ]
+        counts = Counter(field.name for field in fields if field is not None)
+        shared = [name for name, count in counts.items() if count > 1]
+        if shared:
+            raise ValueError(f"Several fields would be named {', '.join(shared)}")
+        return fields
+
     def process(
         self,
         input_meshes: Sequence[Union[pv.DataSet, vtk.vtkDataSet]],
@@ -372,8 +504,10 @@ class WorkflowConvertVTKToUSD(MONAIPhysioBase):
                 - "usd_file" (str): Path to the created USD file.
 
         Raises:
-            ValueError: If input_meshes is empty, or if splitting by
-                connectivity and by cell type are both set.
+            ValueError: If input_meshes is empty, if splitting by connectivity
+                and by cell type are both set, if the array of :meth:`set_field`
+                cannot be written as a field, if a static merge with fields is
+                called ``Fields``, or if the time codes decrease.
         """
         if self.separate_by_connectivity and self.separate_by_cell_type:
             raise ValueError(
@@ -403,11 +537,49 @@ class WorkflowConvertVTKToUSD(MONAIPhysioBase):
             time_codes = [float(i) for i in range(n_frames)]
         else:
             time_codes = self.time_codes
+            if any(later < earlier for earlier, later in pairwise(time_codes)):
+                raise ValueError("time_codes must be in non-decreasing order")
 
         self.output_directory.mkdir(parents=True, exist_ok=True)
         output_usd = (
             self.output_directory / f"{self.usd_project_name}{self._usd_extension}"
         )
+
+        times_s = None
+        if time_codes is not None and n_frames > 1:
+            times_s = [code / self.frames_per_second for code in time_codes]
+        names = [self.usd_project_name]
+        if self.static_merge:
+            names = self._names_of_objects()
+            if len(names) != n_frames:
+                raise ValueError(
+                    f"object_names length ({len(names)}) must match input_meshes "
+                    f"length ({n_frames})"
+                )
+        # Before anything is written, so that a field that cannot be is known.
+        fields = self._make_fields(names, times_s)
+        taken = ConvertFieldsToUSD.GROUP
+        if (
+            self.static_merge
+            and any(fields)
+            and valid_prim_name(self.usd_project_name) == taken
+        ):
+            raise ValueError(
+                f"A static merge with fields cannot be called {taken}: they are "
+                f"written to /World/{taken}. Choose another name, or export no fields"
+            )
+        # The surface of an image is a box, which shows nothing of a field in it.
+        has_surface = [
+            field is None or not isinstance(self._as_pyvista(mesh), pv.ImageData)
+            for mesh, field in zip(self.input_meshes, fields)
+        ]
+        surface_time_codes = time_codes
+        if not all(has_surface):
+            self.input_meshes = list(compress(self.input_meshes, has_surface))
+            if self.static_merge:
+                self.object_names = list(compress(names, has_surface))
+            elif time_codes is not None:
+                surface_time_codes = list(compress(time_codes, has_surface))
 
         self.log_info("Input: %d mesh(es)", n_frames)
         if self.static_merge:
@@ -468,11 +640,17 @@ class WorkflowConvertVTKToUSD(MONAIPhysioBase):
             frames_per_second=self.frames_per_second,
             solid_color=self.solid_color,
             static_merge=self.static_merge,
-            time_codes=time_codes,
+            time_codes=surface_time_codes,
             object_names=object_names,
             log_level=self.log_level,
         )
         stage = converter.convert(str(output_usd))
+        written = dict.fromkeys(field for field in fields if field is not None)
+        if written and times_s is not None:
+            # Not set by the converter if there is no surface.
+            stage.SetTimeCodesPerSecond(self.frames_per_second)
+        for field in written:
+            field.write(stage)
 
         # Post-process: apply chosen appearance to all meshes under
         # /World/{root_prim_name}. ConvertVTKToUSD sanitizes usd_project_name
@@ -485,7 +663,8 @@ class WorkflowConvertVTKToUSD(MONAIPhysioBase):
             stage, parent_path=f"/World/{root_prim_name}"
         )
         if not mesh_paths:
-            self.log_warning("No mesh prims found under /World/%s", root_prim_name)
+            if self.input_meshes:
+                self.log_warning("No mesh prims found under /World/%s", root_prim_name)
             self._report_progress(1.0, "USD conversion complete")
             return {"usd_file": str(output_usd)}
 

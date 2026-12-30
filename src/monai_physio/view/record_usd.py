@@ -34,7 +34,8 @@ class RecordUSD(MONAIPhysioBase):
     """Render a USD file to images and MP4 movies.
 
     :attr:`viewer` is the viewer that draws the file; change its cutting plane,
-    cameras and layers as in a window.
+    cameras and layers as in a window. A picture has one scalar bar: that of the cut
+    face, else of the first flow or motion shown, else of the surfaces.
 
     Example:
         >>> with RecordUSD("aorta_flow.usd", caption="Rigid wall") as record:
@@ -160,10 +161,10 @@ class RecordUSD(MONAIPhysioBase):
         Raises:
             ValueError: If the file has no flow field.
         """
-        if not self._flows:
+        if not any(flow.quantity == "velocity" for flow in self._flows):
             raise ValueError("The file has no flow field")
         for flow in self._flows:
-            flow.set_mode(mode)
+            flow.set_mode(mode if flow.quantity == "velocity" else "none")
             flow.set_cut_face("")
         if self._surfaces is not None:
             self._surfaces.set_field(VisualizeUSD.USD_COLOR)
@@ -192,11 +193,20 @@ class RecordUSD(MONAIPhysioBase):
             wall_opacity: Largest opacity of the surfaces.
 
         Raises:
-            ValueError: If the file has no flow field, or its mesh no such field.
+            ValueError: If the file has no flow mesh, or none with such a field.
         """
-        if not self._flows:
+        # Only tetrahedra have a cross-section.
+        meshes = [flow for flow in self._flows if flow.cut_fields]
+        if not meshes:
             raise ValueError("The file has no flow field")
+        if not any(field in flow.cut_fields for flow in meshes):
+            offered = sorted({name for flow in meshes for name in flow.cut_fields})
+            raise ValueError(f"cut_face must be one of {offered}")
         for flow in self._flows:
+            if field not in flow.cut_fields:
+                flow.set_cut_face("")
+                flow.set_mode("none")
+                continue
             flow.set_cut_face(field)
             flow.set_seeding("cutting plane")
             flow.set_mode("arrows" if arrows else "none")
@@ -255,10 +265,11 @@ class RecordUSD(MONAIPhysioBase):
                 "label_format": label_format,
             }
         elif flows:
+            label, colormap, limits = (cut or flows[0]).legend()
             bar = {
-                "title": "Speed (m/s)",
-                "colormap": flows[0].colormap,
-                "limits": flows[0].speed_limits(),
+                "title": label.capitalize(),
+                "colormap": colormap,
+                "limits": limits,
                 "label_format": "%.2f",
             }
         elif surfaces is not None and colored:
