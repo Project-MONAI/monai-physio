@@ -187,6 +187,19 @@ class ProcessTransforms(MONAIPhysioBase):
         composite_tfm.AddTransform(new_tfm2)
         return composite_tfm
 
+    @staticmethod
+    def _is_on_grid(image: itk.Image, reference_image: itk.Image) -> bool:
+        """Return True if both images share size, origin, spacing and direction."""
+        return (
+            tuple(itk.size(image)) == tuple(itk.size(reference_image))
+            and np.allclose(image.GetOrigin(), reference_image.GetOrigin(), atol=1e-6)
+            and np.allclose(image.GetSpacing(), reference_image.GetSpacing())
+            and np.allclose(
+                itk.array_from_matrix(image.GetDirection()),
+                itk.array_from_matrix(reference_image.GetDirection()),
+            )
+        )
+
     def convert_transform_to_displacement_field(
         self,
         tfm: itk.Transform,
@@ -205,7 +218,9 @@ class ProcessTransforms(MONAIPhysioBase):
             tfm (itk.Transform): Input transform to convert. Can be any ITK
                 transform type (Affine, BSpline, DisplacementField, etc.)
             reference_image (itk.image): Defines the spatial grid for the
-                output deformation field (spacing, size, origin, direction)
+                output deformation field (spacing, size, origin, direction).
+                A displacement field transform on a different grid is
+                resampled onto it.
             use_reference_image_as_mask (bool): If True, applies the reference
                 image as a mask to zero out displacement vectors outside
                 the image domain
@@ -234,9 +249,12 @@ class ProcessTransforms(MONAIPhysioBase):
 
         TfmPrecision = itk.template(tfm)[1][0]
 
-        # Create and configure filter
         field = None
-        if "DisplacementFieldTransform" not in str(type(tfm)):
+        if "DisplacementFieldTransform" in str(type(tfm)):
+            own_field = tfm.GetDisplacementField()
+            if self._is_on_grid(own_field, reference_image):
+                field = own_field
+        if field is None:
             field_filter = itk.TransformToDisplacementFieldFilter[
                 itk.Image[itk.Vector[itk.F, 3], 3], TfmPrecision
             ].New()
@@ -245,19 +263,6 @@ class ProcessTransforms(MONAIPhysioBase):
             field_filter.SetUseReferenceImage(True)
             field_filter.Update()
             field = field_filter.GetOutput()
-        else:
-            field = tfm.GetDisplacementField()
-            field_arr = itk.array_view_from_image(tfm.GetDisplacementField())
-            reference_image_arr = itk.array_view_from_image(reference_image)
-            if field_arr.shape[:3] != reference_image_arr.shape:
-                field_filter = itk.TransformToDisplacementFieldFilter[
-                    itk.Image[itk.Vector[itk.F, 3], 3], TfmPrecision
-                ].New()
-                field_filter.SetTransform(tfm)
-                field_filter.SetReferenceImage(reference_image)
-                field_filter.SetUseReferenceImage(True)
-                field_filter.Update()
-                field = field_filter.GetOutput()
 
         field_arr = itk.array_from_image(field)
         field_arr = field_arr.astype(np_component_type)

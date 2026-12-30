@@ -731,6 +731,92 @@ def test_composing_with_a_weight_or_a_blur_still_rasterizes() -> None:
         ), f"Composing with {description} must still build a displacement field"
 
 
+def _geometry_image(
+    size: int,
+    origin: tuple[float, float, float],
+    spacing: float,
+    direction: Any,
+) -> itk.Image:
+    """Return a cubic scalar image of 64 voxels or fewer per side."""
+    image = itk.Image[itk.F, 3].New()
+    region = itk.ImageRegion[3]()
+    region.SetSize([size, size, size])
+    image.SetRegions(region)
+    image.SetOrigin(list(origin))
+    image.SetSpacing([spacing] * 3)
+    image.SetDirection(itk.GetMatrixFromArray(np.asarray(direction, dtype=float)))
+    image.Allocate()
+    image.FillBuffer(0)
+    return image
+
+
+def _linear_displacement(points: Any) -> Any:
+    """Displacement that is linear in physical position, exact under interpolation."""
+    return points * np.array([0.01, 0.02, 0.03])
+
+
+@pytest.mark.parametrize(
+    ("description", "origin", "spacing", "direction"),
+    [
+        ("another origin", (2.0, 3.0, 4.0), 1.0, np.eye(3)),
+        ("another spacing", (0.0, 0.0, 0.0), 0.5, np.eye(3)),
+        (
+            "another direction",
+            (11.0, 0.0, 0.0),
+            1.0,
+            [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]],
+        ),
+    ],
+)
+def test_displacement_field_transform_is_returned_on_the_reference_grid(
+    description: str,
+    origin: tuple[float, float, float],
+    spacing: float,
+    direction: Any,
+) -> None:
+    """A field with the reference's voxel count but another grid is resampled.
+
+    The field is a 12-voxel cube; the reference has the same shape but another
+    grid. Reference points beyond the field's domain get zero displacement.
+    """
+    size = 12
+    field_grid = _geometry_image(size, (0.0, 0.0, 0.0), 1.0, np.eye(3))
+    field_points = np.stack(
+        np.meshgrid(*[np.arange(size, dtype=float)] * 3, indexing="ij")[::-1], axis=-1
+    )
+    field = ProcessImages().convert_array_to_image_of_vectors(
+        _linear_displacement(field_points),
+        ptype=itk.D,
+        reference_image=field_grid,
+    )
+    transform = itk.DisplacementFieldTransform[itk.D, 3].New()
+    transform.SetDisplacementField(field)
+    reference = _geometry_image(size, origin, spacing, direction)
+
+    output = ProcessTransforms().convert_transform_to_displacement_field(
+        transform, reference
+    )
+
+    assert np.allclose(output.GetOrigin(), reference.GetOrigin()), description
+    assert np.allclose(output.GetSpacing(), reference.GetSpacing()), description
+    assert np.allclose(output.GetDirection(), reference.GetDirection()), description
+    index = np.stack(
+        np.meshgrid(*[np.arange(size, dtype=float)] * 3, indexing="ij")[::-1], axis=-1
+    )
+    reference_points = np.asarray(origin) + (
+        index * spacing @ np.asarray(direction, dtype=float).T
+    )
+    inside = np.all(
+        (reference_points >= -1e-9) & (reference_points <= size - 1 + 1e-9), axis=-1
+    )
+    np.testing.assert_allclose(
+        itk.array_from_image(output),
+        np.where(inside[..., None], _linear_displacement(reference_points), 0.0),
+        atol=1e-4,
+        err_msg=f"Field with {description} was not resampled onto the reference grid",
+    )
+
+
 @pytest.mark.slow
 class TestProcessTransforms:
     """Test suite for ProcessTransforms functionality."""
