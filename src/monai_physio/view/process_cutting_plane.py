@@ -309,9 +309,13 @@ class ProcessCuttingPlane(MONAIPhysioBase):
 
         Returns:
             Points, indices and scalars of the clipped mesh, which have the
-            same sizes every call for a mesh of the same size.
+            same sizes every call for a mesh of the same size. A mesh without
+            points is returned as it is: it has nothing to cut, and its scalars
+            may still have the size of an earlier frame.
         """
         vertices, triangles = points.shape[0], indices.shape[0] // 3
+        if vertices == 0:
+            return points, indices, scalars
         buffers = self._buffers.get(name)
         if (
             buffers is None
