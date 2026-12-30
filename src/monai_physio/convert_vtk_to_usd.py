@@ -39,6 +39,7 @@ from .vtk_to_usd import (  # noqa: F401
     add_framing_camera,
     cell_type_name_for_vertex_count,
     create_primvar,
+    lps_normals_to_usd,
     lps_points_to_usd,
     read_vtk_file,
     sanitize_primvar_name,

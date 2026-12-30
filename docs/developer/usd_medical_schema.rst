@@ -19,8 +19,9 @@ and any program with an OpenUSD library can read it.
 the functions that write and read them. The flow exporters
 (:meth:`~monai_physio.aorta.AortaVisualizeFlow.save_flow_usd`,
 :meth:`~monai_physio.aorta.AortaVisualizeFlowNS.save_flow_usd_1d`),
-:class:`~monai_physio.aorta.AortaProcessFlowUSD`, the anatomy workflows and
-:class:`~monai_physio.ConvertImageToUSD` write them, and ``monai-physio-view``
+:class:`~monai_physio.aorta.AortaProcessFlowUSD`, the anatomy workflows,
+:class:`~monai_physio.ConvertImageToUSD` and
+:class:`~monai_physio.ConvertFieldsToUSD` write them, and ``monai-physio-view``
 reads them (:doc:`../viewing_usd`).
 
 Principles
@@ -52,7 +53,8 @@ Conventions
 
 **Space.** Metres, right-handed, Y up (see :doc:`core`).
 
-**Vectors and tensors** are given in the axes of the prim that carries them.
+**Vectors and tensors** are given in the axes of the prim that carries them, except
+on a `grid <Grids_>`_, where they are along the axes that the grid is placed in.
 The exporter rotates them from LPS together with the points. A tensor is stored
 as its components in row order ``xx xy xz yx yy yz zx zy zz``.
 
@@ -94,6 +96,8 @@ Layout of a file
          /clamp, /tether  GeomSubset: points that are fixed, faces that springs hold
        /Centerline        BasisCurves of a 1D result
      /Images/<name>       PhysioImageAPI, PhysioDicomAPI, PhysioImageDisplayAPI
+     /Fields/<name>       Xform with PhysioGridAPI, or TetMesh: a velocity or a
+                          displacement on its own; PhysioFieldAPI, PhysioFlowDisplayAPI
 
 The aorta workflows use ``/World/aorta`` for the part and ``/World/aorta_flow`` for
 the run. The ``purpose`` of the surface and the centerline of the part is ``guide``
@@ -126,6 +130,9 @@ Geometry and fields
      - ``TetMesh``
      - Each cell whose eight corners are fluid in every frame becomes six
        tetrahedra. Node values are stored unchanged.
+   * - Regular grid
+     - ``Xform`` with ``PhysioGridAPI``
+     - Motion from image registration, a sampled flow. See `Grids`_.
    * - 1D network
      - ``BasisCurves``, linear
      - One curve per vessel; ``widths`` is the lumen diameter, which gives any
@@ -165,6 +172,32 @@ of a tensor, ends in ``_2``. A field has one name in all frames.
    * - ``physio:field:<name>:display_range``
      - double2
      - First values at the ends of the colormap
+
+Grids
+=====
+
+A velocity or displacement on a regular grid is one ``Xform`` prim. Its transform maps
+the index ``(i, j, k)`` of a grid point to the scene, as that of an image does, and
+can have time samples. ``physio:grid:dimensions`` (int3) is the number of points along
+i, j and k, two or more each. The fields have one value per point, i fastest.
+
+* The vectors are along the axes of the **parent** of the prim. The transform of the
+  grid turns and scales indices, which has no meaning for a vector.
+* The rotation and scale of that parent, and of what it is in, apply to the vectors as
+  to the points. Values are in SI units, whatever ``metersPerUnit`` is. The viewer
+  expects files in metres; in a stage with other units that refers to such a file and
+  scales it, displacements and speeds are not shown at their true size.
+* A point whose vector is zero is **outside the field** at that time. Nothing is drawn
+  there. No value may be infinite or NaN; the viewer leaves out a field that has one.
+* A displacement goes from the grid point to where that point of the body is at the
+  time of the sample. The grid itself does not move with it.
+
+:class:`~monai_physio.ConvertFieldsToUSD` writes a field on a grid or on tetrahedra.
+On tetrahedra that move by the displacement, the points without a time code are the
+shape at rest: the points minus the displacement.
+
+The values are in the USD file, not in an OpenVDB file beside it. An OpenUSD volume
+only refers to such files, one per frame, so the scene would no longer be one file.
 
 Images
 ======
@@ -285,10 +318,10 @@ precedence over the viewer's own defaults.
    * - ``PhysioSurfaceDisplayAPI`` on a mesh or curve
      - ``physio:surface_display:color_by``. Opacity and visibility use the
        standard ``primvars:displayOpacity`` and ``visibility``
-   * - ``PhysioFlowDisplayAPI`` on a ``TetMesh``
-     - ``physio:flow_display:`` ``mode`` (``none``, ``streamlines``, ``arrows``,
-       ``particles``), ``seeding``, ``cut_face`` (the field that colors the
-       cross-section of the mesh with the cutting plane), ``max_speed_m_s``, ``streamline_count``,
+   * - ``PhysioFlowDisplayAPI`` on a ``TetMesh`` or a grid
+     - ``physio:flow_display:`` ``mode`` (``none``, ``streamlines``, ``arrows``, or
+       ``particles`` for a velocity), ``seeding``, ``cut_face`` (the field that colors the
+       cross-section of a ``TetMesh`` with the cutting plane), ``max_speed_m_s``, ``streamline_count``,
        ``streamline_length_mm``, ``arrow_count``, ``arrow_scale_s``,
        ``particle_count``, ``particle_step_s``, ``particle_radius_mm``,
        ``trail_length``
@@ -296,6 +329,9 @@ precedence over the viewer's own defaults.
      - ``physio:image_display:`` ``planes`` (any of ``axial``, ``coronal``,
        ``sagittal``), ``axial_mm``, ``coronal_mm``, ``sagittal_mm``,
        ``window_center``, ``window_width``
+
+For a displacement, ``max_speed_m_s`` is the length [m] at the upper end of the
+colormap, and ``arrow_scale_s`` the length of an arrow per length of the displacement.
 
 ``cut_normal`` points to the side that is cut away. Slice positions, and the
 cutting plane, are LPS coordinates in millimetres
@@ -531,6 +567,9 @@ What other programs show
    * - Tetrahedral flow
      - Yes
      - No; the lumen surface shows
+   * - Fields on a grid
+     - Yes
+     - Nothing; the prim is an empty ``Xform``
    * - 1D curves
      - Yes, as tubes with field colors
      - Tubes, without field colors

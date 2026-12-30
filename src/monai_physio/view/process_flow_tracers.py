@@ -5,7 +5,8 @@ grid, with a mask of the lumen, and traces it with Warp kernels: streamlines
 from seed points, arrows, and persistent particles that move a step each call
 and re-enter at the seeds when they leave the lumen, optionally with a trail
 of their past positions. The grid is given, or filled on the GPU from the
-vertex velocity of linear tetrahedra. Positions and colors stay Warp arrays,
+vertex velocity of linear tetrahedra or from a grid that lies in any direction.
+Positions and colors stay Warp arrays,
 so a viewer draws them without a copy to the CPU. The kernels stay at module
 scope, where Warp builds them.
 """
@@ -56,12 +57,12 @@ def _velocity_at(
 ) -> wp.vec3:
     """Trilinear velocity, with the grid clamped at its faces."""
     g = _grid_coordinate(point, origin, inverse_spacing)
-    gx = wp.clamp(g[0], 0.0, float(velocity.shape[0] - 1) - 1.0e-4)
-    gy = wp.clamp(g[1], 0.0, float(velocity.shape[1] - 1) - 1.0e-4)
-    gz = wp.clamp(g[2], 0.0, float(velocity.shape[2] - 1) - 1.0e-4)
-    i = int(wp.floor(gx))
-    j = int(wp.floor(gy))
-    k = int(wp.floor(gz))
+    gx = wp.clamp(g[0], 0.0, float(velocity.shape[0] - 1))
+    gy = wp.clamp(g[1], 0.0, float(velocity.shape[1] - 1))
+    gz = wp.clamp(g[2], 0.0, float(velocity.shape[2] - 1))
+    i = wp.min(int(wp.floor(gx)), velocity.shape[0] - 2)
+    j = wp.min(int(wp.floor(gy)), velocity.shape[1] - 2)
+    k = wp.min(int(wp.floor(gz)), velocity.shape[2] - 2)
     fx = gx - float(i)
     fy = gy - float(j)
     fz = gz - float(k)
@@ -136,6 +137,73 @@ def _rasterize_kernel(
                         + w[2] * values[tetrahedra[tet, 3]]
                     )
                     mask[i, j, k] = 1.0
+
+
+@wp.func
+def _index_at(point: wp.vec3, to_index: wp.mat44) -> wp.vec3:
+    return wp.transform_point(to_index, point)  # type: ignore[return-value]
+
+
+@wp.func
+def _has_value(value: wp.vec3) -> bool:
+    """Whether a point of a grid belongs to the field, which a zero one does not."""
+    return value[0] != 0.0 or value[1] != 0.0 or value[2] != 0.0  # type: ignore[no-any-return]
+
+
+@wp.kernel
+def _resample_kernel(
+    values: wp.array3d(dtype=wp.vec3),  # type: ignore[valid-type]
+    to_index: wp.mat44,
+    origin: wp.vec3,
+    inverse_spacing: wp.float32,
+    velocity: wp.array3d(dtype=wp.vec3),  # type: ignore[valid-type]
+    mask: wp.array3d(dtype=wp.float32),  # type: ignore[valid-type]
+) -> None:
+    """Write the trilinear interpolant of another grid at one grid point.
+
+    The point is in the lumen if the nearest point of the other grid has a value
+    other than zero. Points that have none are left out of the interpolation, so
+    that the values do not fall off at the edge of the field.
+    """
+    i, j, k = wp.tid()  # type: ignore[misc]
+    p = origin + wp.vec3(float(i), float(j), float(k)) / inverse_spacing
+    g = _index_at(p, to_index)
+    near_i = int(wp.floor(g[0] + 0.5))
+    near_j = int(wp.floor(g[1] + 0.5))
+    near_k = int(wp.floor(g[2] + 0.5))
+    if near_i < 0 or near_j < 0 or near_k < 0:
+        return
+    if (
+        near_i >= values.shape[0]
+        or near_j >= values.shape[1]
+        or near_k >= values.shape[2]
+    ):
+        return
+    if not _has_value(values[near_i, near_j, near_k]):
+        return
+    gx = wp.clamp(g[0], 0.0, float(values.shape[0] - 1))
+    gy = wp.clamp(g[1], 0.0, float(values.shape[1] - 1))
+    gz = wp.clamp(g[2], 0.0, float(values.shape[2] - 1))
+    low_i = wp.min(int(wp.floor(gx)), values.shape[0] - 2)
+    low_j = wp.min(int(wp.floor(gy)), values.shape[1] - 2)
+    low_k = wp.min(int(wp.floor(gz)), values.shape[2] - 2)
+    total = wp.vec3(0.0, 0.0, 0.0)
+    weights = wp.float32(0.0)
+    for corner in range(8):
+        di = corner % 2
+        dj = (corner // 2) % 2
+        dk = corner // 4
+        value = values[low_i + di, low_j + dj, low_k + dk]
+        if _has_value(value):
+            weight = (
+                (1.0 - wp.abs(gx - float(low_i + di)))
+                * (1.0 - wp.abs(gy - float(low_j + dj)))
+                * (1.0 - wp.abs(gz - float(low_k + dk)))
+            )
+            total += weight * value
+            weights += weight
+    velocity[i, j, k] = total / weights
+    mask[i, j, k] = 1.0
 
 
 @wp.func
@@ -380,6 +448,51 @@ class ProcessFlowTracers(MONAIPhysioBase):
                 self.seeds(points),
                 self.seeds(velocity),
                 tetrahedra,
+                self.origin,
+                1.0 / self.spacing,
+                self.velocity,
+                self.mask,
+            ],
+            device=self.device,
+        )
+
+    def load_grid(
+        self,
+        values: NDArray[np.float32],
+        to_index: NDArray[np.float64],
+        dimensions: tuple[int, int, int],
+    ) -> None:
+        """Sample the velocity on another grid onto the grid.
+
+        The lumen is where the nearest point of the other grid, at most half of its
+        spacing away along each of its axes, has a velocity other than zero. Grid
+        points there get the trilinear interpolant of the values other than zero,
+        and that at the nearest face beyond the outermost points; all others have
+        zero velocity.
+
+        Args:
+            values: Velocity [m/s] at the points of the other grid, along the axes
+                of this one, shape (ni, nj, nk, 3), each n >= 2.
+            to_index: The 4 x 4 matrix from a position ``(x, y, z, 1)`` [m] to the
+                index ``(i, j, k, 1)`` in the other grid.
+            dimensions: Number of grid points along x, y and z, each >= 2.
+        """
+        if values.ndim != 4 or values.shape[3] != 3 or min(values.shape) < 2:
+            raise ValueError("values must have shape (ni, nj, nk, 3), each n >= 2")
+        if len(dimensions) != 3 or min(dimensions) < 2:
+            raise ValueError("dimensions must be three counts, each >= 2")
+        self.velocity = wp.zeros(dimensions, dtype=wp.vec3, device=self.device)  # type: ignore[assignment]
+        self.mask = wp.zeros(dimensions, dtype=wp.float32, device=self.device)  # type: ignore[assignment]
+        wp.launch(
+            _resample_kernel,
+            dim=dimensions,
+            inputs=[
+                wp.array(
+                    np.ascontiguousarray(values, dtype=np.float32),
+                    dtype=wp.vec3,
+                    device=self.device,
+                ),
+                wp.mat44(to_index.astype(np.float32)),
                 self.origin,
                 1.0 / self.spacing,
                 self.velocity,

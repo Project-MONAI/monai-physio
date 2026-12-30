@@ -12,7 +12,7 @@ import pyvista as pv
 from PIL import Image
 from pxr import Usd
 
-from monai_physio import ConvertImageToUSD
+from monai_physio import ConvertFieldsToUSD, ConvertImageToUSD
 from monai_physio.aorta import AortaFlowParameters, AortaVisualizeFlowNS
 from monai_physio.usd_schema import write_attributes
 from monai_physio.view import RecordUSD, VisualizeFlowUSD, VisualizeImageUSD
@@ -209,6 +209,57 @@ def test_the_flow_starts_with_the_colormap_of_the_file(
     stage.GetRootLayer().Save()
     del mesh, stage
     assert VisualizeFlowUSD(path, "/World/aorta_flow/Mesh").colormap == "viridis"
+
+
+def test_a_motion_field_is_not_taken_for_the_flow(
+    flow_file: Path, tmp_path: Path
+) -> None:
+    """It is shown at first; pictures of the flow or of a cut leave it out."""
+    path = tmp_path / "motion.usd"
+    path.write_bytes(flow_file.read_bytes())
+    grid = pv.ImageData(dimensions=(6, 6, 16), spacing=(4.0, 4.0, 4.0))
+    grid.point_data["displacement_mm"] = np.tile([5.0, 0.0, 0.0], (576, 1))
+    ConvertFieldsToUSD("motion", [grid]).add_to_usd(path)
+    with RecordUSD(path, size=(64, 64)) as record:
+        flow, motion = (
+            x for x in record.viewer.layers if isinstance(x, VisualizeFlowUSD)
+        )
+        assert (flow.quantity, motion.quantity) == ("velocity", "displacement")
+        assert motion.mode == "arrows"
+        record.show_flow("particles")
+        assert (flow.mode, motion.mode) == ("particles", "none")
+        motion.set_mode("arrows")
+        record.show_cut("velocity_m_s")
+        record.viewer.frame()
+        assert flow.cut_drawn and motion.mode == "none"
+    alone = ConvertFieldsToUSD("motion", [grid]).add_to_usd(tmp_path / "alone.usd")
+    with RecordUSD(alone, size=(200, 150)) as record:
+        picture = record.screenshot(tmp_path / "alone.png")
+        assert picture.std() > 1.0
+        for show in (record.show_flow, record.show_cut):
+            with pytest.raises(ValueError, match="no flow field"):
+                show()
+
+
+def test_a_cut_leaves_out_the_flows_without_the_field(
+    flow_file: Path, tmp_path: Path
+) -> None:
+    """One mesh has a pressure and the other has not."""
+    path = tmp_path / "two.usd"
+    path.write_bytes(flow_file.read_bytes())
+    mesh = pv.ImageData(dimensions=(3, 3, 3), spacing=(5.0, 5.0, 5.0)).to_tetrahedra()
+    mesh.point_data["velocity_m_s"] = np.tile([0.1, 0.0, 0.0], (mesh.n_points, 1))
+    ConvertFieldsToUSD("branch", [mesh]).add_to_usd(path)
+    with RecordUSD(path, size=(64, 64)) as record:
+        layers = [x for x in record.viewer.layers if isinstance(x, VisualizeFlowUSD)]
+        (branch,) = (x for x in layers if x.name == "/World/Fields/branch")
+        (flow,) = (x for x in layers if x is not branch)
+        for field, mode in (("velocity_m_s", "arrows"), ("pressure_pa", "none")):
+            record.show_cut(field)
+            assert (flow.cut_face, flow.mode) == (field, "arrows")
+            assert (branch.cut_face, branch.mode) == (field * (mode != "none"), mode)
+        with pytest.raises(ValueError, match="cut_face must be one of"):
+            record.show_cut("stress")
 
 
 def test_a_file_can_choose_its_clock_and_cut(flow_file: Path, tmp_path: Path) -> None:

@@ -22,7 +22,8 @@ from .visualize_usd import VisualizeUSD
 
 
 def _write_scene(path: Path) -> None:
-    """Write a moving tetrahedron, as a surface and as a flow field, and an image."""
+    """Write a moving tetrahedron, as a surface and as a flow field, a flow field on
+    a grid, and an image."""
     stage = Usd.Stage.CreateNew(str(path))
     UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
     UsdGeom.SetStageMetersPerUnit(stage, 1.0)
@@ -55,12 +56,15 @@ def _write_scene(path: Path) -> None:
     lumen.GetTetVertexIndicesAttr().Set(
         Vt.Vec4iArray.FromNumpy(np.array([[0, 1, 2, 3]], np.int32))
     )
-    velocity = UsdGeom.PrimvarsAPI(lumen).CreatePrimvar(
-        f"{FIELD_PREFIX}velocity",
-        Sdf.ValueTypeNames.Vector3fArray,
-        UsdGeom.Tokens.vertex,
-    )
-    velocity.Set(Vt.Vec3fArray.FromNumpy(corners + 1.0))
+    grid = stage.DefinePrim("/World/grid", "Xform")
+    write_attributes(grid, "PhysioGridAPI", {"dimensions": Gf.Vec3i(2)})
+    for prim, count in ((lumen.GetPrim(), 4), (grid, 8)):
+        velocity = UsdGeom.PrimvarsAPI(prim).CreatePrimvar(
+            f"{FIELD_PREFIX}velocity",
+            Sdf.ValueTypeNames.Vector3fArray,
+            UsdGeom.Tokens.vertex,
+        )
+        velocity.Set(Vt.Vec3fArray(count, Gf.Vec3f(1.0)))
     write_attributes(
         stage.DefinePrim("/World/image", "Xform"),
         "PhysioImageAPI",
@@ -96,8 +100,8 @@ def prepare_renderer(renderer: str) -> None:
                         layer.set_field(field)
                         viewer.run(frames=1)
                 elif isinstance(layer, VisualizeFlowUSD):
-                    layer.set_cut_face(layer.cut_fields[0])
-                    for mode in layer.MODES:
+                    layer.set_cut_face(next(iter(layer.cut_fields), ""))
+                    for mode in layer.modes:
                         layer.set_mode(mode)
                         viewer.run(frames=1)
             viewer.pixels()

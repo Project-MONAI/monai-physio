@@ -30,6 +30,7 @@ a gated CT are fitted to a beat of 0.8 s that starts at phase 65%::
 
 .. autoclass:: ConvertImageToUSD
    :members:
+   :inherited-members:
 
 Attributes of the Files
 =======================

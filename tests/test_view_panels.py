@@ -7,8 +7,10 @@ from typing import Any
 
 import numpy as np
 import pytest
+import pyvista as pv
 from pxr import Sdf, Usd, UsdGeom
 
+from monai_physio import ConvertFieldsToUSD
 from monai_physio.view.panels import ViewerPanels
 from monai_physio.view.process_cutting_plane import ProcessCuttingPlane
 from monai_physio.view.viewer_base import ViewerBase
@@ -544,6 +546,33 @@ def test_a_selected_flow_field_offers_the_parameters_of_the_shown_mode(
     _flow(imgui, flow)
     assert _widgets(imgui)[2:6] == ["particles", "step (ms)", "trail", "size (mm)"]
     assert (flow.particle_count, flow.trail_length) == (700, 0)
+
+
+def test_a_displacement_is_set_in_millimetres_and_has_no_cut_face(
+    tmp_path: Path,
+) -> None:
+    grid = pv.ImageData(dimensions=(3, 3, 3), spacing=(10.0, 10.0, 10.0))
+    grid.point_data["displacement_mm"] = np.tile([3.0, 0.0, 4.0], (27, 1))
+    path = ConvertFieldsToUSD("heart", [grid]).add_to_usd(tmp_path / "motion.usd")
+    flow = VisualizeFlowUSD(Path(path))
+    imgui = _Imgui()
+    _flow(imgui, flow)
+    assert imgui.rows[-1] == ("heart (motion)", True)
+    assert _widgets(imgui) == [
+        "show",
+        "seeds",
+        "arrows",
+        "length (x)",
+        "colormap",
+        "max displacement (mm)",
+    ]
+    _flow(_Imgui(**{"length (x)": 2.0, "max displacement (mm)": 8.0}), flow)
+    assert flow.arrow_scale_s == 2.0
+    assert flow.speed_limits() == pytest.approx((0.0, 0.008))
+    _flow(_Imgui(**{"##visible": False}), flow)
+    assert flow.mode == "none"
+    _flow(_Imgui(**{"##visible": True}), flow)
+    assert flow.mode == "arrows"
 
 
 def test_the_cut_face_box_chooses_the_field_of_the_section(tmp_path: Path) -> None:

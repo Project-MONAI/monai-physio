@@ -36,6 +36,7 @@ if TYPE_CHECKING:
         Tissue,
         TissueProperty,
     )
+    from .convert_fields_to_usd import ConvertFieldsToUSD
     from .convert_image_4d_to_3d import ConvertImage4DTo3D
     from .convert_image_to_usd import ConvertImageToUSD
     from .convert_vtk_to_usd import ConvertVTKToUSD
@@ -131,6 +132,7 @@ _MODULE_OF = {
     "TISSUES": "anatomy_taxonomy",
     "AnatomyGroup": "anatomy_taxonomy",
     "AnatomyTaxonomy": "anatomy_taxonomy",
+    "ConvertFieldsToUSD": "convert_fields_to_usd",
     "ConvertImage4DTo3D": "convert_image_4d_to_3d",
     "ConvertImageToUSD": "convert_image_to_usd",
     "ConvertVTKToUSD": "convert_vtk_to_usd",
@@ -211,6 +213,7 @@ __all__ = [
     "TISSUES",
     "AnatomyGroup",
     "AnatomyTaxonomy",
+    "ConvertFieldsToUSD",
     "ConvertImage4DTo3D",
     "ConvertImageToUSD",
     "ConvertVTKToUSD",

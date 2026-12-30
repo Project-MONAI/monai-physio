@@ -915,8 +915,11 @@ class ViewerNewton(ViewerBase):
             ]
             if not flows:
                 raise ValueError("the shown file has no flow field")
+            offering = [flow for flow in flows if message["mode"] in flow.modes]
+            if not offering:
+                raise ValueError(f"no field is shown as {message['mode']}")
             flowing = self._flowing()
-            for flow in flows:
+            for flow in offering:
                 flow.set_mode(message["mode"])
             # Not from one way of showing the flow to another, which would
             # undo the opacities chosen since.
@@ -1042,6 +1045,11 @@ class ViewerNewton(ViewerBase):
                 if layer not in flows:
                     layer.draw(LayerTarget(self._cut_target, layer))
             plane.enabled = enabled
+            if not plane.sized:
+                # A file of fields only has no meshes.
+                for flow in flows:
+                    box = np.array(flow.bounds(), dtype=np.float32)
+                    plane.observe(flow.name, wp.array(box, dtype=wp.vec3))
         for flow in flows:
             flow.set_seed_plane(plane.origin, plane.normal)
             flow.cut_look = self._surface_look(flow.path, flow.cut_face)
@@ -1269,9 +1277,9 @@ class ViewerNewton(ViewerBase):
         """Probe on Ctrl+click, and draw the scalar bars.
 
         One bar is that of the selected surface or in-memory item if it is
-        colored by a value, else of the first that is; one is the speed of
-        the first flow layer that shows it, and one the field of a cut face
-        that no other bar shows.
+        colored by a value, else of the first that is; one is the speed, and one
+        the displacement, of the first flow layer that shows it, and one the field
+        of a cut face that no other bar shows.
         """
         self._probe_on_click(imgui)
         bars: list[tuple[str, str, tuple[float, float]]] = []
@@ -1297,11 +1305,11 @@ class ViewerNewton(ViewerBase):
                     shown.display_limits(name),
                 )
             bars.append(bar)
+        legends: dict[str, tuple[str, str, tuple[float, float]]] = {}
         for layer in self.layers:
             if isinstance(layer, VisualizeFlowUSD) and layer.shows_speed:
-                label = layer.fields["speed"][0]
-                bars.append((label, layer.colormap, layer.speed_limits()))
-                break
+                legends.setdefault(layer.quantity, layer.legend())
+        bars += legends.values()
         for layer in self.layers:
             if (
                 isinstance(layer, VisualizeFlowUSD)

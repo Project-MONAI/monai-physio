@@ -1,8 +1,10 @@
-"""Show the velocity field of a tetrahedral USD mesh as streamlines, arrows or particles.
+"""Show a velocity or displacement field of a USD file as streamlines, arrows or particles.
 
-:class:`VisualizeFlowUSD` reads one ``UsdGeom.TetMesh`` that carries a
-per-vertex vector primvar whose name starts with ``velocity``, as
-:meth:`monai_physio.aorta.AortaVisualizeFlow.save_flow_usd` writes it, and
+:class:`VisualizeFlowUSD` reads one ``UsdGeom.TetMesh``, or one grid with
+``PhysioGridAPI``, that carries a per-point vector primvar whose name starts with
+``velocity`` or is ``displacement_m``, as
+:meth:`monai_physio.aorta.AortaVisualizeFlow.save_flow_usd` and
+:class:`monai_physio.ConvertFieldsToUSD` write them, and
 never writes to the stage. Each frame's velocity is sampled on the GPU onto a
 regular grid (:class:`~monai_physio.view.process_flow_tracers.ProcessFlowTracers`)
 and traced there:
@@ -18,6 +20,10 @@ time is paused; they are not pathlines of the time-varying flow. Everything is
 colored by speed over one fixed range. Seeds are spread over the lumen, or
 over its cross-section with a plane given to
 :meth:`VisualizeFlowUSD.set_seed_plane`.
+
+A displacement is drawn in the same way, as arrows of its own length or as
+streamlines. It carries no particles. What is said here of a velocity [m/s] and a
+speed holds for a displacement [m] and its length.
 """
 
 from __future__ import annotations
@@ -31,18 +37,21 @@ import warp as wp
 from numpy.typing import NDArray
 from pxr import Usd, UsdGeom
 
-from ..usd_schema import FIELD_PREFIX, read_attributes
+from ..usd_schema import FIELD_PREFIX, FLOW_MODES, read_attributes
 from .process_cut_face import ProcessCutFace
 from .process_flow_tracers import ProcessFlowTracers
 from .visualize_base import DrawTarget, VisualizeBase
 
 
 class VisualizeFlowUSD(VisualizeBase):
-    """Trace the velocity of a tetrahedral USD mesh on the GPU."""
+    """Trace the velocity or displacement in a tetrahedral mesh or a grid on the GPU."""
 
     FIELDS: ClassVar[dict[str, tuple[str, str]]] = {"speed": ("speed (m/s)", "turbo")}
-    #: What is drawn; see the module description.
-    MODES = ("none", "streamlines", "arrows", "particles")
+    #: Quantity of the field -> label, colormap and factor of its scalar bar.
+    QUANTITIES: ClassVar[dict[str, tuple[str, str, float]]] = {
+        "velocity": (*FIELDS["speed"], 1.0),
+        "displacement": ("displacement (mm)", "viridis", 1e3),
+    }
     #: Where seeds are placed; the plane one needs :meth:`set_seed_plane`.
     SEEDINGS = ("cutting plane", "whole lumen")
     #: Grid points along the longest side of the mesh.
@@ -52,24 +61,38 @@ class VisualizeFlowUSD(VisualizeBase):
     SPEED_PERCENTILE = 99.0
 
     @classmethod
-    def _velocity_primvar(cls, prim: Usd.Prim) -> Optional[UsdGeom.Primvar]:
-        """The per-vertex vector primvar of a prim whose name starts with ``velocity``."""
-        for primvar in UsdGeom.PrimvarsAPI(prim).GetPrimvars():
-            name = primvar.GetPrimvarName().removeprefix(FIELD_PREFIX)
-            if (
-                name.startswith("velocity")
-                and primvar.GetInterpolation() == UsdGeom.Tokens.vertex
-            ):
-                samples = primvar.GetAttr().GetTimeSamples()
-                value = primvar.Get(samples[0] if samples else Usd.TimeCode.Default())
-                array = np.asarray([] if value is None else value)
-                if array.ndim == 2 and array.shape[1] == 3:
-                    return primvar
+    def _vector_primvar(cls, prim: Usd.Prim) -> Optional[UsdGeom.Primvar]:
+        """The per-vertex vector primvar of a prim whose name starts with
+        ``velocity``, else the one named ``displacement_m``."""
+        for quantity in cls.QUANTITIES:
+            for primvar in UsdGeom.PrimvarsAPI(prim).GetPrimvars():
+                name = primvar.GetPrimvarName().removeprefix(FIELD_PREFIX)
+                # A displacement is drawn as long as it is, so its unit matters.
+                named = (
+                    name.startswith(quantity)
+                    if quantity == "velocity"
+                    else name == "displacement_m"
+                )
+                if named and primvar.GetInterpolation() == UsdGeom.Tokens.vertex:
+                    samples = primvar.GetAttr().GetTimeSamples()
+                    value = primvar.Get(
+                        samples[0] if samples else Usd.TimeCode.Default()
+                    )
+                    array = np.asarray([] if value is None else value)
+                    if array.ndim == 2 and array.shape[1] == 3:
+                        return primvar
         return None
+
+    @staticmethod
+    def _grid_dimensions(prim: Usd.Prim) -> Optional[tuple[int, int, int]]:
+        """Number of points of a grid along i, j and k; ``None`` for another prim."""
+        size = read_attributes(prim, "PhysioGridAPI").get("dimensions")
+        return None if size is None else (int(size[0]), int(size[1]), int(size[2]))
 
     @classmethod
     def flow_prims(cls, path: Path) -> list[str]:
-        """Paths of the tetrahedral meshes of a USD file that carry a velocity."""
+        """Paths of the tetrahedral meshes and grids of a USD file that carry a
+        velocity or a displacement."""
         if not Path(path).is_file():
             raise FileNotFoundError(path)
         stage = Usd.Stage.Open(str(path))
@@ -78,7 +101,8 @@ class VisualizeFlowUSD(VisualizeBase):
         return [
             str(prim.GetPath())
             for prim in stage.Traverse()
-            if prim.IsA(UsdGeom.TetMesh) and cls._velocity_primvar(prim) is not None
+            if (prim.IsA(UsdGeom.TetMesh) or cls._grid_dimensions(prim) is not None)
+            and cls._vector_primvar(prim) is not None
         ]
 
     def __init__(
@@ -86,12 +110,12 @@ class VisualizeFlowUSD(VisualizeBase):
     ) -> None:
         """Open the stage and prepare the grid that the velocity is traced on.
 
-        The velocity primvar is taken as metres per second, in the axes of the
-        stage.
+        The primvar is taken as metres per second, or metres for a displacement, in
+        the axes of the stage.
 
         Args:
             path: A ``.usd``, ``.usda`` or ``.usdc`` file.
-            prim_path: The tetrahedral mesh to show; the first of
+            prim_path: The tetrahedral mesh or grid to show; the first of
                 :meth:`flow_prims` when omitted.
             loop: Wrap around after the last frame while playing.
         """
@@ -99,34 +123,49 @@ class VisualizeFlowUSD(VisualizeBase):
 
         prims = self.flow_prims(path)
         if not prims:
-            raise ValueError(f"No tetrahedral mesh with a velocity in {path}")
+            raise ValueError(
+                f"No tetrahedral mesh or grid with a velocity or displacement in {path}"
+            )
         if prim_path is not None and prim_path not in prims:
             raise ValueError(f"{prim_path} is not one of: {', '.join(prims)}")
         self.stage = Usd.Stage.Open(str(path))
         self.path = Path(path)
         self.prim = self.stage.GetPrimAtPath(prim_path or prims[0])
         self.name = str(self.prim.GetPath())
-        primvar = self._velocity_primvar(self.prim)
+        primvar = self._vector_primvar(self.prim)
         assert primvar is not None
         self._velocity = primvar
         self._velocity_name = primvar.GetPrimvarName().removeprefix(FIELD_PREFIX)
+        #: What the field is: one of :attr:`QUANTITIES`.
+        self.quantity = next(
+            name for name in self.QUANTITIES if self._velocity_name.startswith(name)
+        )
+        self._grid = self._grid_dimensions(self.prim)
         self._points = UsdGeom.PointBased(self.prim).GetPointsAttr()
         self._corners = UsdGeom.TetMesh(self.prim).GetTetVertexIndicesAttr()
-        #: Fields that can color the cut face.
-        self.cut_fields = self._vertex_fields()
+        # What places the points: they and the tetrahedra, or the grid.
+        placing: tuple[Any, ...] = (
+            (UsdGeom.Xformable(self.prim),)
+            if self._grid
+            else (self._points, self._corners)
+        )
+        #: Fields that can color the cut face, which only tetrahedra have.
+        self.cut_fields = [] if self._grid else self._vertex_fields()
         # The frames of the fields, of the points and of the tetrahedra, which may
         # differ.
         fields = [self._field(name) for name in self.cut_fields]
         samples = sorted(
             {
                 time
-                for sampled in (primvar, self._points, self._corners, *fields)
+                for sampled in (primvar, *placing, *fields)
                 for time in sampled.GetTimeSamples()
             }
         )
         self.timecodes: list[float] = samples or [self.stage.GetStartTimeCode()]
         rate = self.stage.GetTimeCodesPerSecond() or 24.0
         super().__init__(np.asarray(self.timecodes, dtype=np.float64) / rate, loop=loop)
+        label, colormap, _ = self.QUANTITIES[self.quantity]
+        self.fields = {"speed": (label, colormap)}
         self._y_up = UsdGeom.GetStageUpAxis(self.stage) == UsdGeom.Tokens.y
         self._scale = UsdGeom.GetStageMetersPerUnit(self.stage) or 1.0
 
@@ -136,11 +175,13 @@ class VisualizeFlowUSD(VisualizeBase):
             points, velocity = self._frame(index)
             if not len(points):
                 continue
-            lower = np.minimum(lower, points.min(axis=0))
-            upper = np.maximum(upper, points.max(axis=0))
+            low, high = self._box(index, points)
+            lower, upper = np.minimum(lower, low), np.maximum(upper, high)
             speeds.append(np.linalg.norm(velocity, axis=1))
         if not speeds:
-            raise ValueError(f"{self.name} in {path} has no points")
+            raise ValueError(f"{self.name} in {path} has no points with a value")
+        if not all(np.isfinite(speed).all() for speed in speeds):
+            raise ValueError(f"{self.name} in {path} has values that are not finite")
         #: Diagonal [m] of the box around the mesh over all frames.
         self.size = float(np.linalg.norm(upper - lower))
         self._speed_limit = max(
@@ -151,11 +192,13 @@ class VisualizeFlowUSD(VisualizeBase):
         counts = np.ceil((upper - lower) / spacing).astype(int) + 3
         self._dimensions = (int(counts[0]), int(counts[1]), int(counts[2]))
         self.tracers = ProcessFlowTracers(self._origin.tolist(), spacing)
-        self._tetrahedra = self._read_tetrahedra(Usd.TimeCode.EarliestTime())
+        self._tetrahedra: Any = (
+            None if self._grid else self._read_tetrahedra(Usd.TimeCode.EarliestTime())
+        )
 
-        self.mode = "particles"
+        self.mode = self.modes[-1]
         self.seeding = "whole lumen"
-        self.colormap = self.FIELDS["speed"][1]
+        self.colormap = colormap
         #: Upper end [m/s] of the speed range set by hand; ``None`` uses the
         #: percentile of all frames.
         self.manual_speed_limit: Optional[float] = None
@@ -163,9 +206,15 @@ class VisualizeFlowUSD(VisualizeBase):
         self.streamline_length_m = 0.25 * self.size
         self.arrow_count = 1500
         #: Arrow length [m] per unit of speed [m/s]: the upper end of the
-        #: speed range is drawn 3% of the size of the mesh long.
-        self.arrow_scale_s = 0.03 * self.size / self._speed_limit
+        #: speed range is drawn 3% of the size of the mesh long. A displacement is
+        #: drawn as long as it is.
+        self.arrow_scale_s = (
+            0.03 * self.size / self._speed_limit if self.quantity == "velocity" else 1.0
+        )
         self.particle_count = 5000
+        # Arrows end, not start, at their seeds if these are where the
+        # displacement has taken them.
+        self._arriving = self._follows_the_field()
         #: Time [s] a particle moves per drawn frame: one grid spacing at the
         #: upper end of the speed range.
         self.particle_step_s = spacing / self._speed_limit
@@ -200,7 +249,10 @@ class VisualizeFlowUSD(VisualizeBase):
         self._cut_ranges: dict[str, tuple[float, float]] = {}
 
         self._loaded: Optional[int] = None
+        self._has_field = False
+        # The points of the tracer grid that seeds are taken from, and where they are.
         self._lumen: NDArray[np.float32] = np.empty((0, 3), np.float32)
+        self._seeded: NDArray[np.bool_] = np.empty((0, 0, 0), np.bool_)
         self._seeds: tuple[tuple[object, ...], Any] = ((), None)
         self._lookup: tuple[str, Any] = ("", None)
         self._lines: tuple[tuple[object, ...], Any] = ((), None)
@@ -241,8 +293,84 @@ class VisualizeFlowUSD(VisualizeBase):
             None if radius_mm is None else radius_mm * 1e-3,
         )
 
+    @property
+    def modes(self) -> tuple[str, ...]:
+        """What can be drawn; see the module description."""
+        return FLOW_MODES[self.quantity]
+
+    def legend(self) -> tuple[str, str, tuple[float, float]]:
+        """Label, colormap and values at the ends of the scalar bar of the speed."""
+        label, _, factor = self.QUANTITIES[self.quantity]
+        low, high = self.speed_limits()
+        return label, self.colormap, (factor * low, factor * high)
+
+    @property
+    def _turn(self) -> NDArray[np.float64]:
+        """The rotation from the axes of the stage to Z up."""
+        y_up = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]])
+        return y_up if self._y_up else np.eye(3)
+
+    def _grid_to_world(self, index: int) -> NDArray[np.float64]:
+        """The 4 x 4 matrix from indices ``(i, j, k, 1)`` of the grid to the world
+        [m], Z up, at a frame."""
+        cache = UsdGeom.XformCache(Usd.TimeCode(self.timecodes[index]))
+        place = np.array(cache.GetLocalToWorldTransform(self.prim)).T
+        to_world = np.eye(4)
+        to_world[:3] = self._scale * (self._turn @ place[:3])
+        return to_world
+
+    def _grid_velocity(self, index: int) -> NDArray[np.float32]:
+        """Velocity [m/s], Z up, at every point of the grid at a frame, with i
+        fastest."""
+        time = Usd.TimeCode(self.timecodes[index])
+        # The axes of the prim are those of the grid; its vectors are along the
+        # axes that the grid is placed in.
+        parent = UsdGeom.XformCache(time).GetParentToWorldTransform(self.prim)
+        axes = self._turn @ np.array(parent).T[:3, :3]
+        velocity = np.asarray(self._velocity.ComputeFlattened(time), dtype=np.float64)
+        assert self._grid is not None
+        if velocity.shape != (int(np.prod(self._grid)), 3):
+            raise ValueError(f"{self.name} does not have one vector per grid point")
+        return np.asarray(velocity @ axes.T, dtype=np.float32)
+
+    def _box(
+        self, index: int, points: NDArray[np.float32]
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """Lower and upper corners [m] of the points of a frame; those of a grid
+        reach half a cell farther, as its field does."""
+        margin = np.zeros(3)
+        if self._grid is not None:
+            margin = 0.5 * np.abs(self._grid_to_world(index)[:3, :3]).sum(axis=1)
+        return points.min(axis=0) - margin, points.max(axis=0) + margin
+
+    def _follows_the_field(self) -> bool:
+        """Whether the points of every frame are those at rest, which the file has
+        without a time, moved by the displacement."""
+        if self.quantity != "displacement" or self._grid is not None:
+            return False
+        rest = self._points.Get()
+        if rest is None or not self._points.GetNumTimeSamples():
+            return False
+        for timecode in self.timecodes:
+            points = np.asarray(self._points.Get(timecode), dtype=np.float64)
+            moved = np.asarray(self._velocity.ComputeFlattened(Usd.TimeCode(timecode)))
+            if len({points.shape, moved.shape, np.shape(rest)}) > 1 or not np.allclose(
+                self._scale * (points - rest), moved, rtol=0.0, atol=1e-5
+            ):
+                return False
+        return True
+
     def _frame(self, index: int) -> tuple[NDArray[np.float32], NDArray[np.float32]]:
-        """World points [m] and velocity [m/s], Z up, of the mesh at a frame."""
+        """World points [m] and velocity [m/s], Z up, of the mesh at a frame.
+
+        Those of a grid are its points with a velocity.
+        """
+        if self._grid is not None:
+            velocity, to_world = self._grid_velocity(index), self._grid_to_world(index)
+            inside = np.flatnonzero(velocity.any(axis=1))
+            ijk = np.stack(np.unravel_index(inside, self._grid, order="F"), axis=1)
+            world = ijk @ to_world[:3, :3].T + to_world[:3, 3]
+            return world.astype(np.float32), velocity[inside]
         time = Usd.TimeCode(self.timecodes[index])
         points = np.asarray(self._points.Get(time), dtype=np.float64)
         matrix = np.array(UsdGeom.XformCache(time).GetLocalToWorldTransform(self.prim))
@@ -281,13 +409,10 @@ class VisualizeFlowUSD(VisualizeBase):
         return names
 
     def bounds(self) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-        """Lower and upper corners [m] of the mesh at the first frame that has
+        """Lower and upper corners [m] of the field at the first frame that has
         points."""
-        frames = (self._frame(index)[0] for index in range(self.frame_count))
-        points = next(points for points in frames if len(points))
-        return points.min(axis=0).astype(np.float64), points.max(axis=0).astype(
-            np.float64
-        )
+        frames = ((i, self._frame(i)[0]) for i in range(self.frame_count))
+        return next(self._box(i, points) for i, points in frames if len(points))
 
     def field_limits(
         self, field: str, frames: NDArray[np.int64]
@@ -308,10 +433,12 @@ class VisualizeFlowUSD(VisualizeBase):
         A setting that follows from the size or the speeds of the file is taken
         over only if it was changed; else it stays as computed for this file.
         """
+        self.drawing_name = other.drawing_name
+        if other.quantity != self.quantity:
+            return
         if other.cut_face in self.cut_fields:
             self.cut_face = other.cut_face
         for name in (
-            "drawing_name",
             "mode",
             "seeding",
             "colormap",
@@ -330,9 +457,9 @@ class VisualizeFlowUSD(VisualizeBase):
                 setattr(self, name, value)
 
     def set_mode(self, mode: str) -> None:
-        """Draw nothing, streamlines, arrows or particles; see ``MODES``."""
-        if mode not in self.MODES:
-            raise ValueError(f"mode must be one of {self.MODES}")
+        """Draw nothing, streamlines, arrows or particles: one of :attr:`modes`."""
+        if mode not in self.modes:
+            raise ValueError(f"mode must be one of {self.modes}")
         self.mode = mode
 
     def set_seeding(self, seeding: str) -> None:
@@ -491,10 +618,28 @@ class VisualizeFlowUSD(VisualizeBase):
         """Sample the shown frame onto the grid, once per frame.
 
         Returns:
-            Whether the frame has a mesh; one without points or tetrahedra
-            has no flow.
+            Whether the frame has a flow. A mesh without points or tetrahedra and
+            a grid of zeros have none.
         """
-        if self._loaded == self.index:
+        if self._loaded != self.index:
+            self._has_field = self._sample()
+            if self._has_field:
+                self._find_lumen()
+            self._loaded = self.index
+        return self._has_field
+
+    def _sample(self) -> bool:
+        """Sample the shown frame onto the grid, if it has a flow."""
+        if self._grid is not None:
+            velocity = self._grid_velocity(self.index)
+            if not velocity.any():
+                return False
+            to_index = np.linalg.inv(self._grid_to_world(self.index))
+            self.tracers.load_grid(
+                velocity.reshape(*self._grid, 3, order="F"),
+                np.asarray(to_index, dtype=np.float64),
+                self._dimensions,
+            )
             return True
         points, velocity = self._frame(self.index)
         if self._corners.GetNumTimeSamples() > 1:
@@ -506,17 +651,28 @@ class VisualizeFlowUSD(VisualizeBase):
         self.tracers.load_tetrahedra(
             points, self._tetrahedra, velocity, self._dimensions
         )
-        if not len(self._lumen):
-            # Seeds come from the lumen of the first frame shown that has one,
-            # so they do not jump from frame to frame when the wall moves.
-            self._seeds = ((), None)
-            assert self.tracers.mask is not None
-            inside = np.argwhere(self.tracers.mask.numpy() > 0.5)  # type: ignore[attr-defined]
-            self._lumen = (self._origin + self.tracers.spacing * inside).astype(
-                np.float32
-            )
-        self._loaded = self.index
         return True
+
+    def _find_lumen(self) -> None:
+        """Take the seeds from the frame just sampled, unless it can use those there.
+
+        Seeds come from the lumen of the first frame shown that has one, so they do
+        not jump from frame to frame when the wall moves. The field of a grid can move
+        or change its size: it keeps its seeds while more than half of the larger of
+        both regions is common to them.
+        """
+        if len(self._lumen) and self._grid is None:
+            return
+        assert self.tracers.mask is not None
+        inside = self.tracers.mask.numpy() > 0.5  # type: ignore[attr-defined]
+        if len(self._lumen):
+            common = int((inside & self._seeded).sum())
+            if 2 * common > max(len(self._lumen), int(inside.sum())):
+                return
+        self._seeded = inside
+        self._seeds = ((), None)
+        lumen = self._origin + self.tracers.spacing * np.argwhere(inside)
+        self._lumen = lumen.astype(np.float32)
 
     def _seed_points(self, count: int) -> tuple[tuple[object, ...], Any]:
         """A key of the seed choice and up to ``count`` seeds as a Warp array,
@@ -667,10 +823,13 @@ class VisualizeFlowUSD(VisualizeBase):
             starts, ends, colors = self._lines[1]
             target.log_lines(f"{name}/streamlines", starts, ends, colors, width=width)
         elif self.mode == "arrows":
+            starts, ends = seeds, tracers.arrows(seeds, self.arrow_scale_s)
+            if self._arriving:
+                starts, ends = tracers.arrows(seeds, -self.arrow_scale_s), seeds
             target.log_arrows(
                 f"{name}/arrows",
-                seeds,
-                tracers.arrows(seeds, self.arrow_scale_s),
+                starts,
+                ends,
                 tracers.colors(seeds, lookup, limits),
                 width=2.0 * width,
             )

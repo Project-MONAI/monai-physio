@@ -10,9 +10,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from pxr import Usd, UsdGeom
+from pxr import Gf, Sdf, Usd, UsdGeom
 
 from monai_physio.process_tests import ProcessTests
+from monai_physio.usd_schema import write_attributes
 from monai_physio.view.read_ahead import _files, read_ahead
 
 
@@ -105,6 +106,20 @@ def test_a_prepared_viewer_opens_a_file_without_compiling(tmp_path: Path) -> Non
             max_number_of_pixels_above_tol=500,
             total_absolute_error_tol=float("inf"),
         ), picture
+
+    grid = stage.DefinePrim("/World/motion", "Xform")
+    write_attributes(grid, "PhysioGridAPI", {"dimensions": Gf.Vec3i(2)})
+    UsdGeom.PrimvarsAPI(grid).CreatePrimvar(
+        "physio:displacement_m",
+        Sdf.ValueTypeNames.Vector3fArray,
+        UsdGeom.Tokens.vertex,
+    ).Set([(0.1, 0.0, 0.0)] * 8)
+    stage.GetRootLayer().Save()
+    for mode in ("arrows", "streamlines"):
+        target = str(tmp_path / f"{mode}.png")
+        output = _view(str(path), "--flow", mode, "--screenshot", target, cache=cache)
+        assert "(cached)" in output and "(compiled)" not in output
+        assert output.splitlines()[-1] == "loaded []"
 
 
 @pytest.mark.requires_gpu

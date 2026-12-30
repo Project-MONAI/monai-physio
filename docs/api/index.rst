@@ -99,6 +99,8 @@ By Category
    * :mod:`~monai_physio.process_usd_anatomy` - Anatomical structure tools
    * :class:`~monai_physio.ConvertVTKToUSD` - VTK to USD conversion
    * :class:`~monai_physio.ConvertImageToUSD` - 3D and 4D medical images in USD files
+   * :class:`~monai_physio.ConvertFieldsToUSD` - Velocity and displacement fields in
+     USD files
 
 Module Index
 ============

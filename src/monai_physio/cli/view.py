@@ -89,8 +89,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--flow",
         choices=["none", "streamlines", "arrows", "particles"],
-        help="Show the velocity field of the file's tetrahedral meshes this way "
-        "(default: particles)",
+        help="Show the velocity and displacement fields of the file this way; a "
+        "displacement has no particles (default: velocity as particles, "
+        "displacement as arrows)",
     )
     parser.add_argument(
         "--control",
@@ -135,10 +136,9 @@ def _layers(source: ProcessUSDSource, args: argparse.Namespace) -> list[Visualiz
             layer.set_range("manual", *args.range)
     if args.flow is not None:
         flows = [layer for layer in layers if isinstance(layer, VisualizeFlowUSD)]
+        flows = [flow for flow in flows if args.flow in flow.modes]
         if not flows and args.flow != "none":
-            raise ValueError(
-                f"--flow needs a tetrahedral mesh with a velocity; {args.usd} has none"
-            )
+            raise ValueError(f"{args.usd} has no field that is shown as {args.flow}")
         for flow in flows:
             flow.set_mode(args.flow)
     return layers

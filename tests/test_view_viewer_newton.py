@@ -500,6 +500,35 @@ def test_a_layer_with_a_legend_gets_a_scalar_bar() -> None:
         viewer.close()
 
 
+def test_a_flow_and_a_motion_have_a_scalar_bar_each(tmp_path: Path) -> None:
+    """Two flows share one, as the panel shows them over one range at a time."""
+    from monai_physio import ConvertFieldsToUSD
+    from monai_physio.view.process_usd_source import ProcessUSDSource
+    from tests.test_view_visualize_arrays import _Overlay
+
+    grid = pv.ImageData(dimensions=(3, 3, 3), spacing=(10.0, 10.0, 10.0))
+    path = tmp_path / "fields.usd"
+    for name, array, value in (
+        ("flow", "velocity_m_s", 2.0),
+        ("branch", "velocity_m_s", 1.0),
+        ("motion", "displacement_mm", 5.0),
+    ):
+        grid.point_data.clear()
+        grid.point_data[array] = np.tile([value, 0.0, 0.0], (27, 1))
+        ConvertFieldsToUSD(name, [grid]).add_to_usd(path)
+    source = ProcessUSDSource(path)
+    viewer = ViewerNewton(source.layers(), headless=True)
+    try:
+        imgui = _Overlay()
+        viewer._overlays(imgui)
+        titles = [text for text in imgui.texts if "(" in text]
+        assert titles == ["speed (m/s)", "displacement (mm)"]
+        assert imgui.texts[imgui.texts.index("displacement (mm)") + 1] == "5"
+    finally:
+        viewer.close()
+        source.close()
+
+
 def test_the_first_frame_is_cut_through_the_center_of_all_meshes() -> None:
     """The plane is placed from every mesh before any of them is cut."""
 

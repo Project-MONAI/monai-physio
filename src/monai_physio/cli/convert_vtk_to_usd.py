@@ -3,7 +3,8 @@ Command-line interface for VTK to USD conversion workflow.
 
 Converts one or more VTK files to USD with optional splitting by connectivity
 or cell type, and applies a chosen appearance: solid color, anatomic material,
-or colormap from a primvar (with auto or specified intensity range).
+or colormap from a primvar (with auto or specified intensity range). Velocity
+and displacement fields on images and tetrahedra are kept as fields.
 """
 
 import argparse
@@ -45,13 +46,16 @@ Examples:
 
   # Split by cell type (triangle vs quad), solid color
   %(prog)s mesh.vtk -o out.usd --by-cell-type --appearance solid
+
+  # Time series of tetrahedra whose array U is a velocity in cm/s
+  %(prog)s flow_*.vtu -o flow.usd --field U --field-quantity velocity --field-scale 0.01
         """,
     )
 
     parser.add_argument(
         "vtk_files",
         nargs="+",
-        help="One or more VTK files (.vtk, .vtp, .vtu). Multiple files form an "
+        help="One or more VTK files (.vtk, .vtp, .vtu, .vti). Multiple files form an "
         "ordered time series unless --static-merge is set.",
     )
     parser.add_argument(
@@ -96,6 +100,33 @@ Examples:
         action="store_false",
         dest="extract_surface",
         help="Do not extract surface for .vtu files",
+    )
+
+    # Fields
+    parser.add_argument(
+        "--no-fields",
+        action="store_false",
+        dest="export_fields",
+        help="Do not write the velocity or displacement of images and tetrahedra as "
+        "a field, from which a viewer draws arrows, streamlines or particles",
+    )
+    parser.add_argument(
+        "--field",
+        metavar="NAME",
+        help="Point array of vectors to write as a field. If omitted, arrays named "
+        "velocity (m/s) or displacement (mm) are, and those with such a name and a "
+        "unit at its end, such as velocity_mm_s or displacement_m",
+    )
+    parser.add_argument(
+        "--field-quantity",
+        choices=["velocity", "displacement"],
+        help="What the array of --field is",
+    )
+    parser.add_argument(
+        "--field-scale",
+        type=float,
+        metavar="FACTOR_TO_SI",
+        help="What the array of --field is multiplied by to get m/s or m (default: 1)",
     )
 
     # Appearance
@@ -144,6 +175,12 @@ Examples:
     )
 
     args = parser.parse_args()
+    if (args.field is None) != (args.field_quantity is None):
+        parser.error("--field and --field-quantity need each other")
+    if args.field_scale is not None and args.field is None:
+        parser.error("--field-scale needs --field")
+    if args.field is not None and not args.export_fields:
+        parser.error("--field and --no-fields exclude each other")
 
     # Resolve split mode
     if args.no_split:
@@ -218,6 +255,10 @@ Examples:
         workflow.set_frames_per_second(args.frames_per_second)
         workflow.set_extract_surface(args.extract_surface)
         workflow.set_static_merge(args.static_merge)
+        workflow.set_export_fields(args.export_fields)
+        if args.field is not None:
+            factor = 1.0 if args.field_scale is None else args.field_scale
+            workflow.set_field(args.field, args.field_quantity, factor)
         workflow.set_appearance(args.appearance)
         workflow.set_solid_color(solid_color)
         workflow.set_anatomy_type(args.anatomy_type)

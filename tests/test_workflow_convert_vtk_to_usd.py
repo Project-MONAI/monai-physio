@@ -9,9 +9,12 @@ from typing import Any, Optional, cast
 import numpy as np
 import pytest
 import pyvista as pv
+from numpy.typing import NDArray
 from pxr import Usd, UsdGeom, UsdShade
 
 from monai_physio import ProcessUSD, SegmentHeartSimpleware, WorkflowConvertVTKToUSD
+from monai_physio.cli import convert_vtk_to_usd
+from monai_physio.usd_schema import read_attributes
 
 
 def _labeled_sphere(
@@ -413,3 +416,318 @@ class TestSettings:
         )
         assert Path(first["usd_file"]).name == "first.usd"
         assert Path(second["usd_file"]).name == "second.usda"
+
+
+def _box(size: int = 3, /, **arrays: Any) -> pv.ImageData:
+    """A grid of 3 x 3 points, *size* times, 10 mm apart, with arrays at them."""
+    grid = pv.ImageData(dimensions=(3, 3, size), spacing=(10.0, 10.0, 10.0))
+    for name, values in arrays.items():
+        grid.point_data[name] = values
+    return grid
+
+
+def _tetrahedra(**arrays: NDArray[Any]) -> pv.UnstructuredGrid:
+    """The same points as the corners of tetrahedra."""
+    return cast(
+        pv.UnstructuredGrid, _box(**arrays).cast_to_unstructured_grid().triangulate()
+    )
+
+
+def _uniform(*vector: float, count: int = 27) -> NDArray[np.float32]:
+    """One vector at each of the points."""
+    return np.tile(np.array(vector, np.float32), (count, 1))
+
+
+def _convert(
+    workflow: WorkflowConvertVTKToUSD,
+    meshes: list[Any],
+    folder: Path,
+    time_codes: Optional[list[float]] = None,
+) -> Usd.Stage:
+    result = workflow.process(
+        input_meshes=meshes,
+        usd_project_name="scene.usda",
+        output_directory=folder,
+        time_codes=time_codes,
+    )
+    return Usd.Stage.Open(result["usd_file"])
+
+
+def _field(stage: Usd.Stage, name: str, field: str, time: float = 0.0) -> Any:
+    """The vectors of a field, in the axes of the file."""
+    primvars = UsdGeom.PrimvarsAPI(stage.GetPrimAtPath(f"/World/Fields/{name}"))
+    return np.asarray(primvars.GetPrimvar(f"physio:{field}").Get(time))
+
+
+class TestFields:
+    """A velocity or displacement is kept as a field, unless that is turned off."""
+
+    @pytest.mark.parametrize(
+        ("array", "field", "factor"),
+        [
+            ("velocity_m_s", "velocity_m_s", 1.0),
+            ("Velocity (mm/s)", "velocity_m_s", 1e-3),
+            ("velocity", "velocity_m_s", 1.0),
+            ("displacement_m", "displacement_m", 1.0),
+            ("displacement", "displacement_m", 1e-3),
+        ],
+    )
+    def test_the_unit_of_an_image_follows_from_the_name(
+        self, tmp_path: Path, array: str, field: str, factor: float
+    ) -> None:
+        """An image gives the field alone, without the surface of its box."""
+        grid = _box(**{array: _uniform(1.0, 2.0, 3.0)})
+        stage = _convert(WorkflowConvertVTKToUSD(), [grid], tmp_path)
+        np.testing.assert_allclose(
+            _field(stage, "scene", field),
+            factor * np.tile([1.0, 3.0, -2.0], (27, 1)),
+            rtol=1e-6,
+        )
+        prim = stage.GetPrimAtPath("/World/Fields/scene")
+        assert tuple(read_attributes(prim, "PhysioGridAPI")["dimensions"]) == (3, 3, 3)
+        assert not [prim for prim in stage.Traverse() if prim.IsA(UsdGeom.Gprim)]
+
+    def test_tetrahedra_give_their_surface_and_their_field(
+        self, tmp_path: Path
+    ) -> None:
+        """The surface is the one that is written without fields."""
+        frames = [_tetrahedra(velocity_m_s=_uniform(v, 0.0, 0.0)) for v in (1.0, 2.0)]
+        workflow = WorkflowConvertVTKToUSD()
+        workflow.set_frames_per_second(10.0)
+        stage = _convert(workflow, frames, tmp_path / "with", [0.0, 5.0])
+        prim = stage.GetPrimAtPath("/World/Fields/scene")
+        assert prim.IsA(UsdGeom.TetMesh)
+        primvar = UsdGeom.PrimvarsAPI(prim).GetPrimvar("physio:velocity_m_s")
+        assert primvar.GetTimeSamples() == [0.0, 5.0]
+        for time, speed in ((0.0, 1.0), (5.0, 2.0)):
+            np.testing.assert_array_equal(
+                _field(stage, "scene", "velocity_m_s", time), _uniform(speed, 0.0, 0.0)
+            )
+        workflow.set_export_fields(False)
+        plain = _convert(workflow, frames, tmp_path / "without", [0.0, 5.0])
+        assert not plain.GetPrimAtPath("/World/Fields")
+        assert plain.GetTimeCodesPerSecond() == stage.GetTimeCodesPerSecond() == 10.0
+        for one in (stage, plain):
+            assert (one.GetStartTimeCode(), one.GetEndTimeCode()) == (0.0, 5.0)
+
+        def surfaces(stage: Usd.Stage) -> str:
+            project = "/World/scene"
+            layer = stage.GetRootLayer()
+            assert layer.GetPrimAtPath(project).nameChildren
+            return str(layer.GetPrimAtPath(project).GetAsText())
+
+        assert surfaces(stage) == surfaces(plain)
+
+    def test_an_image_without_fields_is_converted_as_its_box(
+        self, tmp_path: Path
+    ) -> None:
+        workflow = WorkflowConvertVTKToUSD()
+        workflow.set_export_fields(False)
+        grid = _box(velocity_m_s=_uniform(1.0, 0.0, 0.0))
+        stage = _convert(workflow, [grid], tmp_path)
+        assert not stage.GetPrimAtPath("/World/Fields")
+        assert [prim for prim in stage.Traverse() if prim.IsA(UsdGeom.Mesh)]
+
+    def test_a_surface_with_a_velocity_has_no_field(self, tmp_path: Path) -> None:
+        sphere = pv.Sphere()
+        sphere.point_data["velocity_m_s"] = np.ones((sphere.n_points, 3), np.float32)
+        stage = _convert(WorkflowConvertVTKToUSD(), [sphere], tmp_path)
+        assert not stage.GetPrimAtPath("/World/Fields")
+
+    def test_an_array_of_any_name_can_be_the_field(self, tmp_path: Path) -> None:
+        workflow = WorkflowConvertVTKToUSD()
+        workflow.set_field("U", "velocity", 0.01)
+        frames = [_box(U=_uniform(0.0, 0.0, v)) for v in (100.0, 300.0)]
+        stage = _convert(workflow, frames, tmp_path, [0.0, 1.0])
+        np.testing.assert_allclose(
+            _field(stage, "scene", "velocity_m_s", 1.0), _uniform(0.0, 3.0, 0.0)
+        )
+        with pytest.raises(ValueError, match="No image or mesh of tetrahedra has"):
+            _convert(workflow, [_box(V=_uniform(1.0, 0.0, 0.0))], tmp_path)
+        with pytest.raises(ValueError, match="quantity"):
+            workflow.set_field("U", "pressure")
+        with pytest.raises(ValueError, match="factor"):
+            workflow.set_field("U", "velocity", 0.0)
+
+    def test_each_object_of_a_static_merge_has_its_own_field(
+        self, tmp_path: Path
+    ) -> None:
+        workflow = WorkflowConvertVTKToUSD()
+        workflow.set_static_merge(True)
+        meshes = [
+            _box(displacement_mm=_uniform(5.0, 0.0, 0.0)),
+            pv.Sphere(),
+            _tetrahedra(velocity_m_s=_uniform(0.0, 0.0, 1.0)),
+        ]
+        for mesh, name in zip(meshes, ("flow", "wall", "lumen")):
+            mesh.field_data["SegmentationLabelNames"] = np.array([name])
+        stage = _convert(workflow, meshes, tmp_path)
+        fields = stage.GetPrimAtPath("/World/Fields").GetChildren()
+        assert [prim.GetName() for prim in fields] == ["flow", "lumen"]
+        np.testing.assert_allclose(
+            _field(stage, "flow", "displacement_m"), _uniform(0.005, 0.0, 0.0)
+        )
+        np.testing.assert_allclose(
+            _field(stage, "lumen", "velocity_m_s"), _uniform(0.0, 1.0, 0.0)
+        )
+        surfaces = {
+            prim.GetName().removesuffix("_object1")
+            for prim in stage.Traverse()
+            if prim.IsA(UsdGeom.Mesh)
+        }
+        assert surfaces == {"wall", "lumen"}
+
+    def test_a_series_of_images_has_the_clock_of_the_workflow(
+        self, tmp_path: Path
+    ) -> None:
+        """No surface is converted that would set it."""
+        frames = [_box(velocity_m_s=_uniform(v, 0.0, 0.0)) for v in (1.0, 2.0, 3.0)]
+        stage = _convert(WorkflowConvertVTKToUSD(), frames, tmp_path)
+        assert stage.GetTimeCodesPerSecond() == 60.0
+        assert (stage.GetStartTimeCode(), stage.GetEndTimeCode()) == (0.0, 2.0)
+        prim = stage.GetPrimAtPath("/World/Fields/scene")
+        primvar = UsdGeom.PrimvarsAPI(prim).GetPrimvar("physio:velocity_m_s")
+        assert primvar.GetTimeSamples() == [0.0, 1.0, 2.0]
+
+    @pytest.mark.parametrize(
+        ("case", "reason"),
+        [
+            ("missing", "in every frame"),
+            ("one slice", "two points or more"),
+            ("sizes", "differ in size"),
+            ("kinds", "mix grids and tetrahedra"),
+            ("quantities", "in every frame"),
+            ("times", "different times"),
+            ("gap", "not finite"),
+            ("zero", "zero everywhere"),
+        ],
+    )
+    def test_what_cannot_be_a_field_is_converted_as_without_fields(
+        self,
+        case: str,
+        reason: str,
+        tmp_path: Path,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """A warning says why there is no field."""
+        velocity = _uniform(1.0, 0.0, 0.0)
+        gap = velocity.copy()
+        gap[3] = np.nan
+        box = _box(velocity_m_s=velocity)
+        frames: list[Any] = {
+            "missing": [_tetrahedra(velocity_m_s=velocity), _tetrahedra()],
+            "one slice": [_box(1, velocity_m_s=velocity[:9])],
+            "sizes": [box, _box(2, velocity_m_s=velocity[:18])],
+            "kinds": [box, _tetrahedra(velocity_m_s=velocity)],
+            "quantities": [box, _box(displacement_mm=velocity)],
+            "times": [box, box.copy()],
+            "gap": [_box(velocity_m_s=gap)],
+            "zero": [_box(velocity_m_s=0.0 * velocity)],
+        }[case]
+        times = [1.0, 1.0] if case == "times" else None
+        written = []
+        for export_fields in (True, False):
+            workflow = WorkflowConvertVTKToUSD()
+            workflow.set_export_fields(export_fields)
+            workflow.logger.addHandler(caplog.handler)
+            try:
+                stage = _convert(workflow, frames, tmp_path / str(export_fields), times)
+            finally:
+                workflow.logger.removeHandler(caplog.handler)
+            written.append(stage.GetRootLayer().ExportToString())
+        assert written[0] == written[1]
+        (line, *_) = [x for x in caplog.messages if "Writing no field" in x]
+        assert reason in line
+
+    def test_a_chosen_field_that_cannot_be_written_is_an_error(
+        self, tmp_path: Path
+    ) -> None:
+        """It is found before the file of that name is replaced."""
+        workflow = WorkflowConvertVTKToUSD()
+        _convert(workflow, [_box(U=_uniform(1.0, 0.0, 0.0))], tmp_path)
+        before = (tmp_path / "scene.usda").read_bytes()
+        workflow.set_field("U", "velocity")
+        for values, reason in (
+            (_uniform(np.nan, 0.0, 0.0), "not finite"),
+            (np.ones(27, np.float32), "has the vectors U"),
+        ):
+            with pytest.raises(ValueError, match=reason):
+                _convert(workflow, [_box(U=values)], tmp_path)
+        assert (tmp_path / "scene.usda").read_bytes() == before
+
+    def test_a_project_with_fields_cannot_take_their_place(
+        self, tmp_path: Path
+    ) -> None:
+        """A field would replace the surface of the same name."""
+        workflow = WorkflowConvertVTKToUSD()
+        workflow.set_static_merge(True)
+        workflow.set_separate_by_connectivity(False)
+        mesh = _tetrahedra(velocity_m_s=_uniform(1.0, 0.0, 0.0))
+        with pytest.raises(ValueError, match="cannot be called Fields"):
+            workflow.process([mesh], "Fields.usd", tmp_path)
+        assert not list(tmp_path.iterdir())
+        for static_merge, export_fields in ((True, False), (False, True)):
+            workflow.set_static_merge(static_merge)
+            workflow.set_export_fields(export_fields)
+            folder = tmp_path / str(static_merge)
+            path = workflow.process([mesh], "Fields.usd", folder)["usd_file"]
+            stage = Usd.Stage.Open(path)
+            kinds = [prim.GetTypeName() for prim in stage.Traverse()]
+            assert kinds.count("Mesh") == 1
+            assert kinds.count("TetMesh") == int(export_fields)
+
+    def test_the_objects_of_a_static_merge_keep_their_names(
+        self, tmp_path: Path
+    ) -> None:
+        """The place of an object in the input names it if nothing else does."""
+        workflow = WorkflowConvertVTKToUSD()
+        workflow.set_static_merge(True)
+        workflow.set_separate_by_connectivity(False)
+        flow = _box(velocity_m_s=_uniform(1.0, 0.0, 0.0))
+
+        def names(meshes: list[Any], given: Optional[list[str]] = None) -> list[str]:
+            result = workflow.process(
+                meshes, "Chest-CT_pred.usda", tmp_path, object_names=given
+            )
+            stage = Usd.Stage.Open(result["usd_file"])
+            fields = stage.GetPrimAtPath("/World/Fields")
+            found = [*fields.GetChildren()] if fields else []
+            found += [prim for prim in stage.Traverse() if prim.IsA(UsdGeom.Mesh)]
+            return [prim.GetName() for prim in found]
+
+        spheres = [pv.Sphere(), pv.Sphere(center=(9.0, 0.0, 0.0))]
+        assert names(spheres) == ["Chest_CT_pred_0", "Chest_CT_pred_1"]
+        assert names([flow, *spheres]) == [f"Chest_CT_pred_{i}" for i in range(3)]
+        assert names([flow, pv.Sphere()], ["a", "b"]) == ["a", "b"]
+        with pytest.raises(ValueError, match="object_names length"):
+            names([flow, pv.Sphere()], ["a"])
+        with pytest.raises(ValueError, match="Several fields would be named a"):
+            names([flow, flow.copy()], ["a", "a_"])
+
+    def test_the_command_line_offers_the_choices(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        source = tmp_path / "box.vtu"
+        _tetrahedra(U=_uniform(100.0, 0.0, 0.0)).save(source)
+
+        def run(*options: str) -> Usd.Stage:
+            output = tmp_path / f"out{len(options)}.usd"
+            arguments = [str(source), "-o", str(output), *options]
+            monkeypatch.setattr("sys.argv", ["convert", *arguments])
+            assert convert_vtk_to_usd.main() == 0
+            return Usd.Stage.Open(str(output))
+
+        assert not run().GetPrimAtPath("/World/Fields")
+        chosen = ["--field", "U", "--field-quantity", "velocity"]
+        stage = run(*chosen, "--field-scale", "0.01")
+        np.testing.assert_allclose(
+            _field(stage, "out6", "velocity_m_s"), _uniform(1.0, 0.0, 0.0)
+        )
+        assert not run("--no-fields").GetPrimAtPath("/World/Fields")
+        for wrong in (
+            ["--field", "U"],
+            ["--field-scale", "0.01"],
+            [*chosen, "--no-fields"],
+        ):
+            with pytest.raises(SystemExit):
+                run(*wrong)
