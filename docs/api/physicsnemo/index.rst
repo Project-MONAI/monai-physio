@@ -41,9 +41,8 @@ network.
        Tutorial 18 does it
 
 PhysicsNeMo and PyTorch Geometric are base dependencies of monai-physio; it
-requires Python >= 3.11. The MeshGraphNet classes also need
-``torch-scatter`` built for your PyTorch, which you install yourself (see
-:doc:`/installation`). The imports
+requires Python >= 3.11. The MeshGraphNet classes need no ``torch-scatter``:
+monai-physio supplies a pure-PyTorch scatter (see :doc:`/installation`). The imports
 still happen lazily inside the methods that need them, so ``import
 monai_physio`` stays lightweight.
 
