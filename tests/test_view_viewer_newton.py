@@ -750,9 +750,14 @@ def test_texture_coordinates_are_given_up_when_layers_are_retired() -> None:
         viewer.close()
 
 
-def _write_triangle(path: Path, left: float, frames: tuple[bool, ...]) -> None:
-    """Write a red triangle ``/wall``, which has points in some frames only."""
-    from pxr import Usd, UsdGeom
+def _write_triangle(
+    path: Path, left: float, frames: tuple[bool, ...], speed: bool = False
+) -> None:
+    """Write a red triangle ``/wall``, which has points in some frames only.
+
+    With ``speed``, it has per-vertex values ``physio:speed_m_s`` in every frame.
+    """
+    from pxr import Sdf, Usd, UsdGeom
 
     stage = Usd.Stage.CreateNew(str(path))
     stage.SetTimeCodesPerSecond(1.0)
@@ -766,6 +771,12 @@ def _write_triangle(path: Path, left: float, frames: tuple[bool, ...]) -> None:
     corners = [(left, 0, -0.5), (left + 1, 0, -0.5), (left + 0.5, 0, 0.5)]
     for frame, shown in enumerate(frames):
         mesh.GetPointsAttr().Set(corners if shown else [], frame)
+    if speed:
+        values = UsdGeom.PrimvarsAPI(mesh).CreatePrimvar(
+            "physio:speed_m_s", Sdf.ValueTypeNames.FloatArray, UsdGeom.Tokens.vertex
+        )
+        for frame in range(len(frames)):
+            values.Set([0.0, 0.5, 1.0], frame)
     stage.GetRootLayer().Save()
 
 
@@ -825,6 +836,36 @@ def test_a_file_that_starts_empty_appears_when_it_has_points(
         viewer.run(frames=10)
         shown = sorted(_reds(viewer))
         assert shown[1] > 100 and (shown[0] < 10 if cut else shown[0] > 100)
+    finally:
+        viewer.close()
+
+
+@pytest.mark.parametrize("renderer", _RENDERERS)
+def test_a_mesh_with_values_and_no_points_is_cut_without_error(
+    tmp_path: Path, renderer: str
+) -> None:
+    """A mesh may lose its points in a frame but keep its per-point values."""
+    from monai_physio.view.visualize_usd import VisualizeUSD
+
+    _write_triangle(tmp_path / "gone.usda", -0.5, (True, False, False), speed=True)
+    layer = VisualizeUSD(tmp_path / "gone.usda")
+    layer.set_field("speed_m_s")
+    layer.set_colormap("Reds")
+    viewer = ViewerNewton(
+        [layer], renderer=renderer, headless=True, width=320, height=240
+    )
+    try:
+        viewer.cutting_plane.enabled = True
+        viewer.cutting_plane.opacity = 0.0
+        viewer.run(frames=10)
+        assert sorted(_reds(viewer))[1] > 100
+        viewer.set_time(1.0)
+        viewer.run(frames=10)
+        assert _reds(viewer) == (0, 0)
+        # The buffers that the cut kept are used again.
+        viewer.set_time(0.0)
+        viewer.run(frames=10)
+        assert sorted(_reds(viewer))[1] > 100
     finally:
         viewer.close()
 
