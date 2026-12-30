@@ -9,6 +9,7 @@ import itk
 import numpy as np
 import pytest
 import pyvista as pv
+from numpy.typing import NDArray
 from PIL import Image
 from pxr import Usd
 
@@ -16,6 +17,7 @@ from monai_physio import ConvertFieldsToUSD, ConvertImageToUSD
 from monai_physio.aorta import AortaFlowParameters, AortaVisualizeFlowNS
 from monai_physio.usd_schema import write_attributes
 from monai_physio.view import RecordUSD, VisualizeFlowUSD, VisualizeImageUSD
+from monai_physio.view.overlay import FrameOverlay
 from monai_physio.view.visualize_usd import VisualizeUSD
 
 pytest.importorskip("newton")
@@ -212,7 +214,7 @@ def test_the_flow_starts_with_the_colormap_of_the_file(
 
 
 def test_a_motion_field_is_not_taken_for_the_flow(
-    flow_file: Path, tmp_path: Path
+    flow_file: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """It is shown at first; pictures of the flow or of a cut leave it out."""
     path = tmp_path / "motion.usd"
@@ -232,6 +234,19 @@ def test_a_motion_field_is_not_taken_for_the_flow(
         record.show_cut("velocity_m_s")
         record.viewer.frame()
         assert flow.cut_drawn and motion.mode == "none"
+        # The scalar bar is that of the cut, whatever the order of the fields.
+        record.viewer.layers.reverse()
+        motion.set_mode("arrows")
+        titles = []
+
+        class _Overlay(FrameOverlay):
+            def compose(self, *args: Any, **kwargs: Any) -> NDArray[np.uint8]:
+                titles.append(kwargs["title"])
+                return super().compose(*args, **kwargs)
+
+        monkeypatch.setattr("monai_physio.view.record_usd.FrameOverlay", _Overlay)
+        record.screenshot(tmp_path / "cut.png")
+        assert titles == ["Speed (m/s)"]
     alone = ConvertFieldsToUSD("motion", [grid]).add_to_usd(tmp_path / "alone.usd")
     with RecordUSD(alone, size=(200, 150)) as record:
         picture = record.screenshot(tmp_path / "alone.png")

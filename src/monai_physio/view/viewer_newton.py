@@ -1049,7 +1049,7 @@ class ViewerNewton(ViewerBase):
                 # A file of fields only has no meshes.
                 for flow in flows:
                     box = np.array(flow.bounds(), dtype=np.float32)
-                    plane.observe(flow.name, wp.array(box, dtype=wp.vec3))
+                    plane.observe(flow.drawing_name, wp.array(box, dtype=wp.vec3))
         for flow in flows:
             flow.set_seed_plane(plane.origin, plane.normal)
             flow.cut_look = self._surface_look(flow.path, flow.cut_face)

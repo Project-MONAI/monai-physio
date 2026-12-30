@@ -529,6 +529,30 @@ def test_a_flow_and_a_motion_have_a_scalar_bar_each(tmp_path: Path) -> None:
         source.close()
 
 
+def test_the_plane_goes_through_the_center_of_the_fields_of_two_files(
+    tmp_path: Path,
+) -> None:
+    """Files of fields only, in which the fields have the same path."""
+    from monai_physio import ConvertFieldsToUSD
+    from monai_physio.view import VisualizeFlowUSD
+
+    layers: list[VisualizeBase] = []
+    for index in range(2):
+        grid = pv.ImageData(dimensions=(3, 3, 3), spacing=(10.0, 10.0, 10.0))
+        grid.origin = (100.0 * index, 0.0, 0.0)
+        grid.point_data["velocity_m_s"] = np.tile([1.0, 0.0, 0.0], (27, 1))
+        path = tmp_path / f"{index}.usd"
+        ConvertFieldsToUSD("flow", [grid]).add_to_usd(path)
+        layers.append(VisualizeFlowUSD(path))
+    viewer = ViewerNewton(layers, headless=True, width=64, height=64)
+    try:
+        viewer.cutting_plane.enabled = True
+        viewer.frame()
+        assert viewer.cutting_plane.center[0] == pytest.approx(0.06)
+    finally:
+        viewer.close()
+
+
 def test_the_first_frame_is_cut_through_the_center_of_all_meshes() -> None:
     """The plane is placed from every mesh before any of them is cut."""
 

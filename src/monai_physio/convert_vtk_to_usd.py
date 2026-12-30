@@ -49,6 +49,15 @@ from .vtk_to_usd import (  # noqa: F401
 )
 
 
+def valid_prim_name(name: str) -> str:
+    """Return the name that a prim gets: *name* itself if USD allows it.
+
+    :func:`sanitize_primvar_name` also merges and strips underscores, so it changes
+    only names that are not valid as they are.
+    """
+    return name if Sdf.Path.IsValidIdentifier(name) else sanitize_primvar_name(name)
+
+
 class ConvertVTKToUSD(MONAIPhysioBase):
     """
     Advanced VTK to USD converter with colormap and anatomical labeling support.
@@ -158,13 +167,7 @@ class ConvertVTKToUSD(MONAIPhysioBase):
         # data_basename becomes a USD prim path component (root_path and, per
         # part/label, its descendants), so it must be a valid USD identifier -
         # e.g. not start with a digit, as case names like "100_HM10395" do.
-        # sanitize_primvar_name collapses/strips underscores, so only run it
-        # when the name isn't already a valid identifier as-is.
-        self.data_basename = (
-            stripped_basename
-            if Sdf.Path.IsValidIdentifier(stripped_basename)
-            else sanitize_primvar_name(stripped_basename)
-        )
+        self.data_basename = valid_prim_name(stripped_basename)
         if not self.data_basename:
             raise ValueError(
                 f"data_basename {data_basename!r} sanitizes to an empty USD identifier."

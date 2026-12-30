@@ -701,8 +701,30 @@ class TestFields:
         assert names([flow, pv.Sphere()], ["a", "b"]) == ["a", "b"]
         with pytest.raises(ValueError, match="object_names length"):
             names([flow, pv.Sphere()], ["a"])
-        with pytest.raises(ValueError, match="Several fields would be named a"):
-            names([flow, flow.copy()], ["a", "a_"])
+        # Names that USD allows stay as they are.
+        assert names([flow, flow.copy()], ["a", "a_"]) == ["a", "a_"]
+        with pytest.raises(ValueError, match="Several fields would be named a_b"):
+            names([flow, flow.copy()], ["a-b", "a_b"])
+
+    def test_a_field_does_not_rename_the_surfaces(self, tmp_path: Path) -> None:
+        workflow = WorkflowConvertVTKToUSD()
+        workflow.set_static_merge(True)
+        workflow.set_separate_by_connectivity(False)
+        meshes = [_box(velocity_m_s=_uniform(1.0, 0.0, 0.0)), pv.Sphere()]
+        for export in (True, False):
+            workflow.set_export_fields(export)
+            result = workflow.process(meshes, "Heart__CT", tmp_path / str(export))
+            stage = Usd.Stage.Open(result["usd_file"])
+            assert stage.GetPrimAtPath("/World/Heart__CT/Heart__CT_1")
+
+    def test_times_that_decrease_are_refused(self, tmp_path: Path) -> None:
+        """Also if no frame has a surface."""
+        flow = _box(velocity_m_s=_uniform(1.0, 0.0, 0.0))
+        with pytest.raises(ValueError, match="non-decreasing order"):
+            WorkflowConvertVTKToUSD().process(
+                [flow, flow.copy()], "flow", tmp_path, time_codes=[1.0, 0.0]
+            )
+        assert not list(tmp_path.iterdir())
 
     def test_the_command_line_offers_the_choices(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

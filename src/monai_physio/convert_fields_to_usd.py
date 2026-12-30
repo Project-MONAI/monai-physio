@@ -345,7 +345,8 @@ class ConvertFieldsToUSD(ConvertToUSDBase):
         Raises:
             TypeError: If a frame is another kind of mesh.
             ValueError: If no field is in all frames, the frames do not fit together
-                or a value is not finite, or if a field on a grid is zero everywhere.
+                or a value is not finite, if a field on a grid is zero everywhere, or
+                if a displacement is to be shown as particles.
         """
         self._moves = self._recut = False
         first: Optional[_Frame] = None
@@ -407,9 +408,15 @@ class ConvertFieldsToUSD(ConvertToUSDBase):
                             f"The {quantity} of {self.name} is zero everywhere"
                         )
                     del self._sources[quantity]
+        if self.mode is not None and self.mode not in self._modes():
+            raise ValueError(f"{self.name} cannot be shown as {self.mode}")
         taken = [name for name, _ in self._sources.values()]
         self._left = {name: n for name, n in seen.items() if name not in taken}
         self._rest_mm = rest if follows else None
+
+    def _modes(self) -> tuple[str, ...]:
+        """The ways to show the checked frames; the last one is the default."""
+        return FLOW_MODES["velocity" if "velocity" in self._sources else "displacement"]
 
     def _write(self, stage: Usd.Stage) -> Usd.Prim:
         """Write the checked frames."""
@@ -444,14 +451,11 @@ class ConvertFieldsToUSD(ConvertToUSDBase):
             mesh.GetPointsAttr().Set(rest)
             mesh.GetExtentAttr().Set(UsdGeom.PointBased.ComputeExtent(rest))
         describe_fields(prim, *(self.QUANTITIES[name].field for name in self._sources))
-        modes = FLOW_MODES[
-            "velocity" if "velocity" in self._sources else "displacement"
-        ]
         write_attributes(
             prim,
             "PhysioFlowDisplayAPI",
             {
-                "mode": self.mode if self.mode in modes else modes[-1],
+                "mode": self.mode or self._modes()[-1],
                 "seeding": "whole lumen",
             },
         )

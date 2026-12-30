@@ -12,7 +12,7 @@ import logging
 import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from itertools import compress
+from itertools import compress, pairwise
 from pathlib import Path
 from typing import Any, Literal, Optional, Union
 
@@ -21,7 +21,7 @@ import pyvista as pv
 import vtk
 
 from .convert_fields_to_usd import ConvertFieldsToUSD
-from .convert_vtk_to_usd import ConvertVTKToUSD, sanitize_primvar_name
+from .convert_vtk_to_usd import ConvertVTKToUSD, valid_prim_name
 from .monai_physio_base import MONAIPhysioBase
 from .process_usd import ProcessUSD
 from .process_usd_anatomy import ProcessUSDAnatomy
@@ -419,7 +419,7 @@ class WorkflowConvertVTKToUSD(MONAIPhysioBase):
         """The name of each mesh of a static merge, as its prims get it."""
         if self.object_names is not None:
             return self.object_names
-        project = sanitize_primvar_name(self.usd_project_name)
+        project = valid_prim_name(self.usd_project_name)
         return [
             name or f"{project}_{index}"
             for index, (name, _) in enumerate(self._read_object_annotations())
@@ -505,8 +505,8 @@ class WorkflowConvertVTKToUSD(MONAIPhysioBase):
         Raises:
             ValueError: If input_meshes is empty, if splitting by connectivity
                 and by cell type are both set, if the array of :meth:`set_field`
-                cannot be written as a field, or if a static merge with fields is
-                called ``Fields``.
+                cannot be written as a field, if a static merge with fields is
+                called ``Fields``, or if the time codes decrease.
         """
         if self.separate_by_connectivity and self.separate_by_cell_type:
             raise ValueError(
@@ -536,6 +536,8 @@ class WorkflowConvertVTKToUSD(MONAIPhysioBase):
             time_codes = [float(i) for i in range(n_frames)]
         else:
             time_codes = self.time_codes
+            if any(later < earlier for earlier, later in pairwise(time_codes)):
+                raise ValueError("time_codes must be in non-decreasing order")
 
         self.output_directory.mkdir(parents=True, exist_ok=True)
         output_usd = (
@@ -559,7 +561,7 @@ class WorkflowConvertVTKToUSD(MONAIPhysioBase):
         if (
             self.static_merge
             and any(fields)
-            and sanitize_primvar_name(self.usd_project_name) == taken
+            and valid_prim_name(self.usd_project_name) == taken
         ):
             raise ValueError(
                 f"A static merge with fields cannot be called {taken}: they are "

@@ -17,7 +17,7 @@ import numpy as np
 from numpy.typing import NDArray
 from pxr import Sdf, Usd, UsdGeom
 
-from .convert_vtk_to_usd import sanitize_primvar_name
+from .convert_vtk_to_usd import valid_prim_name
 from .monai_physio_base import MONAIPhysioBase
 from .usd_schema import SCHEMA_VERSION, read_attributes, write_attributes
 
@@ -43,7 +43,7 @@ class ConvertToUSDBase(MONAIPhysioBase):
             log_level: Logging level.
         """
         super().__init__(class_name=self.__class__.__name__, log_level=log_level)
-        self.name = sanitize_primvar_name(name)
+        self.name = valid_prim_name(name)
 
     def check(self) -> None:
         """Raise an error if the inputs cannot be written, before anything is."""

@@ -265,7 +265,7 @@ class RecordUSD(MONAIPhysioBase):
                 "label_format": label_format,
             }
         elif flows:
-            label, colormap, limits = flows[0].legend()
+            label, colormap, limits = (cut or flows[0]).legend()
             bar = {
                 "title": label.capitalize(),
                 "colormap": colormap,
