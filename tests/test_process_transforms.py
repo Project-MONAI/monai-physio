@@ -762,9 +762,9 @@ def _linear_displacement(points: Any) -> Any:
         ("another spacing", (0.0, 0.0, 0.0), 0.5, np.eye(3)),
         (
             "another direction",
-            (11.0, 0.0, 0.0),
+            (0.0, 0.0, 0.0),
             1.0,
-            [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]],
+            [[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
         ),
     ],
 )
@@ -815,6 +815,18 @@ def test_displacement_field_transform_is_returned_on_the_reference_grid(
         atol=1e-4,
         err_msg=f"Field with {description} was not resampled onto the reference grid",
     )
+
+
+def test_images_with_another_region_start_are_not_on_the_same_grid() -> None:
+    """Equal size, origin, spacing and direction do not make grids equal."""
+    first = _geometry_image(12, (0.0, 0.0, 0.0), 1.0, np.eye(3))
+    shifted = _geometry_image(12, (0.0, 0.0, 0.0), 1.0, np.eye(3))
+    region = shifted.GetLargestPossibleRegion()
+    region.SetIndex([3, 0, 0])
+    shifted.SetRegions(region)
+
+    assert ProcessTransforms._is_on_grid(first, first)
+    assert not ProcessTransforms._is_on_grid(first, shifted)
 
 
 @pytest.mark.slow

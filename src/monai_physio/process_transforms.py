@@ -189,14 +189,21 @@ class ProcessTransforms(MONAIPhysioBase):
 
     @staticmethod
     def _is_on_grid(image: itk.Image, reference_image: itk.Image) -> bool:
-        """Return True if both images share size, origin, spacing and direction."""
+        """Return True if both images share region, origin, spacing and direction."""
         return (
-            tuple(itk.size(image)) == tuple(itk.size(reference_image))
-            and np.allclose(image.GetOrigin(), reference_image.GetOrigin(), atol=1e-6)
-            and np.allclose(image.GetSpacing(), reference_image.GetSpacing())
+            image.GetLargestPossibleRegion()
+            == reference_image.GetLargestPossibleRegion()
+            and np.allclose(
+                image.GetOrigin(), reference_image.GetOrigin(), rtol=0, atol=1e-6
+            )
+            and np.allclose(
+                image.GetSpacing(), reference_image.GetSpacing(), rtol=0, atol=1e-6
+            )
             and np.allclose(
                 itk.array_from_matrix(image.GetDirection()),
                 itk.array_from_matrix(reference_image.GetDirection()),
+                rtol=0,
+                atol=1e-6,
             )
         )
 
