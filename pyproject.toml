@@ -194,7 +194,7 @@ dev = [
   "myst-parser>=5.2.0",
   # 0.22 is the newest release that sphinx-tabs 3.5 was tested with.
   "docutils<0.23",
-  "linkify-it-py>=2.2.0",
+  "linkify-it-py>=2.2.0,<3",
   "uc-micro-py>=2.0.0",
   "markdown-it-py>=4.4.0",
   # Bundled ffmpeg binary used by utils/mp4_to_gif.py
