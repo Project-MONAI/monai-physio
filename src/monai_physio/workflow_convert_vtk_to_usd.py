@@ -399,9 +399,10 @@ class WorkflowConvertVTKToUSD(MONAIPhysioBase):
         """
         array = None if self.field is None else self.field[0]
         given = [mesh for mesh in map(self._as_pyvista, meshes) if mesh is not None]
-        if not any(ConvertFieldsToUSD.has_field(mesh, array) for mesh in given):
+        able = [mesh for mesh in given if ConvertFieldsToUSD.can_hold_field(mesh)]
+        chosen = array is not None and any(array in mesh.point_data for mesh in able)
+        if not chosen and not any(map(ConvertFieldsToUSD.has_field, able)):
             return None
-        chosen = array is not None and any(array in mesh.point_data for mesh in given)
         try:
             field = ConvertFieldsToUSD(name, meshes, times_s, log_level=self.log_level)
             if chosen and self.field is not None:

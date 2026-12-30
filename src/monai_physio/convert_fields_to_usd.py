@@ -176,6 +176,11 @@ class ConvertFieldsToUSD(ConvertToUSDBase):
         self.mode = mode
 
     @classmethod
+    def can_hold_field(cls, mesh: Any) -> bool:
+        """Whether a PyVista mesh is of a kind that can be written: grid or tetrahedra."""
+        return isinstance(mesh, pv.ImageData) or cls._is_tetrahedra(mesh)
+
+    @classmethod
     def has_field(
         cls, mesh: Union[pv.DataSet, vtk.vtkDataSet], array: Optional[str] = None
     ) -> bool:
@@ -186,7 +191,7 @@ class ConvertFieldsToUSD(ConvertToUSDBase):
             array: Name of an array of vectors that counts as one.
         """
         mesh = mesh if isinstance(mesh, pv.DataSet) else pv.wrap(mesh)
-        if not isinstance(mesh, pv.ImageData) and not cls._is_tetrahedra(mesh):
+        if not cls.can_hold_field(mesh):
             return False
         components = {
             name: cls._components(np.asarray(mesh.point_data[name]))

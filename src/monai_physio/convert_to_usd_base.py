@@ -41,9 +41,14 @@ class ConvertToUSDBase(MONAIPhysioBase):
         Args:
             name: Name in the scene.
             log_level: Logging level.
+
+        Raises:
+            ValueError: If the name has no character that USD allows.
         """
         super().__init__(class_name=self.__class__.__name__, log_level=log_level)
         self.name = valid_prim_name(name)
+        if not self.name:
+            raise ValueError(f"{name!r} has no character that a USD name can have")
 
     def check(self) -> None:
         """Raise an error if the inputs cannot be written, before anything is."""

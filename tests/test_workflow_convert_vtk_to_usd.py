@@ -717,6 +717,26 @@ class TestFields:
             stage = Usd.Stage.Open(result["usd_file"])
             assert stage.GetPrimAtPath("/World/Heart__CT/Heart__CT_1")
 
+    def test_a_merge_with_a_bad_name_or_array_keeps_the_old_file(
+        self, tmp_path: Path
+    ) -> None:
+        """The first object is right in both cases."""
+        old = tmp_path / "scene.usd"
+        old.write_text("old")
+        workflow = WorkflowConvertVTKToUSD()
+        workflow.set_static_merge(True)
+        workflow.set_field("U", "velocity")
+        vectors = _box(U=_uniform(1.0, 0.0, 0.0))
+        scalars = _box(U=_uniform(1.0, 0.0, 0.0))
+        scalars.point_data["U"] = np.ones(scalars.n_points)
+        with pytest.raises(ValueError, match="U"):
+            workflow.process([vectors, scalars], "scene", tmp_path)
+        with pytest.raises(ValueError, match="'!!!' has no character"):
+            workflow.process(
+                [vectors, vectors.copy()], "scene", tmp_path, object_names=["a", "!!!"]
+            )
+        assert old.read_text() == "old"
+
     def test_times_that_decrease_are_refused(self, tmp_path: Path) -> None:
         """Also if no frame has a surface."""
         flow = _box(velocity_m_s=_uniform(1.0, 0.0, 0.0))

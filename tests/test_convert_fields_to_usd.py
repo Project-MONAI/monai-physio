@@ -332,6 +332,8 @@ def test_what_cannot_be_a_field_is_refused_before_writing(tmp_path: Path) -> Non
         convert.set_field("velocity", 0.0)
     with pytest.raises(ValueError, match="mode must be"):
         convert.set_display("smoke")
+    with pytest.raises(ValueError, match="'!!!' has no character"):
+        ConvertFieldsToUSD("!!!", [grid])
     motion = ConvertFieldsToUSD("motion", [_grid("displacement_mm")])
     motion.set_display("particles")
     with pytest.raises(ValueError, match="motion cannot be shown as particles"):
