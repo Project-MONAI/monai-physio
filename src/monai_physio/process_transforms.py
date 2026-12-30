@@ -189,10 +189,9 @@ class ProcessTransforms(MONAIPhysioBase):
 
     @staticmethod
     def _is_on_grid(image: itk.Image, reference_image: itk.Image) -> bool:
-        """Return True if both images share region, origin, spacing and direction."""
+        """Return True if the image buffer covers exactly the reference grid."""
         return (
-            image.GetLargestPossibleRegion()
-            == reference_image.GetLargestPossibleRegion()
+            image.GetBufferedRegion() == reference_image.GetLargestPossibleRegion()
             and np.allclose(
                 image.GetOrigin(), reference_image.GetOrigin(), rtol=0, atol=1e-6
             )

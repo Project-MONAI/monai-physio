@@ -829,6 +829,18 @@ def test_images_with_another_region_start_are_not_on_the_same_grid() -> None:
     assert not ProcessTransforms._is_on_grid(first, shifted)
 
 
+def test_a_partly_buffered_image_does_not_cover_the_reference_grid() -> None:
+    """Only the buffered voxels can be reused, so all of them must be present."""
+    reference = _geometry_image(12, (0.0, 0.0, 0.0), 1.0, np.eye(3))
+    partial = _geometry_image(12, (0.0, 0.0, 0.0), 1.0, np.eye(3))
+    region = itk.ImageRegion[3]()
+    region.SetSize([12, 12, 6])
+    partial.SetBufferedRegion(region)
+    partial.Allocate()
+
+    assert not ProcessTransforms._is_on_grid(partial, reference)
+
+
 @pytest.mark.slow
 class TestProcessTransforms:
     """Test suite for ProcessTransforms functionality."""
