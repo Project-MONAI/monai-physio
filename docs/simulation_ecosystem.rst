@@ -5,18 +5,17 @@ Simulation Ecosystem and Open Data
 =============================================
 
 MONAI Physio is meant to be a common platform for personalized physiological
-simulation, not a single simulator. Physiology is simulated, imaged and learned
-with many complementary methods, built by different communities, and no one of
-them covers every organ, scale or question. MONAI Physio welcomes
+simulation. Physiology is simulated, imaged and learned
+with many complementary methods,
+built by different communities, that together cover many organs, scales and
+questions. MONAI Physio welcomes
 contributions from all of them: to use existing simulation technologies,
 develop new simulation methods, generate training datasets, train AI models,
 personalize simulations and evaluate predictions.
 
 .. note::
 
-   The projects named below are examples of complementary approaches. Unless
-   a section says otherwise, none is a dependency of MONAI Physio, none is
-   integrated, and none implies a collaboration or endorsement.
+   The projects named below are examples of complementary approaches.
    Interoperability with several of them is a roadmap objective
    (`#238 <https://github.com/Project-MONAI/monai-physio/issues/238>`_).
    The repository's own methods are the statistical shape models, AI motion
@@ -27,8 +26,8 @@ Learning physiology from simulations
 ====================================
 
 Different simulation approaches provide different information and rest on
-different modeling assumptions. Methods in one row of the table do not have
-the same capabilities, and the table is a starting point, not a catalog.
+different modeling assumptions. The table
+gives representative examples.
 
 .. list-table::
    :widths: 22 38 40
@@ -123,8 +122,7 @@ without installing it (`#238
 <https://github.com/Project-MONAI/monai-physio/issues/238>`_). The proposed
 :doc:`USDMedical schema <developer/usd_medical_schema>` (`#223
 <https://github.com/Project-MONAI/monai-physio/issues/223>`_) is one such
-representation, under community review. It is not meant to be the only format:
-large numerical arrays and training data can stay in formats better suited to
+representation, under community review. Large numerical arrays and training data can stay in formats better suited to
 them, and be referenced.
 
 Reproducibility and provenance
@@ -156,7 +154,6 @@ different groups. MONAI Physio aims to provide methods for loading,
 processing, analyzing, modeling and learning from such resources.
 Consistent data conventions across simulation frameworks make that practical.
 
-MONAI Physio does not yet contain code that reads Open-H-4DPhysio data.
 Compatibility with its conventions is part of the proposed training
 infrastructure (`#236
 <https://github.com/Project-MONAI/monai-physio/issues/236>`_).
@@ -184,9 +181,9 @@ Technologies and their scientific roles
      - GPU-accelerated numerical methods; kernels can be made differentiable
        (`differentiability guide
        <https://nvidia.github.io/warp/stable/user_guide/differentiability.html>`_)
-     - Dependency: the blood-flow solvers. The repository does not yet use
-       its differentiation capabilities (`#235
-       <https://github.com/Project-MONAI/monai-physio/issues/235>`_)
+     - Dependency: the blood-flow solvers. Its
+       differentiation capabilities are part of `#235
+       <https://github.com/Project-MONAI/monai-physio/issues/235>`_
    * - `NVIDIA PhysicsNeMo <https://github.com/NVIDIA/physicsnemo>`_
      - Physics-informed AI, neural operators and surrogate modeling
      - Dependency: the motion surrogates (MeshGraphNet)
@@ -208,8 +205,8 @@ Technologies and their scientific roles
      - Separate extensions: :doc:`slicer_extension`
    * - `Open-H-4DPhysio <https://github.com/open-h/open-h-4dphysio>`_
      - Complementary data and validation resources
-     - External initiative; no code dependency
+     - External initiative
 
 MONAI Physio is open to other technologies as well. Roles above describe how
-the repository uses a technology today, or why it is relevant, not a
-requirement to use it.
+the repository uses a technology today or why it is
+relevant.

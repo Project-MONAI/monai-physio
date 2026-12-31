@@ -20,8 +20,8 @@ behaves and responds.
 .. note::
 
    MONAI Physio is a research toolkit. It is not validated for clinical use.
-   This page separates what the repository does today from what is proposed.
-   Proposed work is tracked in the :doc:`roadmap` and is not available yet.
+   This page describes what the repository does today and what is planned.
+   Plans are tracked in the :doc:`roadmap`.
 
 Three scientific themes
 =======================
@@ -192,7 +192,7 @@ function. Many quantities that govern physiological behavior, such as tissue
 stiffness, contractility, activation and boundary conditions, are not
 measured. MONAI Physio aims to combine information learned from populations
 with observations from an individual patient to estimate and refine them.
-Three capabilities work together, and having one does not give the others.
+Three capabilities work together.
 
 **Differentiable physiological simulation.** Compute how changes in geometry,
 material properties, activation, boundary conditions and other physiological
@@ -201,16 +201,15 @@ parameters change the simulated function.
 **Differentiable image and signal formation.** Compute how simulated anatomy
 and function give rise to measurements: ultrasound images, Doppler
 measurements, CT projections, MRI observations and physiological signals.
-Differentiable *visualization* alone is not this.
+
 
 **Patient-specific optimization.** Use the difference between predicted and
 observed measurements to refine the underlying physiological model, while
 accounting for uncertainty, physiological constraints and measurement error.
 
-Simulators need not be differentiable. Where gradients are unavailable,
-personalization can use numerical optimization, a differentiable surrogate of
-the simulator, approximate gradients or other methods, and a surrogate's
-gradients are checked against the simulator they approximate.
+Simulators with and without gradients can take part. Personalization can use
+automatic differentiation, numerical optimization, a differentiable surrogate
+of the simulator, approximate gradients or other methods.
 
 The objective
 -------------
@@ -234,20 +233,8 @@ plausible.
 
 Acquisition parameters :math:`\phi` (probe position, scanner settings, tissue
 appearance) are kept separate from physiological parameters :math:`\theta`.
-If they are not, an optimizer can make images agree by changing appearance and
-leave the physiology wrong. Separate bounds, priors and independent
-calibration for :math:`\phi` guard against this.
-
-Limits
-------
-
-Differentiable methods make optimization efficient. They do not make the
-parameters identifiable. Different parameter values can produce nearly the
-same observations; noise, sparse sampling and registration error enlarge that
-ambiguity; and some parameters are insensitive to the available data. Results
-should therefore report uncertainty and say which parameters the observations
-do not determine. A simulated reference is also conditional on the assumptions
-of the model that produced it.
+Each has its own bounds and priors, so that agreement with the patient's
+measurements comes from the physiology.
 
 Research examples
 -----------------
@@ -277,10 +264,6 @@ Research examples
        Respiratory motion from one scan exists (Tutorials 12 and 13).
    * - Estimate activation or contractility abnormalities from observed motion
      - Roadmap (`#220 <https://github.com/Project-MONAI/monai-physio/issues/220>`_)
-
-None of these has an implementation in the repository yet. The repository does
-not currently contain differentiable image formation or gradient-based
-patient parameter estimation.
 
 Related pages
 =============

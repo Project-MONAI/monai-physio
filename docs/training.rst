@@ -9,9 +9,8 @@ Models learn from real and simulated populations how anatomy, motion, function
 and physiological parameters relate. A trained model then gives an individual
 patient a starting estimate, which patient-specific optimization refines.
 
-This page states what can be trained today and what is proposed. Proposed
-work is tracked in the :doc:`roadmap` and is not available yet; no commands,
-APIs or model weights are implied for it.
+This page describes what can be trained today and what is planned. Plans are
+tracked in the :doc:`roadmap`.
 
 Today, MONAI Physio trains motion surrogates (a MeshGraphNet from PhysicsNeMo,
 with optional physics-informed losses) on shape-model meshes of cardiac and
@@ -74,8 +73,7 @@ Differentiable image formation and self-supervised learning
 -----------------------------------------------------------
 
 Train models by comparing simulated observations with acquired patient images
-and signals. This requires differentiable image and signal formation, which
-the repository does not yet contain. Proposed (`#235
+and signals. This builds on differentiable image and signal formation. Proposed (`#235
 <https://github.com/Project-MONAI/monai-physio/issues/235>`_).
 
 AI surrogate modeling
@@ -98,9 +96,8 @@ patient's observations contributed. Proposed (`#235
 Training across multiple simulation frameworks
 ==============================================
 
-Models that learn from one simulator can learn that simulator's numerical
-artifacts and modeling assumptions instead of physiology. Proposed work
-therefore trains on heterogeneous data from more than one simulator, anatomical
+Learning from several simulators helps a model capture the physiology they
+share. Proposed work trains on heterogeneous data from more than one simulator, anatomical
 population, numerical solver and level of fidelity, with randomized simulation
 parameters, realistic physiological parameter distributions and imaging
 variability. Where practical it includes leave-one-simulator-out
@@ -159,7 +156,7 @@ Training overview
 What is being predicted and compared
 ====================================
 
-These are different things and are not reported interchangeably:
+MONAI Physio distinguishes:
 
 * **Population predictions conditioned on individual anatomy.** A trained
   model given one patient's anatomy. It carries what was learned from the
