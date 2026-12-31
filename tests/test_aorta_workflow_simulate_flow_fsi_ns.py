@@ -45,6 +45,10 @@ SPACING_MM = 1.0
 # near it, so that the wall moves as in the baseline picture.
 COLLAR_MM = 2.01
 MESHED_WALL_MM = 3.0
+# Largest change of the wall motion (L2 norm, relative to the motion) when a run is
+# repeated, in the frames before the last ejection and over the whole last beat.
+WALL_RERUN_DIASTOLE = 0.001
+WALL_RERUN_BEAT = 0.02
 
 
 def run_fsi(flow_parameters: AortaFlowParameters) -> dict[str, Any]:
@@ -77,6 +81,11 @@ def check_wall_rerun(
 ) -> None:
     """Compare the wall of a run with that of the run repeated from its file.
 
+    Late in systole the flow amplifies rounding differences, so equal runs differ
+    locally by up to about 2 % of the largest displacement there. The wall motion is
+    therefore compared by its norm, and most strictly before the ejection, where equal
+    runs agree best.
+
     Args:
         result: The first run.
         again: The run that was started from the file of the first.
@@ -99,9 +108,16 @@ def check_wall_rerun(
         result["summary"]["wall_compliance_m3_pa"], rel=1e-3
     )
     moved = np.asarray(result["frames"][displacement])
-    np.testing.assert_allclose(
-        again["frames"][displacement], moved, rtol=0, atol=0.02 * np.abs(moved).max()
+    repeated = np.asarray(again["frames"][displacement])
+    assert repeated.shape == moved.shape
+    change = repeated - moved
+    inflow = result["frames"]["inlet_flow_m3_s"]
+    ejection = int(np.argmax(inflow > 0.01 * inflow.max()))
+    assert ejection > 0
+    assert np.linalg.norm(change[:ejection]) <= WALL_RERUN_DIASTOLE * np.linalg.norm(
+        moved[:ejection]
     )
+    assert np.linalg.norm(change) <= WALL_RERUN_BEAT * np.linalg.norm(moved)
 
 
 @pytest.fixture(scope="module")
