@@ -108,7 +108,9 @@ def check_wall_rerun(
         result["summary"]["wall_compliance_m3_pa"], rel=1e-3
     )
     moved = np.asarray(result["frames"][displacement])
-    change = np.asarray(again["frames"][displacement]) - moved
+    repeated = np.asarray(again["frames"][displacement])
+    assert repeated.shape == moved.shape
+    change = repeated - moved
     inflow = result["frames"]["inlet_flow_m3_s"]
     ejection = int(np.argmax(inflow > 0.01 * inflow.max()))
     assert ejection > 0
