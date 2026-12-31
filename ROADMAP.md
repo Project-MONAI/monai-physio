@@ -1,22 +1,35 @@
 # MONAI Physio roadmap
 
+## Strategy: personalized physiological simulation
+
+MONAI Physio is working toward an open-source platform for personalized physiological digital twins built from medical images and other patient observations. The central challenge is recovering an individual's physiological state from incomplete observations, and using it to initialize, calibrate and update predictive simulations. These are proposed directions; items below describe goals, not existing capabilities.
+
+- **Forward modeling:** physiological parameters → simulation → motion and function → medical images and signals.
+- **Inverse modeling:** medical images and signals → estimated parameters → personalized simulation → predicted observations → comparison with the patient → refinement.
+
+Differentiating through parts of this loop is a strategic capability. Conventional numerical simulation, physics-informed AI, learned surrogates and hybrids are all supported, across independent simulation frameworks. Training-time model development ([MP-027](https://github.com/Project-MONAI/monai-physio/issues/236)) is kept separate from inference-time personalization ([MP-026](https://github.com/Project-MONAI/monai-physio/issues/235), [MP-028](https://github.com/Project-MONAI/monai-physio/issues/237)), and learned priors from patient-specific evidence. Entries marked P0 or P1 carry this strategy; P0 is sequenced first.
+
 ## Now
 
 - **MP-003 · Export inferred deformation vectors and fields.** Reuse predicted motion in downstream analysis. [#157](https://github.com/Project-MONAI/monai-physio/issues/157)
-- **MP-011 · Physiological validation of cardiac and respiratory motion models.** Establish the accuracy of the motion models and quantify the uncertainty of their predictions. [#165](https://github.com/Project-MONAI/monai-physio/issues/165)
-- **MP-017 · Shared visualization framework.** Inspect motion, flow and wall deformation on a common timeline in Python, 3D Slicer and OpenUSD/Omniverse. [#210](https://github.com/Project-MONAI/monai-physio/issues/210)
+- **MP-011 · Physiological validation of cardiac and respiratory motion models (P0).** Establish the accuracy of the motion models and quantify the uncertainty of their predictions, against patient observations and independent simulations, and separate verification, synthetic benchmarking and clinical validation. [#165](https://github.com/Project-MONAI/monai-physio/issues/165)
+- **MP-017 · Shared visualization framework (P1).** Inspect motion, flow and wall deformation on a common timeline in Python, 3D Slicer and OpenUSD/Omniverse, including observed versus simulated results, residuals and uncertainty. [#210](https://github.com/Project-MONAI/monai-physio/issues/210)
 - **MP-018 · AI-driven tracing of vessel and airway trees.** Turn the vessels and airways of the lung and other organs into connected trees, with arteries, veins and airways distinguished. [#218](https://github.com/Project-MONAI/monai-physio/issues/218)
 - **MP-019 · Flow simulation in vascular networks.** Approximate the effects of stroke, clot removal, embolization and similar events on pressure and flow. [#219](https://github.com/Project-MONAI/monai-physio/issues/219)
-- **MP-020 · Cardiac disease from expected versus observed motion.** Localize scar, ischemia, left bundle branch block and other focal and diffuse functional changes. [#220](https://github.com/Project-MONAI/monai-physio/issues/220)
+- **MP-020 · Cardiac disease from expected versus observed motion (P1).** Localize scar, ischemia, left bundle branch block and other focal and diffuse functional changes, using controlled simulated abnormalities to study sensitivity and identifiability. [#220](https://github.com/Project-MONAI/monai-physio/issues/220)
 - **MP-021 · Interactive real-time blood flow.** Interact with blood flow as it runs, and insert flow diverters and other devices. [#221](https://github.com/Project-MONAI/monai-physio/issues/221)
 - **MP-022 · 3D Slicer extensions (ongoing).** Use the major capabilities of MONAI Physio in Slicer, with a general-purpose Omniverse/Newton viewer for USD. [#222](https://github.com/Project-MONAI/monai-physio/issues/222)
+- **MP-023 · USDMedical schema (P0).** Inform patient-specific physiological simulations and store their anatomy, images, parameters, results and provenance in one format. [#217](https://github.com/Project-MONAI/monai-physio/pull/217) is a proposal for community review. [#223](https://github.com/Project-MONAI/monai-physio/issues/223)
+- **MP-026 · Differentiable image formation for personalized physiological simulation (P0).** Personalize simulations by comparing simulated images and signals with a patient's observations and optimizing the physiological parameters, keeping physiological and imaging parameters distinct. [#235](https://github.com/Project-MONAI/monai-physio/issues/235)
+- **MP-027 · Simulation-based training and synthetic physiological datasets (P0).** Train physiological AI models on simulated and real observations, with reproducible provenance and splits by independent anatomy and patient. [#236](https://github.com/Project-MONAI/monai-physio/issues/236)
+- **MP-028 · Multimodal physiological inference from sparse patient observations (P0).** Estimate personalized 3D+t motion and function from a static 3D scan, 2D+t views and physiological traces, and learn what each observation adds. [#237](https://github.com/Project-MONAI/monai-physio/issues/237)
 
 ## Next
 
-- **MP-010 · AI surrogates for physiological flow.** Estimate flow without running a full simulation. [#164](https://github.com/Project-MONAI/monai-physio/issues/164)
-- **MP-023 · USDMedical schema.** Inform patient-specific physiological simulations and store their results in one format. [#217](https://github.com/Project-MONAI/monai-physio/pull/217) is a proposal for community review. [#223](https://github.com/Project-MONAI/monai-physio/issues/223)
+- **MP-010 · AI surrogates for physiological flow (P1).** Estimate flow without running a full simulation, trained on multi-fidelity and independent simulations and evaluated on held-out anatomies. [#164](https://github.com/Project-MONAI/monai-physio/issues/164)
 - **MP-024 · Brain perfusion as advection and diffusion.** Model brain perfusion from CT perfusion images, including the vascular networks that supply the tissue. [#224](https://github.com/Project-MONAI/monai-physio/issues/224)
-- **MP-025 · Multi-system cardiac and respiratory motion.** Model the motion of heart, lungs and vessels together, informed by patient data. [#225](https://github.com/Project-MONAI/monai-physio/issues/225)
+- **MP-025 · Multi-system cardiac and respiratory motion (P1).** Model the motion of heart, lungs and vessels together, informed by patient data, physiological traces and sparse dynamic observations. [#225](https://github.com/Project-MONAI/monai-physio/issues/225)
+- **MP-029 · Interoperability with physiological simulations and image generators (P1).** Exchange simulation data with independent simulators and image generators through optional adapters and file-based interfaces. [#238](https://github.com/Project-MONAI/monai-physio/issues/238)
 
 ## Proposing work
 
