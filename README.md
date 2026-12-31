@@ -12,9 +12,19 @@
 [![Checked with mypy](https://www.mypy-lang.org/static/mypy_badge.svg)](https://mypy-lang.org/)
 [![pre-commit](https://img.shields.io/badge/pre--commit-enabled-brightgreen?logo=pre-commit)](https://github.com/pre-commit/pre-commit)
 
-**A collection of methods, workflows, tutorials, and CLI tools for creating personalized physiological digital twins.**
+**Personalized physiological simulation from medical images.**
 
-MONAI Physio typically begins with a 3D medical image of a subject, extracts anatomic models from that image, and then uses AI surrogates to estimate the subject's physiological processes - initially focusing on cardiac and respiratory motion, and expanding to electrophysiology, blood flow, and organ perfusion. The package provides methods for forming these physiological AI surrogates and for finetuning the segmentation and registration AI methods that power them, with special emphasis on statistical shape models: they capture subject-specific characteristics that help determine subject-specific physiological function, and establish correspondence across subjects to aid AI surrogate generalization and simplify the application of traditional solvers.
+MONAI Physio is an open-source platform for developing personalized physiological digital twins. It brings together medical imaging, artificial intelligence and accelerated numerical simulation to model how an individual's anatomy moves, responds and functions.
+
+Researchers can use MONAI Physio to investigate cardiac and respiratory motion, blood flow, tissue deformation and other physiological processes. Today it starts from a 3D medical image, extracts anatomical models, and uses statistical shape models and AI surrogates to estimate cardiac and respiratory motion, with GPU blood-flow simulation in the aorta. It also provides methods for finetuning the segmentation and registration AI methods that power these steps.
+
+Our goal is simulations that are personalized to an individual's anatomy, physiology and observed function. By combining knowledge learned from populations and simulations with measurements from individual patients, MONAI Physio aims to advance research in disease progression, medical device development and personalized treatment planning. It is meant as a common platform where researchers can use existing physiological simulation technologies, develop new ones, generate training datasets, train AI models, personalize simulations and evaluate their predictions.
+
+- **Learn physiology.** Learn relationships between anatomy, motion, function and physiological parameters from real and simulated populations.
+- **Personalize physiology.** Estimate and refine physiological models using an individual's anatomy, medical images and physiological observations.
+- **Predict physiology.** Investigate how physiological systems respond to changing conditions, disease, medical devices and alternative interventions.
+
+The first theme is available today for cardiac and respiratory motion. Personalization from a single scan is available; refining a simulation against a patient's images and signals, training from simulations, and prediction for disease and devices are [roadmap](ROADMAP.md) objectives, not yet implemented. See [Personalized Physiological Simulation](https://project-monai.github.io/monai-physio/personalized_simulation.html) for the workflow and where each part stands.
 
 MONAI Physio is not validated for clinical use. It is a research and
 visualization toolkit, not a medical device, and must not be used for
@@ -32,6 +42,7 @@ for users and contributors. Key sections:
 - [API Reference](https://project-monai.github.io/monai-physio/api/index.html) - workflow, registration, segmentation, and USD classes
 - [Developer Guides](https://project-monai.github.io/monai-physio/developer/core.html) - architecture, extension points, and implementation conventions
 - [Contributing](CONTRIBUTING.md) and [Testing](https://project-monai.github.io/monai-physio/testing.html)
+- [Personalized Physiological Simulation](https://project-monai.github.io/monai-physio/personalized_simulation.html), [Training AI Models](https://project-monai.github.io/monai-physio/training.html) and [Simulation Ecosystem](https://project-monai.github.io/monai-physio/simulation_ecosystem.html) - the scientific questions, the personalization workflow, how models are trained, and how other simulation methods and open data fit in
 - [Roadmap](ROADMAP.md) - proposed priorities and bounded ways to contribute
 - [FAQ](https://project-monai.github.io/monai-physio/faq.html) and [Troubleshooting](https://project-monai.github.io/monai-physio/troubleshooting.html)
 - [Issues](https://github.com/Project-MONAI/monai-physio/issues/views/MDQ6VmlldzQ2MDQ2) and [Discussions](https://github.com/Project-MONAI/monai-physio/discussions)
@@ -43,7 +54,7 @@ for users and contributors. Key sections:
 - **Simplified workflows on industry-leading open-source tools**: ICON and Greedy for registration; MONAI with TotalSegmentator and Simpleware for segmentation; scikit-learn for statistical shape modeling; ITK for image processing; PyVista and OpenUSD/Omniverse for geometry manipulation; netgen and Simpleware for tetrahedral meshing; NVIDIA Warp and cuDSS for blood-flow simulation; and PhysicsNeMo for AI surrogates
 - **Extensible class hierarchy**: add new segmentation and registration methods, and extend to new data types, organs, and physiological processes, without reworking the workflow layer
 - **Physiological motion**: cardiac and respiratory motion today, expanding to electrophysiology, blood flow, and organ perfusion
-- **NVIDIA Omniverse as the simulation hub**: the end goal for simulation - a simulation-information hub and gateway to other engines (e.g., Ansys solvers), interactive simulations for treatment planning (e.g., Isaac Sim, Newton), visualization systems (e.g., AR/VR devices), and physical systems (e.g., robots via ROS)
+- **OpenUSD and NVIDIA Omniverse for exchange and exploration**: OpenUSD (with the proposed USDMedical schema) carries anatomy, simulation results and images between tools, and Omniverse and Newton provide interactive visualization; the aim is for results from several simulation frameworks to be exchanged and compared in one place
 - **CLI and Python API**: installed command-line tools and workflow classes for repeatable, scriptable pipelines
 
 ## Quick Start
