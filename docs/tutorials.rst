@@ -21,6 +21,48 @@ Tutorials
      </p>
    </section>
 
+Tutorials by Scientific Objective
+=================================
+
+The numbering below is the order in which the tutorials build on each other.
+This table groups them by the question they help answer. See
+:doc:`personalized_simulation` for how the questions fit together, and the
+:doc:`roadmap` for objectives that have no tutorial yet.
+
+.. list-table::
+   :widths: 30 20 50
+   :header-rows: 1
+
+   * - Objective
+     - Tutorials
+     - Scientific question
+   * - Getting started
+     - 00, 01
+     - What does the toolkit produce from a scan?
+   * - Creating anatomical representations
+     - 1, 4, 5, 6, 16
+     - How are anatomy, surfaces, volumetric meshes and shape models built
+       from images?
+   * - Estimating cardiac and respiratory motion
+     - 2, 3, 8, 10, 12, 13
+     - How does this patient's heart or lung move?
+   * - Training physiological AI models
+     - 2, 9, 17
+     - How can a model learn motion from a population?
+   * - Personalizing from a patient's scan
+     - 7, 12, 13
+     - What can be estimated for one patient from one scan?
+   * - Simulating tissue deformation and blood flow
+     - 18 to 24
+     - How do tissue and blood respond under physiological loading?
+   * - Evaluating accuracy and physiological consistency
+     - 11, 14, 15, 18, 24
+     - How accurate and how stable are the predictions, and how do solvers
+       compare?
+   * - Visualizing and exchanging results
+     - 1, 5, 25
+     - How are results viewed and moved between tools?
+
 Before You Start
 ================
 

@@ -9,19 +9,55 @@
        <img src="_static/nvidia-logo.svg" alt="NVIDIA logo">
      </div>
      <p class="mphysio-kicker">MONAI Physio</p>
-     <h1>Build animated medical USD workflows for NVIDIA Omniverse</h1>
+     <h1>Build personalized physiological simulations from medical images</h1>
      <p>
-       MONAI Physio is a collection of methods, workflows, tutorials, and CLI
-       tools for creating personalized physiological digital twins from 3D
-       medical images. Install it, clone the repository for the tutorial
-       scripts, and work through the cards below - each tutorial runs on
-       downloadable data and ends with the constants to change for your own.
+       Combine medical imaging, artificial intelligence and accelerated
+       physics to investigate how an individual's anatomy moves and functions.
+       Explore workflows for estimating physiological motion, simulating blood
+       flow and developing personalized digital twins. MONAI Physio is a
+       collection of methods, workflows, tutorials and CLI tools. Install it,
+       clone the repository for the tutorial scripts, and work through the
+       cards below - each tutorial runs on downloadable data and ends with
+       the constants to change for your own.
        It is not validated for clinical use: MONAI Physio is a research and
        visualization toolkit, not a medical device, and must not be used for
        diagnosis, treatment planning, or clinical decision-making.
      </p>
 
      <p class="mphysio-hero__version">Version {{ mphysio_project_version }}</p>
+   </section>
+
+   <section class="mphysio-topic-section" aria-label="Scientific themes">
+     <div class="mphysio-section-heading">
+       <p class="mphysio-kicker">Scientific themes</p>
+       <h2>Learn, personalize and predict physiology</h2>
+     </div>
+     <div class="mphysio-topic-grid">
+       <a class="mphysio-topic-card" href="personalized_simulation.html">
+         <h3>Personalized simulation</h3>
+         <p>The mission, the questions behind it, and the observe-estimate-simulate-refine workflow, with what exists today and what is proposed.</p>
+       </a>
+       <a class="mphysio-topic-card" href="tutorials.html#tutorials-by-scientific-objective">
+         <h3>Learning physiology</h3>
+         <p>Shape models and AI surrogates that predict cardiac and respiratory motion from anatomy.</p>
+       </a>
+       <a class="mphysio-topic-card" href="training.html">
+         <h3>Training physiological AI</h3>
+         <p>Population training, physics-informed losses, and the proposed simulation-based and multi-simulator training.</p>
+       </a>
+       <a class="mphysio-topic-card" href="personalized_simulation.html#differentiable-physiological-simulation-and-patient-specific-parameter-estimation">
+         <h3>Personalizing simulations</h3>
+         <p>Estimating and refining patient-specific parameters by comparing predicted with observed images and signals (a roadmap objective).</p>
+       </a>
+       <a class="mphysio-topic-card" href="tutorials.html#tutorials-by-scientific-objective">
+         <h3>Predicting physiological behavior</h3>
+         <p>GPU blood-flow simulation in the aorta, with and without a moving wall.</p>
+       </a>
+       <a class="mphysio-topic-card" href="simulation_ecosystem.html">
+         <h3>Validating, exchanging, visualizing</h3>
+         <p>Other simulation methods, open data, OpenUSD and Omniverse, and how results can be compared across frameworks.</p>
+       </a>
+     </div>
    </section>
 
    <section class="mphysio-card-grid" aria-label="Tutorial cards">
@@ -251,6 +287,9 @@ close every section.
 
    installation
    quickstart
+   personalized_simulation
+   training
+   simulation_ecosystem
    tutorials
    viewing_usd
    slicer_extension
