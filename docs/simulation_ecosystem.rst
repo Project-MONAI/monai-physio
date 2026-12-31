@@ -39,18 +39,16 @@ the same capabilities, and the table is a starting point, not a catalog.
      - Potential contribution
    * - Computational anatomical phantoms
      - `XCAT <https://cvit.duke.edu/resources>`_ and related dynamic
-       phantoms (available by request or license)
+       phantoms
      - Anatomical variability, motion and synthetic imaging with known
        ground truth
    * - Integrated cardiac modeling
      - `CardioForger <https://github.com/Ahus-AIM/CardioForger>`_,
-       `PyAnsys-Heart <https://github.com/ansys/pyansys-heart>`_
-       (archived by its maintainers in 2026; built on the commercial LS-DYNA
-       solver),
+       `PyAnsys-Heart <https://github.com/ansys/pyansys-heart>`_,
        `CardioMechanics <https://github.com/KIT-IBT/CardioMechanics>`_
      - Cardiac anatomy, activation, mechanics, circulation and function
    * - Cardiac electrophysiology
-     - `openCARP <https://opencarp.org>`_ (academic public license),
+     - `openCARP <https://opencarp.org>`_,
        CardioMechanics
      - Electrical propagation and activation patterns
    * - Cardiac mechanics on general finite-element platforms
@@ -60,8 +58,8 @@ the same capabilities, and the table is a starting point, not a catalog.
      - Myocardial mechanics, fiber architecture and constitutive models
    * - Tissue and device mechanics
      - `FEBio <https://febio.org>`_,
-       `FEBio-Warp <https://github.com/JolleyLab/FEBio-Warp-Python>`_
-       (early stage), `SOFA <https://www.sofa-framework.org>`_
+       `FEBio-Warp <https://github.com/JolleyLab/FEBio-Warp-Python>`_,
+       `SOFA <https://www.sofa-framework.org>`_
      - Tissue deformation, contact and device interaction
    * - Cardiovascular and respiratory flow
      - `SimVascular <https://github.com/SimVascular/SimVascular>`_ and
@@ -84,8 +82,7 @@ the same capabilities, and the table is a starting point, not a catalog.
        MRI: `MRzero <https://github.com/MRsources/MRzero-Core>`_,
        `JEMRIS <https://github.com/jemris/jemris>`_.
        Multimodal: CardioForger.
-     - Simulated observations and acquisition variability. Which of them
-       provide gradients is a research question, not an assumption.
+     - Simulated observations and acquisition variability.
    * - Physiological AI
      - `PhysicsNeMo <https://github.com/NVIDIA/physicsnemo>`_,
        `MONAI <https://github.com/Project-MONAI/MONAI>`_, `PyTorch <https://pytorch.org>`_;
@@ -130,20 +127,12 @@ representation, under community review. It is not meant to be the only format:
 large numerical arrays and training data can stay in formats better suited to
 them, and be referenced.
 
-Reproducibility, licensing and provenance
------------------------------------------
+Reproducibility and provenance
+------------------------------
 
-Simulators, anatomies and generated data carry different terms. Among the
-projects above are permissive licenses, copyleft licenses (GPL, LGPL and AGPL),
-academic-use licenses, commercial or request-only access, and data with
-non-commercial or no-training restrictions. A license that permits running a
-simulator does not necessarily permit redistributing its outputs, using its
-meshes to train models, or bundling its code. MONAI Physio does not
-incorporate third-party code, meshes or data unless their license allows it,
-and does not assume that generated data can be redistributed under the license
-of MONAI Physio or of a dataset. Datasets should record the anatomy source and
-license, simulator and version, parameters, random seeds and rendering
-settings, so that they can be regenerated and their terms traced.
+Datasets should record the anatomy source, simulator and version, parameters,
+random seeds and rendering settings, so that they can be traced and
+regenerated.
 
 Open-H-4DPhysio
 ===============
@@ -170,10 +159,7 @@ Consistent data conventions across simulation frameworks make that practical.
 MONAI Physio does not yet contain code that reads Open-H-4DPhysio data.
 Compatibility with its conventions is part of the proposed training
 infrastructure (`#236
-<https://github.com/Project-MONAI/monai-physio/issues/236>`_). Not every
-contributed dataset is available yet, and the redistribution and training
-rights of different contributions need not be the same; consult the terms of
-each dataset.
+<https://github.com/Project-MONAI/monai-physio/issues/236>`_).
 
 Technologies and their scientific roles
 =======================================
@@ -209,14 +195,13 @@ Technologies and their scientific roles
        Foundation project built on Warp)
      - Optional: the ``monai-physio-view`` viewer
    * - `NVIDIA cuDSS <https://developer.nvidia.com/cudss>`_
-     - Accelerated sparse direct solvers (proprietary library)
+     - Accelerated sparse direct solvers
      - Optional: the flow solvers
    * - `OpenUSD <https://openusd.org>`_ and USDMedical
      - Exchange of anatomy, simulation state, measurements and results
      - OpenUSD: dependency. USDMedical: proposal under community review
    * - `NVIDIA Omniverse <https://www.nvidia.com/en-us/omniverse/>`_
-     - Interactive visualization and exploration of digital twins (NVIDIA
-       license; not open source)
+     - Interactive visualization and exploration of digital twins
      - Optional: viewing the USD scenes (:doc:`viewing_usd`)
    * - `3D Slicer <https://slicer.org>`_
      - Medical imaging workflows and research applications
